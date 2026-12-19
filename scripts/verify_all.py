@@ -544,23 +544,32 @@ def start_mock_openrgb_and_bridge():
             except OSError:
                 break
             conn.settimeout(0.5)
+
+            def recv_n(n: int) -> bytes | None:
+                buf = bytearray()
+                while len(buf) < n:
+                    if stop_flag.is_set():
+                        return None
+                    try:
+                        chunk = conn.recv(n - len(buf))
+                    except socket.timeout:
+                        continue   # a real OpenRGB server keeps an idle connection open
+                    if not chunk:
+                        return None
+                    buf.extend(chunk)
+                return bytes(buf)
+
             try:
                 while not stop_flag.is_set():
-                    hdr = bytearray()
-                    while len(hdr) < 16:
-                        chunk = conn.recv(16 - len(hdr))
-                        if not chunk:
-                            return
-                        hdr.extend(chunk)
+                    hdr = recv_n(16)
+                    if hdr is None:
+                        return
                     magic, dev_idx, pkt_id, length = struct.unpack("<4sIII", hdr)
                     if magic != b"ORGB":
                         return
-                    data = bytearray()
-                    while len(data) < length:
-                        chunk = conn.recv(length - len(data))
-                        if not chunk:
-                            return
-                        data.extend(chunk)
+                    data = recv_n(length)
+                    if data is None:
+                        return
                     if pkt_id == 40:  # protocol version
                         conn.sendall(struct.pack("<4sIIII", b"ORGB", 0, 40, 4, 3))
                     elif pkt_id == 0:  # controller count
