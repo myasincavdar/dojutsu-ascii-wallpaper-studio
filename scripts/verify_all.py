@@ -838,7 +838,11 @@ def run_runtime_checks() -> list[str]:
             }""", rgb_url)
             assert rgb_check["rejectedNonLoopback"], "Non-loopback rgbBridgeUrl was not rejected!"
             assert rgb_check["evEye"] >= 1 and rgb_check["evJutsu"] >= 1 and rgb_check["evRgb"] >= 1, f"Event bus failed: {rgb_check}"
-            assert rgb_state.packets >= 1 and len(rgb_led_frames) >= 1, f"OpenRGB bridge received no packets: {rgb_state.packets}"
+            # The bridge connects to OpenRGB on the first packet, so on a slow machine the LED frame can arrive a little later
+            frames_deadline = time.monotonic() + 5 * SLOW
+            while not rgb_led_frames and time.monotonic() < frames_deadline:
+                time.sleep(0.05)
+            assert rgb_state.packets >= 1 and len(rgb_led_frames) >= 1, f"OpenRGB bridge: {rgb_state.packets} packet(s), {len(rgb_led_frames)} LED frame(s)"
             # Dual-eye split on a 4-LED keyboard: the left LEDs are mostly red, the right LEDs mostly blue / lavender
             with rgb_frames_lock:
                 frames_snap = list(rgb_led_frames)
