@@ -1486,10 +1486,15 @@ def run_runtime_checks() -> list[str]:
             pp = i_page(pctx, studio_url + "?embed=1")
             pacing = pp.evaluate("""() => {
               const D = window.DOJUTSU, out = {};
+              // Only the number of rendered frames is measured. Hundreds of real frames drawn at once would queue up
+              // in a software GPU for minutes and stall the next page, so the draw calls do nothing here.
+              const proto = WebGL2RenderingContext.prototype, NOOP = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'clear', 'blitFramebuffer'];
+              const saved = Object.fromEntries(['generateMipmap', ...NOOP].map(k => [k, proto[k]]));
               for(const [hz, fps] of [[144, 60], [144, 30], [165, 60], [75, 30]]){
                 D.prop('fps', fps);
-                let renders = 0; const proto = WebGL2RenderingContext.prototype, orig = proto.generateMipmap;
-                proto.generateMipmap = function(...a){ renders++; return orig.apply(this, a); };
+                let renders = 0;
+                proto.generateMipmap = function(){ renders++; };
+                NOOP.forEach(k => { proto[k] = function(){}; });
                 D._setPaused(true); window.__fake = true; window.__q = []; window.__timers = []; window.__now = 1000; D._setPaused(false);
                 let wake = 0;
                 for(let i = 1; i <= hz * 4; i++){
@@ -1497,7 +1502,7 @@ def run_runtime_checks() -> list[str]:
                   for(;;){ window.__timers.sort((a, b) => a[1] - b[1]); const t = window.__timers[0]; if(!t || t[1] > vs) break; window.__timers.shift(); window.__now = t[1]; t[2](); }
                   window.__now = vs; const q = window.__q; window.__q = []; if(q.length) wake++; q.forEach(([, cb]) => cb(vs));
                 }
-                proto.generateMipmap = orig;
+                Object.assign(proto, saved);
                 D._setPaused(true); window.__fake = false; D._setPaused(false);
                 out[hz + 'Hz/' + fps] = [renders / 4, wake / 4];
               }
