@@ -1,0 +1,42 @@
+name: Feature or eye request
+description: Suggest a new eye, jutsu, setting or improvement.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please write in English (simple English is fine) and search the existing issues first.
+        Every eye is drawn with shader code, so attached images or videos are only used as a visual reference.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of request is it?
+      options:
+        - New eye
+        - New jutsu or effect
+        - New setting or Studio feature
+        - Lively / Wallpaper Engine / screen saver integration
+        - RGB bridge
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What should it look like or do? For a new eye, name the character and series, and describe its shape, colors and movement.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it be useful?
+      description: The problem it solves or what it adds for you.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the existing issues and did not find this request.
+          required: true

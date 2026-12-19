@@ -1,0 +1,74 @@
+name: Bug report
+description: Something does not work or looks wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please write in English (simple English is fine).
+        Don't report security problems here; use the Security tab → Report a vulnerability instead (see SECURITY.md).
+  - type: dropdown
+    id: host
+    attributes:
+      label: Where do you use the wallpaper?
+      options:
+        - Lively Wallpaper (standard edition)
+        - Lively Wallpaper (Reactive edition)
+        - Wallpaper Engine
+        - Windows screen saver (.scr)
+        - Launch-Dojutsu-Studio.bat or a browser tab
+        - Web gallery (gallery.html / GitHub Pages)
+        - RGB bridge
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Wallpaper version
+      description: The release you downloaded (for example v11), or "main" if you built it yourself.
+      placeholder: v11
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The settings you changed and what you clicked, step by step.
+      placeholder: |
+        1. Open the Studio with C
+        2. Turn on Dual-eye mode
+        3. Click the eye
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Your PC
+      description: Windows version, graphics card (GPU), number of monitors with resolution and scaling, and the host version (Lively, Wallpaper Engine, Chrome or Edge).
+      placeholder: |
+        Windows 11 24H2, NVIDIA RTX 3060
+        2 monitors: 2560x1440 at 100 %, 1920x1080 at 125 %
+        Lively 2.2.1
+    validations:
+      required: true
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshots, video or error messages
+      description: Drag files here. For errors in a browser, open the developer tools (F12) and copy the red Console messages.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the existing issues and did not find this bug.
+          required: true
+        - label: I tested with the latest release.
+          required: false

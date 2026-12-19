@@ -1,0 +1,309 @@
+# Dojutsu ASCII Wallpaper Studio
+
+Animated anime eyes drawn live in ASCII characters with WebGL2: the Sharingan, Mangekyo, Rinnegan, Byakugan and other
+dojutsu from Naruto and Boruto, plus eyes from Jujutsu Kaisen, Bleach, Code Geass, Hunter x Hunter, Tokyo Ghoul,
+Chainsaw Man and Attack on Titan. Each eye has its own pattern, colors and movement: it looks around, blinks, and its
+pattern turns. It runs as a live wallpaper in Lively Wallpaper and Wallpaper Engine, as a Windows screen saver, and in
+the browser.
+
+![Preview](./dojutsu-studio/preview.gif)
+
+Downloads are on the [Releases](../../releases) page:
+
+- `DOJUTSU-STUDIO-Lively.zip`, or `DOJUTSU-STUDIO-Lively-Reactive.zip` if you want the audio and CPU effects (see below)
+- `DOJUTSU-STUDIO-WallpaperEngine.zip`
+- `DOJUTSU-STUDIO-Windows.zip`: screen saver and standalone window
+- a demo video and still images
+
+## Features
+
+- Click to switch to the next eye in your playlist, with a short morph between the two.
+- Hold the left mouse button for half a second (or press J) to cast the eye's jutsu: Amaterasu, Tsukuyomi, Susanoo,
+  Kamui, Shinra Tensei, Unlimited Void, Malevolent Shrine and others. Each eye casts its own techniques in turn, or
+  one chosen jutsu for every eye (see [Jutsu](#jutsu)).
+- The Studio, a settings panel inside the wallpaper: playlists, presets, search, favorites, saved scenes, and import /
+  export of `config.json`. The main options are also in the Lively and Wallpaper Engine panels.
+- Each eye's own colors, a color theme, or two colors of your choice.
+- Optional, all off by default:
+  - two different eyes side by side, with combo presets and separate clicks for each side (beta)
+  - backgrounds (rain and dust, Amegakure lightning, Tsukuyomi moon, embers, black) and eye movement styles
+  - a desktop clock (24-hour or 12-hour), the playing track and album-art colors (Lively), a day eye and a night eye,
+    a sleep mode that drops to 12 FPS while the mouse is idle, and an OLED care mode that moves the picture a few
+    pixels over time and dims the title and clock
+  - reaction to system audio (Wallpaper Engine, the Lively Reactive edition or the browser microphone) and to CPU / GPU
+    load (Lively Reactive edition), both in beta, and synthesized sound effects
+  - RGB keyboard and LED sync through a local bridge (OpenRGB, Razer Chroma, SteelSeries GG, WLED), with the left and
+    right eye on the two halves of the keyboard (beta)
+  - character sets (ASCII, katakana, Braille, binary) and a high-contrast manga filter
+  - 4K PNG snapshots and 6-second WebM clips, in 16:9 or 9:16 (browser and standalone window)
+- 60 FPS by default (30 saves power); it runs on integrated graphics. Nothing is sent over the network (see
+  [Privacy](#privacy)).
+
+## Installation
+
+### Lively Wallpaper (Windows, free)
+
+There are two Lively editions of the same wallpaper:
+
+| ZIP | What Lively sends to the wallpaper | Extra CPU use |
+|---|---|---|
+| `DOJUTSU-STUDIO-Lively.zip` (recommended) | the playing track, pause and resume | none |
+| `DOJUTSU-STUDIO-Lively-Reactive.zip` | the above, plus system audio and CPU / GPU load | about one CPU core on Lively 2.2.1, for as long as the wallpaper is shown |
+
+Choose the Reactive edition only if you want the audio or CPU effects (both are off by default).
+
+1. Drag the ZIP onto the Lively window, or use *+ → Choose a file*.
+2. To keep changes you make in the Studio, turn on *Lively → Settings → Wallpaper → Web browser → Disk cache*. With
+   Lively's default (off), every start uses a new browser profile, so Studio changes (scenes, playlist edits,
+   settings) are lost when Lively restarts. The Studio panel shows a note when this applies. Values from Lively's own
+   *Customise* panel are always kept.
+3. Lively's *Customise* panel has the main options and a *Reset Studio settings* button.
+   Changes apply right away; Lively saves them when you press *OK*.
+4. To open the Studio, click the desktop once (Lively only forwards clicks while the desktop has focus), move the mouse
+   to the top-right corner and click *CONFIG*.
+5. Keyboard shortcuts only work if keyboard input is turned on in Lively:
+   *Settings → Wallpaper → Wallpaper input → Keyboard*.
+
+### Wallpaper Engine (Steam)
+
+- Workshop: subscribe to the Workshop item (linked on the Releases page once it is published).
+- Manual install: extract `DOJUTSU-STUDIO-WallpaperEngine.zip` into
+  `...\steamapps\common\wallpaper_engine\projects\myprojects\dojutsu-studio\`; it then appears under *Installed*. You
+  can also open the editor, choose *Open wallpaper → Open from file* and pick `project.json`.
+- All options are in Wallpaper Engine's properties panel. Audio reaction uses Wallpaper Engine's own audio feed.
+- Wallpaper Engine's own FPS setting (*Settings → Performance*) is an upper limit for the wallpaper. Set it to 60 for
+  the smoothest motion.
+- Wallpaper Engine passes only mouse movement and the left button to wallpapers: no keyboard, right-click or mouse
+  wheel. Open the Studio with the *CONFIG* button in the top-right corner (it shows on hover). The panel moves with
+  the *Jump to* tabs at its top and the ▲ ▼ buttons next to ×, the playlist with its own ▲ ▼ rail, or by dragging. To
+  cast a jutsu, hold the left button for half a second. Make sure mouse input for wallpapers is on in Wallpaper
+  Engine's settings.
+
+### Which settings win?
+
+The host panel (Lively or Wallpaper Engine) and the Studio share the same settings. The most recent change wins and is
+kept after a restart (in Lively only with *Disk cache* on, see above). *Reset Studio settings* clears what only the
+Studio stores (playlist, favorites, scenes and Studio changes); use the host's own reset for the values in its panel.
+
+### Which eye is shown?
+
+With *Dual-eye mode* on, a *Dual-eye combo preset* sets both eyes. Otherwise *Lock single eye* sets the left eye and
+*Right eye* the right one; when neither is set, the click playlist decides. This works the same way while the wallpaper
+runs and after a restart.
+
+### Windows screen saver and standalone window
+
+1. Download `DOJUTSU-STUDIO-Windows.zip` and extract it. Keep the folder structure.
+2. Standalone window: run `windows-standalone\Launch-Dojutsu-Studio.bat` (add `--fullscreen` for full screen, and
+   `--gpu high` or `--gpu low` to choose the graphics card, see below).
+3. Screen saver: run `windows-standalone\Install-ScreenSaver.bat`, then choose the wait time in the dialog that opens.
+   *Settings* in that dialog opens a small window with the graphics card choice and an *Open Studio* button; the
+   screen saver uses the same Studio settings. Remove it with `Install-ScreenSaver.bat --uninstall`.
+4. Google Chrome or Microsoft Edge is required. The screen saver shows the eye on the primary monitor.
+5. The `.scr` file is not code-signed, so Windows SmartScreen may ask for confirmation. You can also build it yourself
+   from `DojutsuStudio.cs` with `windows-standalone\build-scr.bat`, which uses the C# compiler included with Windows.
+
+### Graphics card (computers with integrated and dedicated graphics)
+
+On laptops with two graphics cards, Windows usually runs browsers, Lively and the Studio on the integrated card, and a
+web page can't ask for another one (Chrome and Edge ignore WebGL's `powerPreference` on Windows). The integrated card is
+enough: every jutsu was measured on Intel UHD Graphics. It also uses less power. To use the dedicated card:
+
+- Screen saver and standalone window: choose *High performance* under *Graphics card* in the screen saver's *Settings*
+  window (or double-click `DojutsuStudio.scr`). `Launch-Dojutsu-Studio.bat --gpu high` (`low`, `auto`) overrides it for
+  the standalone window.
+- Lively: run this once in a Command Prompt, then set the wallpaper again. It applies to all of Lively's web
+  wallpapers and needs no administrator rights.
+
+  ```
+  reg add "HKCU\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments" /v Lively.Player.WebView2.exe /t REG_SZ /d --force_high_performance_gpu /f
+  ```
+
+  To undo it: `reg delete "HKCU\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments" /v Lively.Player.WebView2.exe /f`
+- Browser and gallery: *Windows Settings → System → Display → Graphics*, add the browser and choose *High
+  performance*. A choice made there for Chrome or Edge also takes priority over the screen saver's setting.
+- Wallpaper Engine: web wallpapers run in `webwallpaper64.exe`. In *Windows Settings → System → Display → Graphics*,
+  add `...\steamapps\common\wallpaper_engine\bin\webwallpaper64.exe`, choose *High performance*, then set the
+  wallpaper again.
+
+Tested on Windows 11 with Chrome, Lively 2.2.1, Wallpaper Engine 2.9.72 and an NVIDIA GeForce RTX laptop GPU.
+
+### Web gallery
+
+- Try every eye in your browser, cast jutsu and switch backgrounds:
+  https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/
+- The same gallery is `gallery.html` in the download; open it in a current browser.
+
+## Keyboard shortcuts
+
+These work in the browser, in the standalone window, and in Lively when keyboard input is on.
+
+| Key | Action |
+|---|---|
+| Click / Space | Next eye in the playlist (each half separately when *dual-eye independent click* is on) |
+| ← / → | Previous / next eye |
+| 1 – 9 | Playlist slot 1–9 |
+| C / Esc | Open / close the Studio |
+| J | Cast the current eye's jutsu |
+| Hold the left button / a finger for half a second | Cast the current eye's jutsu (*Jutsu on long press*, on by default) |
+| Right-click | Cast the current eye's jutsu, when *Jutsu on right-click* is on (browser and standalone window) |
+| P | Save a 4K desktop PNG (3840×2160) |
+| T | Next color theme |
+| G | Glitch effect |
+| H | Show / hide the title |
+| R | Load `config.json` again |
+
+Shortcuts are ignored while you type in the Studio's text fields. They follow the letters printed on your keys; on
+non-Latin layouts (Cyrillic, Greek, Arabic, Hebrew and others) they use the key positions of a US keyboard.
+
+## The eyes
+
+| Group | IDs used in `config.json` |
+|---|---|
+| Sharingan | `one-tomoe`, `two-tomoe`, `three-tomoe` |
+| Mangekyo Sharingan | `itachi-ms`, `sasuke-ms`, `obito-ms`, `madara-ms`, `izuna-ms`, `shisui-ms`, `fugaku-ms`, `shin-ms`, `indra-ms`, `sarada-ms`, `naori-ms`, `naka-ms`, `baru-ms`, `rai-ms`, `hagoromo-ms` |
+| Eternal Mangekyo | `sasuke-ems`, `madara-ems` |
+| Rinnegan | `rinnegan`, `sasuke-rinnegan`, `momoshiki-gold`, `momoshiki-red`, `urashiki-blue`, `rinne-sharingan` |
+| Byakugan and Otsutsuki | `byakugan`, `otsutsuki-byakugan`, `golden-byakugan`, `tenseigan`, `jougan`, `kokugan`, `senrigan` |
+| Sage, serpent and tailed beast | `sage-mode`, `snake-sage`, `orochimaru`, `kurama`, `six-paths` |
+| Movie and novel | `ketsuryugan`, `ranmaru`, `shion`, `kogan` |
+| Other series | `gojo-six-eyes` (JJK), `sukuna` (JJK), `geass` (Code Geass), `kurapika` (H×H), `kaneki` (Tokyo Ghoul), `makima` (Chainsaw Man), `almighty` (Bleach), `eren-founding` (AoT), `ichigo-hollow` (Bleach), `soul-king` (Bleach), `ulquiorra` (Bleach), `rukia-bankai` (Bleach) |
+
+## Jutsu
+
+Hold the left mouse button (or a finger) on the wallpaper for half a second, press J, or use *Cast Jutsu* in the
+Studio. A short click still switches the eye. *Jutsu on long press* (on by default) and *Jutsu on right-click* (off by
+default, because right-click also opens the desktop menu) are in the Studio; *Jutsu on long press* is also in Lively and
+Wallpaper Engine. Neither of them passes right-clicks to the wallpaper (they open the desktop menu), so hold the left
+button there. Lively passes keys only when keyboard input is turned on in its settings; Wallpaper Engine passes none. Each eye casts its own techniques in turn: Itachi casts Tsukuyomi,
+then Amaterasu, then Susanoo. *Signature Jutsu type* picks one jutsu for every eye instead. Amaterasu and Kamui
+happen where the mouse pointer is, or beside the eye when the mouse hasn't moved for a while. Susanoo and Sage Mode
+take the color of the eye's owner.
+
+| Jutsu | Cast by |
+|---|---|
+| Amaterasu (Black Flames) | `itachi-ms`, `sasuke-ms`, `sasuke-ems`, `sasuke-rinnegan` |
+| Tsukuyomi (Red Sky Genjutsu) | `itachi-ms`, `rinne-sharingan` |
+| Kamui (Space-Time Vortex) | `obito-ms` |
+| Shinra Tensei (Repulsion Wave) | `rinnegan`, `momoshiki-gold`, `momoshiki-red`, `urashiki-blue` |
+| Byakugan (360° Vision) | `byakugan`, `otsutsuki-byakugan`, `golden-byakugan`, `jougan`, `ranmaru` |
+| Izanagi | `naka-ms`, `baru-ms`, `rai-ms` |
+| Kotoamatsukami (Shisui Genjutsu) | `shisui-ms` |
+| Izanami (Time Loop) | `naori-ms` |
+| Daikokuten (Black Cubes) | `kokugan` |
+| Omnipotence (Rewrite Wave) | `senrigan`, `shion`, `kogan` |
+| Tailed Beast Bomb (Kurama) | `kurama`, `six-paths` |
+| Susanoo (Chakra Ribcage) | `itachi-ms`, `sasuke-ms`, `madara-ms`, `shisui-ms`, `indra-ms`, `sasuke-ems`, `madara-ems`, `sasuke-rinnegan` |
+| Chibaku Tensei (Gravity Sphere) | `rinnegan` |
+| Infinite Tsukuyomi (Rinne Moon) | `rinne-sharingan` |
+| Eight Trigrams Palm Rotation | `byakugan` |
+| Truth-Seeking Balls | `hagoromo-ms`, `tenseigan`, `six-paths` |
+| Unlimited Void (Gojo) | `gojo-six-eyes` |
+| Malevolent Shrine (Sukuna) | `sukuna` |
+| Geass (Lelouch) | `geass` |
+| Getsuga Tensho (Ichigo) | `ichigo-hollow` |
+| Cero Oscuras (Ulquiorra) | `ulquiorra` |
+| Hakka no Togame (Rukia) | `rukia-bankai` |
+| Kagune (Kaneki) | `kaneki` |
+| Chain Jail (Kurapika) | `kurapika` |
+| Domination (Makima) | `makima` |
+| The Almighty (Yhwach) | `almighty`, `soul-king` |
+| The Paths (Eren) | `eren-founding` |
+| Sage Mode (Nature Energy) | `sage-mode`, `snake-sage`, `orochimaru` |
+| Genjutsu (Sharingan) | `one-tomoe`, `two-tomoe`, `three-tomoe`, `izuna-ms`, `fugaku-ms`, `shin-ms`, `sarada-ms`, `ketsuryugan` |
+
+## config.json
+
+`dojutsu-studio/config.json` contains every option, and its `_help` block lists the valid values and all eye and
+theme IDs. It is only used on the first run; after that, your Studio changes are saved and take priority. Press R (or
+*Reload config.json* in the Studio) to apply an edited file. In a browser you can also drop a JSON file onto the page
+or use *Import JSON*. Lively and Wallpaper Engine block downloads and the microphone, so snapshots, clips, the
+config.json export and the microphone are only offered in the browser and the standalone window.
+
+A playlist entry is either an eye ID or an object with overrides:
+
+```json
+{ "playlist": ["itachi-ms", { "eye": "sasuke-ems", "theme": "susanoo", "spinSpeed": 150, "aura": 1.2 }] }
+```
+
+## Scripting API
+
+The page exposes `window.DOJUTSU` for your own scripts (for example in a browser console or a custom host page).
+Methods that change settings save them, like the Studio panel does.
+
+| Member | What it does |
+|---|---|
+| `setEye(id, instant)` | Show an eye by its ID (see the table above) |
+| `setPlaylist(ids)` | Replace the click playlist; unknown IDs are skipped |
+| `applyConfig(obj)` | Apply settings in the `config.json` format; the eye on screen only changes with `playlist` or `startIndex` |
+| `prop(name, value)` | Set one option the way Lively and Wallpaper Engine do (dropdowns take the option's index) |
+| `setTheme(idOrIndex)` | Use one of the color themes |
+| `applyScene(name)` | Load a built-in or saved scene |
+| `castJutsu()` | Cast the current eye's jutsu once |
+| `capture4K(download, mobile)` | Render a 4K PNG; returns a data URL |
+| `openConfig(open)` | Open or close the Studio panel |
+| `resetDefaults()` | Same as *Reset Studio settings* |
+| `on(event, fn)` / `off(event, fn)` | Listen to `eyeChange`, `jutsuCast`, `rgbFrame` and `sleepChange` |
+| `dispose()` | Stop drawing and release the GPU, audio and timers |
+| `eyes`, `themes`, `cfg`, `state` | The eye and theme tables, the current settings and the animation state (read only) |
+
+```js
+DOJUTSU.on('eyeChange', ({ id, name }) => console.log('now showing', name));
+DOJUTSU.setPlaylist(['itachi-ms', 'sasuke-ems', 'rinnegan']);
+```
+
+## RGB keyboard and LED sync (optional)
+
+See [`rgb-bridge/README-RGB.md`](./rgb-bridge/README-RGB.md). The bridge listens on `127.0.0.1:17420`, needs Python 3.8
+or newer and no extra packages, and only accepts colors from the wallpaper itself.
+
+## Development
+
+Everything is generated from `dojutsu-studio/index.html`, which is the single source:
+
+```bash
+python scripts/build.py                      # config.json, Lively and WE manifests, wallpaper-engine/, gallery data, the 3 ZIPs
+python scripts/verify_all.py --static-only   # files, schemas, packages and security checks (pip install -r requirements-ci.txt)
+python scripts/verify_all.py                 # the above plus tests in Chrome on Windows (pip install -r requirements-test.txt)
+python scripts/render_previews.py            # renders wallpaper-engine/preview.gif, the square Workshop preview
+```
+
+The build and the quick checks run on any OS; the full suite needs Windows and Chrome. GitHub Actions runs both on
+every push and pull request, and builds a draft release when a `v*` tag is pushed (see CONTRIBUTING.md).
+
+```text
+├── dojutsu-studio/        Studio (index.html is the source), config.json, Lively manifests, thumbnail, preview.gif
+├── wallpaper-engine/      Wallpaper Engine project: preview.gif (render_previews.py) and generated project.json and copies
+├── windows-standalone/    screen saver source and build script, launcher, installer
+├── rgb-bridge/            local RGB bridge (OpenRGB / Razer Chroma / SteelSeries GG / WLED), Python standard library only
+├── scripts/               build.py, verify_all.py, render_previews.py
+├── gallery.html           gallery of all eyes (index.html redirects here on GitHub Pages)
+├── .github/               CI and release workflows, issue forms, pull request template, Dependabot
+├── CHANGELOG.md, NOTICE.md, LICENSE
+└── CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md
+```
+
+## Contributing and support
+
+- Bugs and ideas: open an issue. The forms ask for what is needed to reproduce a problem.
+- Code, new eyes and documentation: see [CONTRIBUTING.md](./CONTRIBUTING.md). Code, comments, issues and pull
+  requests are in English so that everyone can follow them.
+- Security problems: report them privately as described in [SECURITY.md](./SECURITY.md), not in a public issue.
+- Please follow the [code of conduct](./CODE_OF_CONDUCT.md).
+
+## Privacy
+
+- Nothing is sent anywhere. A Content-Security-Policy blocks every external address; the only network access the page
+  may use is the optional RGB bridge on `127.0.0.1` / `localhost`.
+- Settings are stored in the `localStorage` of the browser or host on your PC. *Reset Studio settings* clears them.
+- Optional inputs are only used in memory and never stored or sent: the browser microphone (only after you click
+  *Enable Browser Mic Input*), Lively's information about the playing track (and, in the Reactive edition, system
+  audio levels and CPU / GPU load), and Wallpaper Engine's audio levels. The hosts send these while the wallpaper
+  runs; the wallpaper ignores them unless the matching option is on.
+
+## Disclaimer and license
+
+This is an unofficial, non-commercial fan project. All eyes are drawn by shader code written for this project; no
+footage, scans, sprites, audio or studio material is included. Names and characters belong to their rights holders;
+see [NOTICE.md](./NOTICE.md). The source code is released under the [GNU General Public License v3.0](./LICENSE) or
+any later version.

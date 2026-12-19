@@ -1,0 +1,1031 @@
+{
+  "contentrating": "Everyone",
+  "description": "Animated anime eyes drawn live in ASCII characters with WebGL2: the Sharingan, Mangekyo, Rinnegan, Byakugan and other dojutsu from Naruto and Boruto, plus eyes from Jujutsu Kaisen, Bleach, Code Geass, Hunter x Hunter, Tokyo Ghoul, Chainsaw Man and Attack on Titan. Each eye has its own pattern, colors and movement: it looks around, blinks, and its pattern turns.\n\n- Click to switch to the next eye, with a short morph between the two.\n- Hold the left mouse button for half a second to cast the eye's jutsu: Amaterasu, Tsukuyomi, Susanoo, Kamui, Shinra Tensei, Unlimited Void, Malevolent Shrine and others. Each eye casts its own techniques in turn.\n- Choose the eyes, colors, background, eye movement and character set in Wallpaper Engine's properties, or in the Studio panel inside the wallpaper, which adds playlists, favorites and saved scenes.\n- Optional, off by default: two different eyes side by side (beta), a desktop clock, a day eye and a night eye, a sleep mode, OLED care (a slow pixel shift) and reaction to the audio playing on the PC (beta).\n- 60 FPS by default; it runs on integrated graphics.\n\nWallpaper Engine passes only the mouse to wallpapers: hold the left button for a jutsu, and open the Studio with CONFIG in the top-right corner. Mouse input for wallpapers must be on in Wallpaper Engine's settings.\n\nRGB keyboard sync (beta) needs the small RGB bridge program from GitHub. The Lively, browser and screen saver versions and the source code are there too: https://github.com/myasincavdar/dojutsu-ascii-wallpaper-studio\n\nNothing is sent over the network. This is an unofficial fan project; names and characters belong to their rights holders.",
+  "file": "index.html",
+  "general": {
+    "properties": {
+      "preset": {
+        "order": 100,
+        "text": "Click playlist preset",
+        "type": "combo",
+        "value": 0,
+        "options": [
+          {
+            "label": "config.json (Custom)",
+            "value": 0
+          },
+          {
+            "label": "All 54 Eyes (Naruto + Bonus Anime)",
+            "value": 1
+          },
+          {
+            "label": "All 42 Naruto & Boruto Dojutsu",
+            "value": 2
+          },
+          {
+            "label": "All Sharingan & Mangekyo (20)",
+            "value": 3
+          },
+          {
+            "label": "All Rinnegan (6)",
+            "value": 4
+          },
+          {
+            "label": "Byakugan / Tenseigan / Jougan (5)",
+            "value": 5
+          },
+          {
+            "label": "Otsutsuki & Boruto (9)",
+            "value": 6
+          },
+          {
+            "label": "Sage & Serpent / Bijuu (5)",
+            "value": 7
+          },
+          {
+            "label": "Special / Movie / Novel (4)",
+            "value": 8
+          },
+          {
+            "label": "Classic Evolution (5)",
+            "value": 9
+          },
+          {
+            "label": "Sasuke Path (6)",
+            "value": 10
+          },
+          {
+            "label": "Madara Path (6)",
+            "value": 11
+          },
+          {
+            "label": "Bonus Anime Eyes (12)",
+            "value": 12
+          }
+        ]
+      },
+      "singleEye": {
+        "order": 101,
+        "text": "Lock single eye",
+        "type": "combo",
+        "value": 0,
+        "options": [
+          {
+            "label": "Auto (Use Playlist)",
+            "value": 0
+          },
+          {
+            "label": "One Tomoe",
+            "value": 1
+          },
+          {
+            "label": "Two Tomoe",
+            "value": 2
+          },
+          {
+            "label": "Three Tomoe",
+            "value": 3
+          },
+          {
+            "label": "Itachi - Mangekyo",
+            "value": 4
+          },
+          {
+            "label": "Sasuke - Mangekyo",
+            "value": 5
+          },
+          {
+            "label": "Obito / Kakashi - Kamui",
+            "value": 6
+          },
+          {
+            "label": "Madara - Mangekyo",
+            "value": 7
+          },
+          {
+            "label": "Izuna - Mangekyo",
+            "value": 8
+          },
+          {
+            "label": "Shisui - Kotoamatsukami",
+            "value": 9
+          },
+          {
+            "label": "Fugaku - Mangekyo",
+            "value": 10
+          },
+          {
+            "label": "Shin - Mangekyo",
+            "value": 11
+          },
+          {
+            "label": "Indra - Spiral Mangekyo",
+            "value": 12
+          },
+          {
+            "label": "Sarada - Sun Mangekyo",
+            "value": 13
+          },
+          {
+            "label": "Naori - Izanami Mangekyo",
+            "value": 14
+          },
+          {
+            "label": "Naka - Mangekyo",
+            "value": 15
+          },
+          {
+            "label": "Baru - Mangekyo",
+            "value": 16
+          },
+          {
+            "label": "Rai - Mangekyo",
+            "value": 17
+          },
+          {
+            "label": "Hagoromo - Mangekyo",
+            "value": 18
+          },
+          {
+            "label": "Sasuke - Eternal Mangekyo",
+            "value": 19
+          },
+          {
+            "label": "Madara - Eternal Mangekyo",
+            "value": 20
+          },
+          {
+            "label": "Rinnegan - Samsara",
+            "value": 21
+          },
+          {
+            "label": "Sasuke - Six-Tomoe Rinnegan",
+            "value": 22
+          },
+          {
+            "label": "Momoshiki - Golden Rinnegan",
+            "value": 23
+          },
+          {
+            "label": "Momoshiki - Red Rinnegan",
+            "value": 24
+          },
+          {
+            "label": "Urashiki - Blue 6-Tomoe Rinnegan",
+            "value": 25
+          },
+          {
+            "label": "Rinne-Sharingan - Tsukuyomi",
+            "value": 26
+          },
+          {
+            "label": "Byakugan - Hyuga (Lavender)",
+            "value": 27
+          },
+          {
+            "label": "Byakugan - Otsutsuki (Ice Blue)",
+            "value": 28
+          },
+          {
+            "label": "Byakugan - Golden (Momoshiki)",
+            "value": 29
+          },
+          {
+            "label": "Tenseigan - Toneri / Hamura",
+            "value": 30
+          },
+          {
+            "label": "Jougan - Boruto",
+            "value": 31
+          },
+          {
+            "label": "Kokugan - Isshiki / Kawaki",
+            "value": 32
+          },
+          {
+            "label": "Senrigan - Eida",
+            "value": 33
+          },
+          {
+            "label": "Ketsuryugan - Chinoike",
+            "value": 34
+          },
+          {
+            "label": "Sage Mode - Toad",
+            "value": 35
+          },
+          {
+            "label": "Snake Sage - Kabuto / Mitsuki",
+            "value": 36
+          },
+          {
+            "label": "Orochimaru - Serpent",
+            "value": 37
+          },
+          {
+            "label": "Kurama - Nine-Tails",
+            "value": 38
+          },
+          {
+            "label": "Six Paths - Sage + Kurama",
+            "value": 39
+          },
+          {
+            "label": "Ranmaru - Crimson Mist",
+            "value": 40
+          },
+          {
+            "label": "Shion - Prophecy Eye",
+            "value": 41
+          },
+          {
+            "label": "Kogan - Golden Clairvoyance",
+            "value": 42
+          },
+          {
+            "label": "Gojo Satoru - Six Eyes (JJK)",
+            "value": 43
+          },
+          {
+            "label": "Ryomen Sukuna (JJK)",
+            "value": 44
+          },
+          {
+            "label": "Lelouch - Geass (Code Geass)",
+            "value": 45
+          },
+          {
+            "label": "Kurapika - Scarlet Eyes (HxH)",
+            "value": 46
+          },
+          {
+            "label": "Ken Kaneki - Kakugan (Tokyo Ghoul)",
+            "value": 47
+          },
+          {
+            "label": "Makima - Control Devil (CSM)",
+            "value": 48
+          },
+          {
+            "label": "Yhwach - The Almighty (Bleach)",
+            "value": 49
+          },
+          {
+            "label": "Eren - Founding Titan (AoT)",
+            "value": 50
+          },
+          {
+            "label": "Ichigo - Hollowfied / Vasto Lorde (Bleach)",
+            "value": 51
+          },
+          {
+            "label": "Soul King Adnyeus - 4-Pupil Almighty (Bleach)",
+            "value": 52
+          },
+          {
+            "label": "Ulquiorra - Segunda Etapa (Bleach)",
+            "value": 53
+          },
+          {
+            "label": "Rukia - Hakka no Togame Bankai (Bleach)",
+            "value": 54
+          }
+        ]
+      },
+      "clickMode": {
+        "order": 102,
+        "text": "Click order",
+        "type": "combo",
+        "value": 0,
+        "options": [
+          {
+            "label": "Sequence",
+            "value": 0
+          },
+          {
+            "label": "Random",
+            "value": 1
+          },
+          {
+            "label": "Single (No change on click)",
+            "value": 2
+          }
+        ]
+      },
+      "useEyeTheme": {
+        "order": 103,
+        "text": "Canonical eye colors",
+        "type": "bool",
+        "value": true
+      },
+      "theme": {
+        "order": 104,
+        "text": "Override theme",
+        "type": "combo",
+        "value": 0,
+        "options": [
+          {
+            "label": "Crimson (Uchiha)",
+            "value": 0
+          },
+          {
+            "label": "Rinnegan (Lavender)",
+            "value": 1
+          },
+          {
+            "label": "Susanoo (Violet)",
+            "value": 2
+          },
+          {
+            "label": "Shisui (Emerald)",
+            "value": 3
+          },
+          {
+            "label": "Kamui (Cyan)",
+            "value": 4
+          },
+          {
+            "label": "Amaterasu (Blaze)",
+            "value": 5
+          },
+          {
+            "label": "Golden (Sage / Kokugan)",
+            "value": 6
+          },
+          {
+            "label": "Byakugan - Hyuga (Lavender)",
+            "value": 7
+          },
+          {
+            "label": "Byakugan - Otsutsuki (Ice)",
+            "value": 8
+          },
+          {
+            "label": "Tenseigan (Aqua)",
+            "value": 9
+          },
+          {
+            "label": "Senrigan (Celestial)",
+            "value": 10
+          },
+          {
+            "label": "Serpent (Orochimaru)",
+            "value": 11
+          }
+        ],
+        "condition": "useEyeTheme.value == false"
+      },
+      "customColorEnabled": {
+        "order": 105,
+        "text": "Use custom RGB colors",
+        "type": "bool",
+        "value": false
+      },
+      "customMainColor": {
+        "order": 106,
+        "text": "Custom main eye color",
+        "type": "color",
+        "value": "1.000 0.141 0.180",
+        "condition": "customColorEnabled.value == true"
+      },
+      "customHotColor": {
+        "order": 107,
+        "text": "Custom highlight / hot glow",
+        "type": "color",
+        "value": "1.000 0.722 0.549",
+        "condition": "customColorEnabled.value == true"
+      },
+      "offsetX": {
+        "order": 108,
+        "text": "Eye position X (%)",
+        "type": "slider",
+        "value": 0,
+        "min": -40,
+        "max": 40,
+        "step": 1,
+        "fraction": false,
+        "editable": true
+      },
+      "offsetY": {
+        "order": 109,
+        "text": "Eye position Y (%)",
+        "type": "slider",
+        "value": 0,
+        "min": -40,
+        "max": 40,
+        "step": 1,
+        "fraction": false,
+        "editable": true
+      },
+      "eyeScale": {
+        "order": 110,
+        "text": "Eye size (%)",
+        "type": "slider",
+        "value": 100,
+        "min": 50,
+        "max": 150,
+        "step": 5,
+        "fraction": false,
+        "editable": true
+      },
+      "behavior": {
+        "order": 111,
+        "text": "Eye personality",
+        "type": "combo",
+        "value": 0,
+        "options": [
+          {
+            "label": "Normal (Default)",
+            "value": 0
+          },
+          {
+            "label": "Itachi (Calm / Half-Lidded)",
+            "value": 1
+          },
+          {
+            "label": "Predator (Kurama / Aggressive)",
+            "value": 2
+          },
+          {
+            "label": "Hypnotic (Tsukuyomi Stare)",
+            "value": 3
+          }
+        ]
+      },
+      "atmosphere": {
+        "order": 112,
+        "text": "Background atmosphere",
+        "type": "combo",
+        "value": 0,
+        "options": [
+          {
+            "label": "Classic Rain & Dust (Default)",
+            "value": 0
+          },
+          {
+            "label": "Amegakure Rain & Lightning",
+            "value": 1
+          },
+          {
+            "label": "Crimson Tsukuyomi Moon",
+            "value": 2
+          },
+          {
+            "label": "Ember & Ash Storm",
+            "value": 3
+          },
+          {
+            "label": "None (Pure Black)",
+            "value": 4
+          }
+        ]
+      },
+      "dualEye": {
+        "order": 113,
+        "text": "Dual-eye mode (Heterochromia, beta)",
+        "type": "bool",
+        "value": false
+      },
+      "dualPreset": {
+        "order": 114,
+        "text": "Dual-eye combo preset",
+        "type": "combo",
+        "value": 0,
+        "options": [
+          {
+            "label": "Custom (Use Right Eye below)",
+            "value": 0
+          },
+          {
+            "label": "Sasuke (EMS + 6-Tomoe Rinnegan)",
+            "value": 1
+          },
+          {
+            "label": "Obito (Kamui + Rinnegan)",
+            "value": 2
+          },
+          {
+            "label": "Isshiki (Kokugan + Otsutsuki Byakugan)",
+            "value": 3
+          },
+          {
+            "label": "Madara (EMS + Rinnegan)",
+            "value": 4
+          },
+          {
+            "label": "Kakashi (Kamui + 3-Tomoe)",
+            "value": 5
+          },
+          {
+            "label": "Boruto (Jougan + Byakugan)",
+            "value": 6
+          },
+          {
+            "label": "Gojo + Sukuna (Six Eyes + King of Curses)",
+            "value": 7
+          },
+          {
+            "label": "Kaneki + Kurapika (Kakugan + Scarlet Eyes)",
+            "value": 8
+          },
+          {
+            "label": "Lelouch (Geass in both eyes)",
+            "value": 9
+          }
+        ],
+        "condition": "dualEye.value == true"
+      },
+      "secondEye": {
+        "order": 115,
+        "text": "Right eye (Dual-eye mode)",
+        "type": "combo",
+        "value": 0,
+        "options": [
+          {
+            "label": "Mirror Active Eye",
+            "value": 0
+          },
+          {
+            "label": "Sasuke - Six-Tomoe Rinnegan",
+            "value": 1
+          },
+          {
+            "label": "Rinnegan - Samsara",
+            "value": 2
+          },
+          {
+            "label": "Byakugan - Otsutsuki (Ice Blue)",
+            "value": 3
+          },
+          {
+            "label": "Itachi - Mangekyo",
+            "value": 4
+          },
+          {
+            "label": "Obito / Kakashi - Kamui",
+            "value": 5
+          },
+          {
+            "label": "Kokugan - Isshiki / Kawaki",
+            "value": 6
+          },
+          {
+            "label": "Jougan - Boruto",
+            "value": 7
+          },
+          {
+            "label": "Tenseigan - Toneri / Hamura",
+            "value": 8
+          },
+          {
+            "label": "Rinne-Sharingan - Tsukuyomi",
+            "value": 9
+          },
+          {
+            "label": "Gojo Satoru - Six Eyes",
+            "value": 10
+          },
+          {
+            "label": "Ryomen Sukuna",
+            "value": 11
+          },
+          {
+            "label": "Lelouch - Geass",
+            "value": 12
+          },
+          {
+            "label": "Ken Kaneki - Kakugan",
+            "value": 13
+          },
+          {
+            "label": "Makima - Control Devil",
+            "value": 14
+          }
+        ],
+        "condition": "dualEye.value == true"
+      },
+      "eyeGap": {
+        "order": 116,
+        "text": "Dual-eye spacing (%)",
+        "type": "slider",
+        "value": 48,
+        "min": 25,
+        "max": 75,
+        "step": 1,
+        "fraction": false,
+        "editable": true,
+        "condition": "dualEye.value == true"
+      },
+      "dualClickSplit": {
+        "order": 117,
+        "text": "Dual-eye independent click",
+        "type": "bool",
+        "value": false,
+        "condition": "dualEye.value == true"
+      },
+      "charset": {
+        "order": 118,
+        "text": "Character set",
+        "type": "combo",
+        "value": 0,
+        "options": [
+          {
+            "label": "ASCII (Default)",
+            "value": 0
+          },
+          {
+            "label": "Katakana / Seals",
+            "value": 1
+          },
+          {
+            "label": "Braille Dots",
+            "value": 2
+          },
+          {
+            "label": "Binary (01)",
+            "value": 3
+          }
+        ]
+      },
+      "jutsuOn": {
+        "order": 119,
+        "text": "Jutsu",
+        "type": "bool",
+        "value": true
+      },
+      "jutsuHold": {
+        "order": 120,
+        "text": "Jutsu on long press",
+        "type": "bool",
+        "value": true,
+        "condition": "jutsuOn.value == true"
+      },
+      "jutsuOverride": {
+        "order": 121,
+        "text": "Signature Jutsu type",
+        "type": "combo",
+        "value": 0,
+        "options": [
+          {
+            "label": "Auto (each eye's own jutsu)",
+            "value": 0
+          },
+          {
+            "label": "Amaterasu (Black Flames)",
+            "value": 1
+          },
+          {
+            "label": "Tsukuyomi (Red Sky Genjutsu)",
+            "value": 2
+          },
+          {
+            "label": "Kamui (Space-Time Vortex)",
+            "value": 3
+          },
+          {
+            "label": "Shinra Tensei (Repulsion Wave)",
+            "value": 4
+          },
+          {
+            "label": "Byakugan (360° Vision)",
+            "value": 5
+          },
+          {
+            "label": "Kotoamatsukami (Shisui Genjutsu)",
+            "value": 6
+          },
+          {
+            "label": "Izanami (Time Loop)",
+            "value": 7
+          },
+          {
+            "label": "Daikokuten (Black Cubes)",
+            "value": 8
+          },
+          {
+            "label": "Omnipotence (Rewrite Wave)",
+            "value": 9
+          },
+          {
+            "label": "Tailed Beast Bomb (Kurama)",
+            "value": 10
+          },
+          {
+            "label": "Susanoo (Chakra Ribcage)",
+            "value": 11
+          },
+          {
+            "label": "Chibaku Tensei (Gravity Sphere)",
+            "value": 12
+          },
+          {
+            "label": "Infinite Tsukuyomi (Rinne Moon)",
+            "value": 13
+          },
+          {
+            "label": "Eight Trigrams Palm Rotation",
+            "value": 14
+          },
+          {
+            "label": "Truth-Seeking Balls",
+            "value": 15
+          },
+          {
+            "label": "Unlimited Void (Gojo)",
+            "value": 16
+          },
+          {
+            "label": "Malevolent Shrine (Sukuna)",
+            "value": 17
+          },
+          {
+            "label": "Geass (Lelouch)",
+            "value": 18
+          },
+          {
+            "label": "Getsuga Tensho (Ichigo)",
+            "value": 19
+          },
+          {
+            "label": "Cero Oscuras (Ulquiorra)",
+            "value": 20
+          },
+          {
+            "label": "Hakka no Togame (Rukia)",
+            "value": 21
+          },
+          {
+            "label": "Kagune (Kaneki)",
+            "value": 22
+          },
+          {
+            "label": "Chain Jail (Kurapika)",
+            "value": 23
+          },
+          {
+            "label": "Domination (Makima)",
+            "value": 24
+          },
+          {
+            "label": "The Almighty (Yhwach)",
+            "value": 25
+          },
+          {
+            "label": "The Paths (Eren)",
+            "value": 26
+          },
+          {
+            "label": "Sage Mode (Nature Energy)",
+            "value": 27
+          },
+          {
+            "label": "Genjutsu (Sharingan)",
+            "value": 28
+          }
+        ],
+        "condition": "jutsuOn.value == true"
+      },
+      "mangaFilter": {
+        "order": 122,
+        "text": "Manga high-contrast filter",
+        "type": "bool",
+        "value": false
+      },
+      "showClock": {
+        "order": 123,
+        "text": "Show ASCII clock",
+        "type": "bool",
+        "value": false
+      },
+      "clock12h": {
+        "order": 124,
+        "text": "12-hour clock (AM/PM)",
+        "type": "bool",
+        "value": false,
+        "condition": "showClock.value == true"
+      },
+      "clockPos": {
+        "order": 125,
+        "text": "Clock position",
+        "type": "combo",
+        "value": 3,
+        "options": [
+          {
+            "label": "Top center",
+            "value": 0
+          },
+          {
+            "label": "Top left",
+            "value": 1
+          },
+          {
+            "label": "Top right",
+            "value": 2
+          },
+          {
+            "label": "Bottom center (Default)",
+            "value": 3
+          },
+          {
+            "label": "Bottom left",
+            "value": 4
+          },
+          {
+            "label": "Bottom right",
+            "value": 5
+          }
+        ],
+        "condition": "showClock.value == true"
+      },
+      "dayNightMode": {
+        "order": 126,
+        "text": "Day / Night auto eye",
+        "type": "bool",
+        "value": false
+      },
+      "dayStartHour": {
+        "order": 127,
+        "text": "Day start hour (0-23)",
+        "type": "slider",
+        "value": 7,
+        "min": 0,
+        "max": 23,
+        "step": 1,
+        "fraction": false,
+        "editable": true,
+        "condition": "dayNightMode.value == true"
+      },
+      "nightStartHour": {
+        "order": 128,
+        "text": "Night start hour (0-23)",
+        "type": "slider",
+        "value": 20,
+        "min": 0,
+        "max": 23,
+        "step": 1,
+        "fraction": false,
+        "editable": true,
+        "condition": "dayNightMode.value == true"
+      },
+      "oledCare": {
+        "order": 129,
+        "text": "OLED care (pixel shift, dimmer text)",
+        "type": "bool",
+        "value": false
+      },
+      "sleepMode": {
+        "order": 130,
+        "text": "Smart sleep / power saver",
+        "type": "bool",
+        "value": false
+      },
+      "sleepSeconds": {
+        "order": 131,
+        "text": "Sleep idle delay (sec)",
+        "type": "slider",
+        "value": 45,
+        "min": 15,
+        "max": 300,
+        "step": 5,
+        "fraction": false,
+        "editable": true,
+        "condition": "sleepMode.value == true"
+      },
+      "audioReactive": {
+        "order": 132,
+        "text": "Audio reactive mode (beta)",
+        "type": "bool",
+        "value": false
+      },
+      "soundFx": {
+        "order": 133,
+        "text": "Synthesized chakra sound FX",
+        "type": "bool",
+        "value": false
+      },
+      "rgbSync": {
+        "order": 134,
+        "text": "RGB keyboard / LED sync (Local Bridge, beta)",
+        "type": "bool",
+        "value": false
+      },
+      "density": {
+        "order": 135,
+        "text": "Character size",
+        "type": "slider",
+        "value": 12,
+        "min": 8,
+        "max": 20,
+        "step": 1,
+        "fraction": false,
+        "editable": true
+      },
+      "fps": {
+        "order": 136,
+        "text": "FPS limit (up to Wallpaper Engine's FPS)",
+        "type": "slider",
+        "value": 60,
+        "min": 15,
+        "max": 60,
+        "step": 1,
+        "fraction": false,
+        "editable": true
+      },
+      "glow": {
+        "order": 137,
+        "text": "Glow",
+        "type": "slider",
+        "value": 65,
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "fraction": false,
+        "editable": true
+      },
+      "spinSpeed": {
+        "order": 138,
+        "text": "Spin speed %",
+        "type": "slider",
+        "value": 100,
+        "min": 0,
+        "max": 200,
+        "step": 5,
+        "fraction": false,
+        "editable": true
+      },
+      "autoEvolve": {
+        "order": 139,
+        "text": "Auto-evolve when idle",
+        "type": "bool",
+        "value": false
+      },
+      "showHud": {
+        "order": 140,
+        "text": "Show title",
+        "type": "bool",
+        "value": true
+      },
+      "hudPos": {
+        "order": 141,
+        "text": "Title position",
+        "type": "combo",
+        "value": 0,
+        "options": [
+          {
+            "label": "Top center (Default)",
+            "value": 0
+          },
+          {
+            "label": "Top left",
+            "value": 1
+          },
+          {
+            "label": "Top right",
+            "value": 2
+          },
+          {
+            "label": "Bottom center",
+            "value": 3
+          },
+          {
+            "label": "Bottom left",
+            "value": 4
+          },
+          {
+            "label": "Bottom right",
+            "value": 5
+          }
+        ],
+        "condition": "showHud.value == true"
+      },
+      "cfgOpacity": {
+        "order": 142,
+        "text": "CONFIG button opacity",
+        "type": "slider",
+        "value": 38,
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "fraction": false,
+        "editable": true
+      },
+      "background": {
+        "order": 143,
+        "text": "Background rain & dust",
+        "type": "bool",
+        "value": true
+      }
+    },
+    "supportsaudioprocessing": true
+  },
+  "preview": "preview.gif",
+  "tags": [
+    "Anime",
+    "Abstract",
+    "Sci-Fi",
+    "Technology"
+  ],
+  "title": "Dojutsu ASCII Wallpaper Studio",
+  "type": "web",
+  "version": 11
+}

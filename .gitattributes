@@ -1,0 +1,15 @@
+# Normalize text to LF (the studio and Wallpaper Engine copies must stay byte-identical on every OS)
+* text=auto eol=lf
+
+# Windows batch files need CRLF (labels / goto break with LF on some cmd.exe versions)
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.gif binary
+*.zip binary
+*.mp4 binary
+*.scr binary
+*.exe binary

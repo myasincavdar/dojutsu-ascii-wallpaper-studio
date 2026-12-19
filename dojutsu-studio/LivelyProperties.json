@@ -1,0 +1,500 @@
+{
+  "preset": {
+    "type": "dropdown",
+    "text": "Click playlist preset",
+    "help": "Which eyes a click cycles through (or the playlist from config.json)",
+    "value": 0,
+    "items": [
+      "config.json (Custom)",
+      "All 54 Eyes (Naruto + Bonus Anime)",
+      "All 42 Naruto & Boruto Dojutsu",
+      "All Sharingan & Mangekyo (20)",
+      "All Rinnegan (6)",
+      "Byakugan / Tenseigan / Jougan (5)",
+      "Otsutsuki & Boruto (9)",
+      "Sage & Serpent / Bijuu (5)",
+      "Special / Movie / Novel (4)",
+      "Classic Evolution (5)",
+      "Sasuke Path (6)",
+      "Madara Path (6)",
+      "Bonus Anime Eyes (12)"
+    ]
+  },
+  "singleEye": {
+    "type": "dropdown",
+    "text": "Lock single eye",
+    "help": "Show one eye instead of the playlist (Auto = use the playlist)",
+    "value": 0,
+    "items": [
+      "Auto (Use Playlist)",
+      "One Tomoe",
+      "Two Tomoe",
+      "Three Tomoe",
+      "Itachi - Mangekyo",
+      "Sasuke - Mangekyo",
+      "Obito / Kakashi - Kamui",
+      "Madara - Mangekyo",
+      "Izuna - Mangekyo",
+      "Shisui - Kotoamatsukami",
+      "Fugaku - Mangekyo",
+      "Shin - Mangekyo",
+      "Indra - Spiral Mangekyo",
+      "Sarada - Sun Mangekyo",
+      "Naori - Izanami Mangekyo",
+      "Naka - Mangekyo",
+      "Baru - Mangekyo",
+      "Rai - Mangekyo",
+      "Hagoromo - Mangekyo",
+      "Sasuke - Eternal Mangekyo",
+      "Madara - Eternal Mangekyo",
+      "Rinnegan - Samsara",
+      "Sasuke - Six-Tomoe Rinnegan",
+      "Momoshiki - Golden Rinnegan",
+      "Momoshiki - Red Rinnegan",
+      "Urashiki - Blue 6-Tomoe Rinnegan",
+      "Rinne-Sharingan - Tsukuyomi",
+      "Byakugan - Hyuga (Lavender)",
+      "Byakugan - Otsutsuki (Ice Blue)",
+      "Byakugan - Golden (Momoshiki)",
+      "Tenseigan - Toneri / Hamura",
+      "Jougan - Boruto",
+      "Kokugan - Isshiki / Kawaki",
+      "Senrigan - Eida",
+      "Ketsuryugan - Chinoike",
+      "Sage Mode - Toad",
+      "Snake Sage - Kabuto / Mitsuki",
+      "Orochimaru - Serpent",
+      "Kurama - Nine-Tails",
+      "Six Paths - Sage + Kurama",
+      "Ranmaru - Crimson Mist",
+      "Shion - Prophecy Eye",
+      "Kogan - Golden Clairvoyance",
+      "Gojo Satoru - Six Eyes (JJK)",
+      "Ryomen Sukuna (JJK)",
+      "Lelouch - Geass (Code Geass)",
+      "Kurapika - Scarlet Eyes (HxH)",
+      "Ken Kaneki - Kakugan (Tokyo Ghoul)",
+      "Makima - Control Devil (CSM)",
+      "Yhwach - The Almighty (Bleach)",
+      "Eren - Founding Titan (AoT)",
+      "Ichigo - Hollowfied / Vasto Lorde (Bleach)",
+      "Soul King Adnyeus - 4-Pupil Almighty (Bleach)",
+      "Ulquiorra - Segunda Etapa (Bleach)",
+      "Rukia - Hakka no Togame Bankai (Bleach)"
+    ]
+  },
+  "clickMode": {
+    "type": "dropdown",
+    "text": "Click order",
+    "help": "How a click moves through the playlist",
+    "value": 0,
+    "items": [
+      "Sequence",
+      "Random",
+      "Single (No change on click)"
+    ]
+  },
+  "useEyeTheme": {
+    "type": "checkbox",
+    "text": "Canonical eye colors",
+    "help": "Use each eye's own colors",
+    "value": true
+  },
+  "theme": {
+    "type": "dropdown",
+    "text": "Override theme",
+    "help": "Color theme used when eye colors are off",
+    "value": 0,
+    "items": [
+      "Crimson (Uchiha)",
+      "Rinnegan (Lavender)",
+      "Susanoo (Violet)",
+      "Shisui (Emerald)",
+      "Kamui (Cyan)",
+      "Amaterasu (Blaze)",
+      "Golden (Sage / Kokugan)",
+      "Byakugan - Hyuga (Lavender)",
+      "Byakugan - Otsutsuki (Ice)",
+      "Tenseigan (Aqua)",
+      "Senrigan (Celestial)",
+      "Serpent (Orochimaru)"
+    ]
+  },
+  "customColorEnabled": {
+    "type": "checkbox",
+    "text": "Use custom RGB colors",
+    "help": "Use the two colors below instead of the eye and theme colors (off by default)",
+    "value": false
+  },
+  "customMainColor": {
+    "type": "color",
+    "text": "Custom main eye color",
+    "help": "Main iris and glow color when custom colors are on",
+    "value": "#ff242e"
+  },
+  "customHotColor": {
+    "type": "color",
+    "text": "Custom highlight / hot glow",
+    "help": "Highlight color when custom colors are on",
+    "value": "#ffb88c"
+  },
+  "offsetX": {
+    "type": "slider",
+    "text": "Eye position X (%)",
+    "help": "Move the eye left or right, for example away from desktop icons",
+    "value": 0,
+    "min": -40,
+    "max": 40,
+    "step": 1
+  },
+  "offsetY": {
+    "type": "slider",
+    "text": "Eye position Y (%)",
+    "help": "Move the eye up or down, for example away from the taskbar",
+    "value": 0,
+    "min": -40,
+    "max": 40,
+    "step": 1
+  },
+  "eyeScale": {
+    "type": "slider",
+    "text": "Eye size (%)",
+    "help": "Size of the eye (100 = default)",
+    "value": 100,
+    "min": 50,
+    "max": 150,
+    "step": 5
+  },
+  "behavior": {
+    "type": "dropdown",
+    "text": "Eye personality",
+    "help": "How the eye looks around, holds its eyelids and blinks",
+    "value": 0,
+    "items": [
+      "Normal (Default)",
+      "Itachi (Calm / Half-Lidded)",
+      "Predator (Kurama / Aggressive)",
+      "Hypnotic (Tsukuyomi Stare)"
+    ]
+  },
+  "atmosphere": {
+    "type": "dropdown",
+    "text": "Background atmosphere",
+    "help": "Background behind the eye",
+    "value": 0,
+    "items": [
+      "Classic Rain & Dust (Default)",
+      "Amegakure Rain & Lightning",
+      "Crimson Tsukuyomi Moon",
+      "Ember & Ash Storm",
+      "None (Pure Black)"
+    ]
+  },
+  "dualEye": {
+    "type": "checkbox",
+    "text": "Dual-eye mode (Heterochromia, beta)",
+    "help": "Show a left and a right eye side by side (off by default). Beta: it works and is still being improved.",
+    "value": false
+  },
+  "dualPreset": {
+    "type": "dropdown",
+    "text": "Dual-eye combo preset",
+    "help": "Left and right eye shown while dual-eye mode is on. Custom = use 'Right eye' below",
+    "value": 0,
+    "items": [
+      "Custom (Use Right Eye below)",
+      "Sasuke (EMS + 6-Tomoe Rinnegan)",
+      "Obito (Kamui + Rinnegan)",
+      "Isshiki (Kokugan + Otsutsuki Byakugan)",
+      "Madara (EMS + Rinnegan)",
+      "Kakashi (Kamui + 3-Tomoe)",
+      "Boruto (Jougan + Byakugan)",
+      "Gojo + Sukuna (Six Eyes + King of Curses)",
+      "Kaneki + Kurapika (Kakugan + Scarlet Eyes)",
+      "Lelouch (Geass in both eyes)"
+    ]
+  },
+  "secondEye": {
+    "type": "dropdown",
+    "text": "Right eye (Dual-eye mode)",
+    "help": "A mirror of the left eye, or a second eye (used when the combo preset is Custom)",
+    "value": 0,
+    "items": [
+      "Mirror Active Eye",
+      "Sasuke - Six-Tomoe Rinnegan",
+      "Rinnegan - Samsara",
+      "Byakugan - Otsutsuki (Ice Blue)",
+      "Itachi - Mangekyo",
+      "Obito / Kakashi - Kamui",
+      "Kokugan - Isshiki / Kawaki",
+      "Jougan - Boruto",
+      "Tenseigan - Toneri / Hamura",
+      "Rinne-Sharingan - Tsukuyomi",
+      "Gojo Satoru - Six Eyes",
+      "Ryomen Sukuna",
+      "Lelouch - Geass",
+      "Ken Kaneki - Kakugan",
+      "Makima - Control Devil"
+    ]
+  },
+  "eyeGap": {
+    "type": "slider",
+    "text": "Dual-eye spacing (%)",
+    "help": "Distance between the two eyes (larger for ultrawide or dual monitors)",
+    "value": 48,
+    "min": 25,
+    "max": 75,
+    "step": 1
+  },
+  "dualClickSplit": {
+    "type": "checkbox",
+    "text": "Dual-eye independent click",
+    "help": "Click the left half to change the left eye and the right half to change the right eye (off by default)",
+    "value": false
+  },
+  "charset": {
+    "type": "dropdown",
+    "text": "Character set",
+    "help": "Characters used to draw the eye (ASCII is the default)",
+    "value": 0,
+    "items": [
+      "ASCII (Default)",
+      "Katakana / Seals",
+      "Braille Dots",
+      "Binary (01)"
+    ]
+  },
+  "jutsuOn": {
+    "type": "checkbox",
+    "text": "Jutsu",
+    "help": "Turns jutsu on or off. When off, no jutsu is cast: not by long press, right-click, J or the Cast Jutsu button.",
+    "value": true
+  },
+  "jutsuHold": {
+    "type": "checkbox",
+    "text": "Jutsu on long press",
+    "help": "Holding the left mouse button (or a finger) for half a second casts the current eye's jutsu; a short click still switches the eye (on by default). J and the Studio's Cast Jutsu button always cast. Each eye casts its own techniques in turn (29 in total, for example Amaterasu, Tsukuyomi, Susanoo, Shinra Tensei and Unlimited Void).",
+    "value": true
+  },
+  "jutsuOverride": {
+    "type": "dropdown",
+    "text": "Signature Jutsu type",
+    "help": "Auto uses each eye's own jutsu; or choose one jutsu for all eyes",
+    "value": 0,
+    "items": [
+      "Auto (each eye's own jutsu)",
+      "Amaterasu (Black Flames)",
+      "Tsukuyomi (Red Sky Genjutsu)",
+      "Kamui (Space-Time Vortex)",
+      "Shinra Tensei (Repulsion Wave)",
+      "Byakugan (360° Vision)",
+      "Kotoamatsukami (Shisui Genjutsu)",
+      "Izanami (Time Loop)",
+      "Daikokuten (Black Cubes)",
+      "Omnipotence (Rewrite Wave)",
+      "Tailed Beast Bomb (Kurama)",
+      "Susanoo (Chakra Ribcage)",
+      "Chibaku Tensei (Gravity Sphere)",
+      "Infinite Tsukuyomi (Rinne Moon)",
+      "Eight Trigrams Palm Rotation",
+      "Truth-Seeking Balls",
+      "Unlimited Void (Gojo)",
+      "Malevolent Shrine (Sukuna)",
+      "Geass (Lelouch)",
+      "Getsuga Tensho (Ichigo)",
+      "Cero Oscuras (Ulquiorra)",
+      "Hakka no Togame (Rukia)",
+      "Kagune (Kaneki)",
+      "Chain Jail (Kurapika)",
+      "Domination (Makima)",
+      "The Almighty (Yhwach)",
+      "The Paths (Eren)",
+      "Sage Mode (Nature Energy)",
+      "Genjutsu (Sharingan)"
+    ]
+  },
+  "mangaFilter": {
+    "type": "checkbox",
+    "text": "Manga high-contrast filter",
+    "help": "Only black, white and one accent color (off by default)",
+    "value": false
+  },
+  "showClock": {
+    "type": "checkbox",
+    "text": "Show ASCII clock",
+    "help": "Time and date near the bottom of the screen (off by default)",
+    "value": false
+  },
+  "clock12h": {
+    "type": "checkbox",
+    "text": "12-hour clock (AM/PM)",
+    "help": "Show the clock as 9:41:05 PM instead of 21:41:05 (also used for the Day / Night hours in the Studio)",
+    "value": false
+  },
+  "clockPos": {
+    "type": "dropdown",
+    "text": "Clock position",
+    "help": "Where the clock and the playing track are shown. The bottom row stays above the taskbar.",
+    "value": 3,
+    "items": [
+      "Top center",
+      "Top left",
+      "Top right",
+      "Bottom center (Default)",
+      "Bottom left",
+      "Bottom right"
+    ]
+  },
+  "showMedia": {
+    "type": "checkbox",
+    "text": "Now Playing track (Spotify / YouTube)",
+    "help": "Show the song that is playing, as reported by Lively (off by default)",
+    "value": false
+  },
+  "mediaTheme": {
+    "type": "checkbox",
+    "text": "Album art color sync",
+    "help": "Tint the eye with the colors of the album cover (off by default)",
+    "value": false
+  },
+  "dayNightMode": {
+    "type": "checkbox",
+    "text": "Day / Night auto eye",
+    "help": "Show the Day eye and the Night eye at the hours below (off by default)",
+    "value": false
+  },
+  "dayStartHour": {
+    "type": "slider",
+    "text": "Day start hour (0-23)",
+    "help": "Hour when the Day eye starts",
+    "value": 7,
+    "min": 0,
+    "max": 23,
+    "step": 1
+  },
+  "nightStartHour": {
+    "type": "slider",
+    "text": "Night start hour (0-23)",
+    "help": "Hour when the Night eye starts",
+    "value": 20,
+    "min": 0,
+    "max": 23,
+    "step": 1
+  },
+  "oledCare": {
+    "type": "checkbox",
+    "text": "OLED care (pixel shift, dimmer text)",
+    "help": "Moves the picture a few pixels over time and dims the title and clock, against burn-in on OLED screens. A black background (Background atmosphere: None) helps too. Off by default.",
+    "value": false
+  },
+  "sleepMode": {
+    "type": "checkbox",
+    "text": "Smart sleep / power saver",
+    "help": "Close the eye and drop to 12 FPS while the mouse is idle; it opens again when the mouse moves (off by default)",
+    "value": false
+  },
+  "sleepSeconds": {
+    "type": "slider",
+    "text": "Sleep idle delay (sec)",
+    "help": "Seconds without mouse movement before the eye closes",
+    "value": 45,
+    "min": 15,
+    "max": 300,
+    "step": 5
+  },
+  "soundFx": {
+    "type": "checkbox",
+    "text": "Synthesized chakra sound FX",
+    "help": "Short synthesized sounds for clicks and jutsu (off by default)",
+    "value": false
+  },
+  "rgbSync": {
+    "type": "checkbox",
+    "text": "RGB keyboard / LED sync (Local Bridge, beta)",
+    "help": "Send the eye colors to OpenRGB, Razer Chroma, SteelSeries GG or WLED through the local rgb-bridge (off by default). Beta: it works and is still being improved.",
+    "value": false
+  },
+  "density": {
+    "type": "slider",
+    "text": "Character size",
+    "help": "Smaller means more characters and finer detail",
+    "value": 12,
+    "min": 8,
+    "max": 20,
+    "step": 1
+  },
+  "fps": {
+    "type": "slider",
+    "text": "FPS limit",
+    "help": "60 is the smoothest; 30 or lower saves power",
+    "value": 60,
+    "min": 15,
+    "max": 60,
+    "step": 1
+  },
+  "glow": {
+    "type": "slider",
+    "text": "Glow",
+    "help": "Soft glow behind the characters",
+    "value": 65,
+    "min": 0,
+    "max": 100,
+    "step": 1
+  },
+  "spinSpeed": {
+    "type": "slider",
+    "text": "Spin speed %",
+    "help": "Rotation speed of the pattern (0 = still)",
+    "value": 100,
+    "min": 0,
+    "max": 200,
+    "step": 5
+  },
+  "autoEvolve": {
+    "type": "checkbox",
+    "text": "Auto-evolve when idle",
+    "help": "Move to the next eye on its own while the mouse is idle",
+    "value": false
+  },
+  "showHud": {
+    "type": "checkbox",
+    "text": "Show title",
+    "help": "Name of the current eye at the top",
+    "value": true
+  },
+  "hudPos": {
+    "type": "dropdown",
+    "text": "Title position",
+    "help": "Where the name of the eye is shown",
+    "value": 0,
+    "items": [
+      "Top center (Default)",
+      "Top left",
+      "Top right",
+      "Bottom center",
+      "Bottom left",
+      "Bottom right"
+    ]
+  },
+  "cfgOpacity": {
+    "type": "slider",
+    "text": "CONFIG button opacity",
+    "help": "How visible the CONFIG button in the top-right corner is while the mouse is over the wallpaper (0 = only when the mouse is on the button)",
+    "value": 38,
+    "min": 0,
+    "max": 100,
+    "step": 1
+  },
+  "background": {
+    "type": "checkbox",
+    "text": "Background rain & dust",
+    "help": "Faint falling characters behind the eye",
+    "value": true
+  },
+  "resetDefaults": {
+    "type": "button",
+    "text": "Reset Studio settings",
+    "value": "Reset Studio",
+    "help": "Clears changes made in the CONFIG panel, the playlist, favorites and scenes. Use Lively's own 'Restore default' to reset the values on this page."
+  }
+}

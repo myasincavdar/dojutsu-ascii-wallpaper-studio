@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Large media: GitHub rejects files > 100 MB -> attach them to a GitHub Release instead
+DOJUTSU-STUDIO-demo.mp4
+DOJUTSU-STUDIO-stills.zip
+
+# Build outputs (python scripts/build.py) -> attached to every GitHub Release by .github/workflows/release.yml
+DOJUTSU-STUDIO-Lively.zip
+DOJUTSU-STUDIO-Lively-Reactive.zip
+DOJUTSU-STUDIO-WallpaperEngine.zip
+*.zip.tmp
+DOJUTSU-STUDIO-Windows.zip
+SHA256SUMS.txt
+
+# Windows screen saver binary (windows-standalone/build-scr.bat) -> attached to every GitHub Release
+windows-standalone/DojutsuStudio.scr
+windows-standalone/dojutsu-path.txt
+
+# Local Python environments
+.venv/
+venv/
+
+# OS / editor noise
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/

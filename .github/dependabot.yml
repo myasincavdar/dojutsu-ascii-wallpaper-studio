@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # Keep the GitHub Actions used by CI and release packaging up to date
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  # Keep the hash-pinned CI Python packages (requirements-ci.txt) up to date
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly

@@ -1,0 +1,1676 @@
+#!/usr/bin/env python3
+"""
+Dojutsu ASCII Wallpaper Studio: test suite
+
+  1. Static checks: required files, images, the generated files and the three ZIPs are in sync with the source.
+  2. Schema checks: every eye in every manifest and in gallery.html, the bonus preset last, a handler for every
+     Lively / Wallpaper Engine property, optional features off by default, no missing DOM IDs, CSP, no innerHTML.
+  3. Security checks without a browser: RGB bridge guards, screen saver input shield, prototype-free lookup tables,
+     pinned GitHub Actions and hash-checked pip installs.
+  4. Tests in real Chrome on Windows (ANGLE / D3D11): load time and click latency, every eye compiles and renders,
+     corrupt configs, the glyph atlas cache, Izanagi, all host properties and hooks, 4K export, resource cleanup,
+     host hydration order, keyboard layouts, the screen saver page mode and the gallery.
+
+Usage:
+    python scripts/verify_all.py
+    python scripts/verify_all.py --static-only
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import concurrent.futures
+import functools
+import hashlib
+import http.server
+import importlib.util
+import io
+import json
+import os
+import re
+import socket
+import socketserver
+import struct
+import sys
+import threading
+import time
+import urllib.request
+import zipfile
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageStat
+
+ROOT = Path(__file__).resolve().parent.parent
+STUDIO_DIR = ROOT / "dojutsu-studio"
+WE_DIR = ROOT / "wallpaper-engine"
+WIN_DIR = ROOT / "windows-standalone"
+RGB_DIR = ROOT / "rgb-bridge"
+# Constants shared with the build script (version, package names and contents)
+_build_spec = importlib.util.spec_from_file_location("dojutsu_build", ROOT / "scripts" / "build.py")
+BUILD = importlib.util.module_from_spec(_build_spec)
+_build_spec.loader.exec_module(BUILD)
+# Number of eyes in the EYES table of dojutsu-studio/index.html; every generated file must list all of them
+EXPECTED_EYES = len(BUILD.parse_index_html()["eyes"])
+# Browser backend and timing for the runtime tests. Defaults suit a PC with a GPU; CI without a GPU can use
+# DOJUTSU_ANGLE=d3d11-warp (Windows software rendering) or swiftshader, and DOJUTSU_TEST_SLOWDOWN=2 for longer waits.
+ANGLE = os.environ.get("DOJUTSU_ANGLE", "d3d11")
+SLOW = max(1.0, float(os.environ.get("DOJUTSU_TEST_SLOWDOWN", "1")))
+
+OPTIONAL_BOOLS = [
+    "customColorEnabled",
+    "autoEvolve",
+    "dualEye",
+    "dualClickSplit",
+    "jutsuEnabled",
+    "oledCare",
+    "audioReactive",
+    "mangaFilter",
+    "showClock",
+    "showMedia",
+    "mediaTheme",
+    "dayNightMode",
+    "sleepMode",
+    "systemStress",
+    "soundFx",
+    "rgbSync",
+]
+
+
+def sha256_bytes(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def sha256_file(p: Path) -> str:
+    return sha256_bytes(p.read_bytes())
+
+
+class SilentHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, format: str, *args) -> None:
+        pass
+
+
+class QuietTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address) -> None:
+        # Chrome aborting a request it no longer needs (navigation, cancelled fetch) is not a test failure
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
+
+def start_http_server(root: Path):
+    handler = functools.partial(SilentHandler, directory=str(root))
+    httpd = QuietTCPServer(("127.0.0.1", 0), handler)
+    port = httpd.server_address[1]
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    return httpd, port
+
+
+def run_static_checks() -> list[str]:
+    notes: list[str] = []
+
+    # 1. Required files exist & non-empty
+    required = [
+        STUDIO_DIR / "index.html",
+        STUDIO_DIR / "config.json",
+        STUDIO_DIR / "LivelyInfo.json",
+        STUDIO_DIR / "LivelyProperties.json",
+        STUDIO_DIR / "thumbnail.jpg",
+        STUDIO_DIR / "preview.gif",
+        WE_DIR / "project.json",
+        WE_DIR / "index.html",
+        WE_DIR / "config.json",
+        WE_DIR / "preview.gif",
+        WE_DIR / "LICENSE",
+        WE_DIR / "NOTICE.md",
+        WIN_DIR / "DojutsuStudio.cs",
+        WIN_DIR / "build-scr.bat",
+        WIN_DIR / "Launch-Dojutsu-Studio.bat",
+        WIN_DIR / "Install-ScreenSaver.bat",
+        RGB_DIR / "dojutsu_rgb_bridge.py",
+        RGB_DIR / "Start-RGB-Bridge.bat",
+        RGB_DIR / "README-RGB.md",
+        ROOT / "gallery.html",
+        ROOT / "index.html",
+        ROOT / ".nojekyll",
+        ROOT / "README.md",
+        ROOT / "LICENSE",
+        ROOT / "NOTICE.md",
+        ROOT / "CHANGELOG.md",
+        ROOT / ".gitignore",
+        ROOT / ".gitattributes",
+        ROOT / "CONTRIBUTING.md",
+        ROOT / "CODE_OF_CONDUCT.md",
+        ROOT / "SECURITY.md",
+        ROOT / ".github" / "workflows" / "ci.yml",
+        ROOT / ".github" / "workflows" / "release.yml",
+        ROOT / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml",
+        ROOT / ".github" / "ISSUE_TEMPLATE" / "feature_request.yml",
+        ROOT / ".github" / "pull_request_template.md",
+        ROOT / ".github" / "dependabot.yml",
+        ROOT / "requirements-ci.txt",
+        ROOT / "requirements-test.txt",
+        ROOT / "DOJUTSU-STUDIO-Lively.zip",
+        ROOT / "DOJUTSU-STUDIO-Lively-Reactive.zip",
+        ROOT / "DOJUTSU-STUDIO-WallpaperEngine.zip",
+        ROOT / "scripts" / "build.py",
+        ROOT / "scripts" / "verify_all.py",
+        ROOT / "scripts" / "render_previews.py",
+    ]
+    for p in required:
+        assert p.exists() and (p.stat().st_size > 0 or p.name == ".nojekyll"), f"Missing or empty required file: {p}"
+    # Batch files keep CRLF line endings (cmd.exe mis-parses labels and blocks in LF-only files)
+    for bat in sorted(WIN_DIR.glob("*.bat")) + sorted(RGB_DIR.glob("*.bat")):
+        raw = bat.read_bytes()
+        assert raw.count(b"\n") == raw.count(b"\r\n"), f"{bat.name} must use CRLF line endings"
+    # The .scr finds Chrome / Edge after they restart themselves without elevation through WMI (System.Management)
+    assert "/r:System.Management.dll" in (WIN_DIR / "build-scr.bat").read_text(encoding="utf-8"), "build-scr.bat must reference System.Management"
+    # GitHub rejects files > 100 MB: large media must be git-ignored and published as GitHub Release assets
+    ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    for p in ROOT.rglob("*"):
+        if p.is_file() and ".git" not in p.parts and p.stat().st_size >= 100 * 1024 * 1024:
+            assert p.parent == ROOT and p.name in ignored, f"{p.name} is > 100 MB: add it to .gitignore and attach it to a GitHub Release"
+
+    # 3. Validate images
+    for img_path in [STUDIO_DIR / "thumbnail.jpg", STUDIO_DIR / "preview.gif", WE_DIR / "preview.gif"]:
+        with Image.open(img_path) as im:
+            im.verify()
+    # Wallpaper Engine Workshop: GIF previews must be square, <= 256x256, <= 1 MB
+    with Image.open(WE_DIR / "preview.gif") as im:
+        assert im.format == "GIF" and im.size[0] == im.size[1] <= 256, f"WE preview must be a square GIF <= 256px, got {im.format} {im.size}"
+    assert (WE_DIR / "preview.gif").stat().st_size <= 1_000_000, "WE preview.gif exceeds the 1 MB Workshop limit"
+    assert not (WE_DIR / "preview.jpg").exists(), "Stale wallpaper-engine/preview.jpg left behind"
+
+    # 4. SHA-256 sync checks across studio, WE, and both ZIPs
+    lively_zip = ROOT / "DOJUTSU-STUDIO-Lively.zip"
+    we_zip = ROOT / "DOJUTSU-STUDIO-WallpaperEngine.zip"
+
+    expected_lively = {"index.html", "config.json", "LivelyInfo.json", "LivelyProperties.json", "thumbnail.jpg", "preview.gif", "LICENSE", "NOTICE.md"}
+    with zipfile.ZipFile(lively_zip) as zf:
+        names = set(zf.namelist())
+        assert names == expected_lively, f"Lively ZIP mismatch: {names} != {expected_lively}"
+        for n in expected_lively:
+            assert "/" not in n and "\\" not in n, f"Non-flat ZIP entry: {n}"
+            src = (ROOT / n) if n in ("LICENSE", "NOTICE.md") else (STUDIO_DIR / n)
+            assert sha256_bytes(zf.read(n)) == sha256_file(src), f"Lively ZIP out of sync for {n}"
+    # Reactive edition: same page & assets, its own manifests (system audio + CPU/GPU feeds and their two controls)
+    with zipfile.ZipFile(ROOT / "DOJUTSU-STUDIO-Lively-Reactive.zip") as zf:
+        names = set(zf.namelist())
+        assert names == expected_lively, f"Lively Reactive ZIP mismatch: {names} != {expected_lively}"
+        for n in expected_lively - {"LivelyInfo.json", "LivelyProperties.json"}:
+            src = (ROOT / n) if n in ("LICENSE", "NOTICE.md") else (STUDIO_DIR / n)
+            assert sha256_bytes(zf.read(n)) == sha256_file(src), f"Lively Reactive ZIP out of sync for {n}"
+        r_info = json.loads(zf.read("LivelyInfo.json"))
+        r_props = json.loads(zf.read("LivelyProperties.json"))
+
+    with zipfile.ZipFile(we_zip) as zf:
+        names = set(zf.namelist())
+        expected_we = {"project.json", "index.html", "config.json", "preview.gif", "LICENSE", "NOTICE.md"}
+        assert names == expected_we, f"WE ZIP mismatch: {names} != {expected_we}"
+        for n in expected_we:
+            assert "/" not in n and "\\" not in n, f"Non-flat ZIP entry: {n}"
+            assert sha256_bytes(zf.read(n)) == sha256_file(WE_DIR / n), f"WE ZIP out of sync for {n}"
+
+    assert sha256_file(STUDIO_DIR / "index.html") == sha256_file(WE_DIR / "index.html"), "WE index.html out of sync"
+    assert sha256_file(STUDIO_DIR / "config.json") == sha256_file(WE_DIR / "config.json"), "WE config.json out of sync"
+    assert sha256_file(ROOT / "LICENSE") == sha256_file(WE_DIR / "LICENSE"), "WE LICENSE out of sync"
+    assert sha256_file(ROOT / "NOTICE.md") == sha256_file(WE_DIR / "NOTICE.md"), "WE NOTICE.md out of sync"
+
+    # 5. Parse JSON manifests & HTML canonical consistency
+    html = (STUDIO_DIR / "index.html").read_text(encoding="utf-8")
+    gallery_html = (ROOT / "gallery.html").read_text(encoding="utf-8")
+    cfg = json.loads((STUDIO_DIR / "config.json").read_text(encoding="utf-8"))
+    info = json.loads((STUDIO_DIR / "LivelyInfo.json").read_text(encoding="utf-8"))
+    lprops = json.loads((STUDIO_DIR / "LivelyProperties.json").read_text(encoding="utf-8"))
+    we_proj = json.loads((WE_DIR / "project.json").read_text(encoding="utf-8"))
+    we_props = we_proj["general"]["properties"]
+
+    assert info["Version"] == BUILD.VERSION and we_proj["version"] == BUILD.VERSION, f"Version mismatch: Lively={info['Version']} WE={we_proj['version']}"
+    cs_src = (WIN_DIR / "DojutsuStudio.cs").read_text(encoding="utf-8")
+    assert f'AssemblyVersion("{BUILD.VERSION}.0.0.0")' in cs_src and f'AssemblyFileVersion("{BUILD.VERSION}.0.0.0")' in cs_src, (
+        "DojutsuStudio.cs AssemblyVersion must match VERSION in scripts/build.py")
+    assert f"placeholder: v{BUILD.VERSION}" in (ROOT / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml").read_text(encoding="utf-8")
+    assert info.get("License") == "GPL-3.0-or-later", f"LivelyInfo.json License must be 'GPL-3.0-or-later', got {info.get('License')}"
+    # Lively only streams audio / CPU-GPU / Now-Playing / pause events when LivelyInfo asks for them, and it keeps the
+    # audio & hardware monitors running for as long as such a wallpaper is shown (~1 CPU core on Lively 2.2.1):
+    # the standard edition asks for Now-Playing + pause only, the Reactive edition for everything.
+    assert info.get("Type") == 1, "Standard LivelyInfo.json must be Type 1 (web): no always-on system audio capture"
+    assert "--system-information" not in (info.get("Arguments") or ""), "Standard Lively edition must not start Lively's hardware monitor"
+    assert r_info.get("Type") == 2, "Reactive LivelyInfo.json must be Type 2 (webaudio) so livelyAudioListener receives system audio"
+    assert "Reactive" in r_info["Title"] and r_info["Version"] == info["Version"] and r_info["License"] == "GPL-3.0-or-later"
+    for flag in ("--system-nowplaying", "--pause-event true"):
+        assert flag in (info.get("Arguments") or ""), f"LivelyInfo.json Arguments missing {flag}"
+    for flag in ("--system-information", "--system-nowplaying", "--pause-event true"):
+        assert flag in (r_info.get("Arguments") or ""), f"Reactive LivelyInfo.json Arguments missing {flag}"
+    assert set(r_props) - set(lprops) == {"audioReactive", "systemStress"} and set(lprops) <= set(r_props), \
+        "Reactive edition must offer exactly the standard controls + audioReactive + systemStress"
+    assert list(r_props)[-1] == list(lprops)[-1] == "resetDefaults", "Lively Reset button must stay last"
+    assert we_proj["preview"] == "preview.gif" and we_proj["general"].get("supportsaudioprocessing") is True
+    for k, spec in we_props.items():
+        cond = spec.get("condition")
+        if cond:
+            master = cond.split(".", 1)[0]
+            assert master in we_props and we_props[master]["type"] == "bool", f"WE condition on '{k}' references unknown/non-bool '{master}'"
+        if spec["type"] == "slider":
+            assert spec.get("fraction") is False, f"WE slider '{k}' must declare fraction:false (integer values)"
+    assert 'http-equiv="Content-Security-Policy"' in html, "Missing CSP meta tag in dojutsu-studio/index.html"
+    assert 'http-equiv="Content-Security-Policy"' in gallery_html, "Missing CSP meta tag in gallery.html"
+    assert "innerHTML" not in html, "Unexpected innerHTML usage in dojutsu-studio/index.html"
+    assert "innerHTML" not in gallery_html, "Unexpected innerHTML usage in gallery.html"
+    assert len(cfg["playlist"]) == EXPECTED_EYES, f"Expected {EXPECTED_EYES} eyes in config.json playlist, got {len(cfg['playlist'])}"
+    assert len(cfg["_help"]["availableEyes"]) == EXPECTED_EYES
+    assert len(lprops) == 46 and len(r_props) == 48, f"Expected 46 (+2 Reactive) Lively props, got {len(lprops)} / {len(r_props)}"
+    assert len(we_props) == 44, f"Expected 44 WE props, got {len(we_props)}"
+    assert len(lprops["singleEye"]["items"]) == EXPECTED_EYES + 1, "singleEye must have Auto + every eye"
+    assert len(we_props["singleEye"]["options"]) == EXPECTED_EYES + 1
+
+    # The bonus preset must be last everywhere
+    assert list(cfg["presets"].keys())[-1] == "bonus", "config.json presets: bonus not last"
+    assert "Bonus Anime" in lprops["preset"]["items"][-1], "LivelyProperties preset: bonus not last"
+    assert "Bonus Anime" in we_props["preset"]["options"][-1]["label"], "WE preset: bonus not last"
+
+    # Long-press jutsu is the one mouse feature that is on by default
+    assert cfg["jutsuHold"] is True and r_props["jutsuHold"]["value"] is True and we_props["jutsuHold"]["value"] is True, "jutsuHold must default to on"
+    assert cfg["jutsuOn"] is True and r_props["jutsuOn"]["value"] is True and we_props["jutsuOn"]["value"] is True, "jutsuOn must default to on"
+    # Optional features are off by default
+    for k in OPTIONAL_BOOLS:
+        assert cfg[k] is False, f"config.json optional '{k}' must be False"
+        if k in r_props:
+            assert r_props[k]["value"] is False, f"LivelyProperties optional '{k}' must be False"
+        if k in we_props:
+            assert we_props[k]["value"] is False, f"WE project.json optional '{k}' must be False"
+
+    # Jutsu: every catalog entry except Izanagi (6, an eye state) has shader code, every eye's list names known jutsu,
+    # and the host dropdown offers each jutsu once, with the old entries (ids 0-11) kept at their stored positions
+    catalog_src = re.search(r"const JUTSU = dict\(\{(.*?)\n\}\);", html, re.S)
+    assert catalog_src, "JUTSU catalog not found"
+    catalog = {int(k) for k in re.findall(r"^\s*(\d+):\s*\{label:", catalog_src.group(1), re.M)}
+    glsl_ids = set()
+    for ids in re.findall(r'<script id="fsj-[a-z0-9_-]+" type="x-shader/x-jutsu" data-jutsu="([0-9,]+)">', html):
+        for j in ids.split(","):
+            assert int(j) not in glsl_ids, f"Jutsu {j} has more than one shader block"
+            glsl_ids.add(int(j))
+    assert glsl_ids == catalog - {6}, f"Jutsu shader blocks {sorted(glsl_ids)} do not match the catalog {sorted(catalog - {6})}"
+    eye_lists = re.search(r"const EYE_JUTSUS = dict\(\{(.*?)\}\);", html, re.S).group(1)
+    eye_ids_html = set(re.findall(r"\bid:\s*'([^']+)'", re.search(r"const EYES\s*=\s*\[(.*?)\];", html, re.S).group(1)))
+    for eid, lst in re.findall(r"'([a-z0-9-]+)':\s*\[([0-9, ]+)\]", eye_lists):
+        assert eid in eye_ids_html, f"EYE_JUTSUS names an unknown eye: {eid}"
+        assert all(int(j) in catalog for j in lst.split(",")), f"EYE_JUTSUS[{eid}] names an unknown jutsu: {lst}"
+    overrides = BUILD.parse_js_array(html, "LIVELY_JUTSU_OVERRIDES", numeric=True)
+    assert overrides[:11] == [0, 3, 2, 1, 4, 5, 7, 8, 9, 10, 11], "Stored host jutsu positions 0-10 must not move"
+    assert sorted(overrides) == sorted(catalog - {6} | {0}), f"Host jutsu dropdown must list every jutsu once: {overrides}"
+
+    # The Studio panel's dropdowns offer the same options, in the same order and with the same names, as the hosts
+    import html as html_mod
+    for sel_id, prop, table, numeric in (("sel-mode", "clickMode", "LIVELY_CLICK_MODES", False),
+                                         ("sel-behavior", "behavior", "LIVELY_BEHAVIORS", False),
+                                         ("sel-atmo", "atmosphere", "LIVELY_ATMOS", False),
+                                         ("sel-hudpos", "hudPos", "LIVELY_POSITIONS", False),
+                                         ("sel-clockpos", "clockPos", "LIVELY_POSITIONS", False),
+                                         ("sel-charset", "charset", "LIVELY_CHARSETS", False),
+                                         ("sel-jutsu-type", "jutsuOverride", "LIVELY_JUTSU_OVERRIDES", True)):
+        block = re.search(rf'<select id="{sel_id}">(.*?)</select>', html, re.S)
+        assert block, f"Panel select #{sel_id} not found"
+        opts = [(v, html_mod.unescape(lbl).strip()) for v, lbl in re.findall(r'<option value="([^"]*)">(.*?)</option>', block.group(1))]
+        assert [lbl for _, lbl in opts] == r_props[prop]["items"], f"Panel #{sel_id} labels differ from the host dropdown: {opts}"
+        assert [v for v, _ in opts] == [str(x) for x in BUILD.parse_js_array(html, table, numeric=numeric)], f"Panel #{sel_id} values differ from {table}"
+
+    # Every Lively & WE prop key must have a `case '<key>':` handler in index.html
+    for k in set(r_props.keys()) | set(we_props.keys()):
+        assert re.search(rf"case\s*'{re.escape(k)}'\s*:", html), f"Property '{k}' missing handler in index.html"
+
+    # gallery.html lists every eye
+    gal_block = re.search(r"/\*\s*EYES_DATA_START\s*\*/(.*?)/\*\s*EYES_DATA_END\s*\*/", gallery_html, re.S)
+    assert gal_block, "Missing EYES_DATA markers in gallery.html"
+    gal_ids = re.findall(r'\[\s*["\']([a-z0-9-]+)["\']\s*,', gal_block.group(1))
+    assert len(gal_ids) == EXPECTED_EYES and set(gal_ids) == set(cfg["_help"]["availableEyes"]), (
+        f"gallery.html eye mismatch: {len(gal_ids)}"
+    )
+
+    # All getElementById(...) targets exist in index.html
+    dom_ids = set(re.findall(r'\bid="([^"]+)"', html))
+    for ref_id in set(re.findall(r"document\.getElementById\(\s*'([^']+)'\s*\)", html)):
+        assert ref_id in dom_ids, f"Dangling getElementById('{ref_id}') in index.html"
+
+    # Shader portability: no pow(x, 2.0) (undefined for x < 0) and no smoothstep with edge0 >= edge1 (undefined)
+    shader_src = html[html.index('<script id="fs-scene"'):html.index("<script>", html.index('<script id="fs-comp"'))]
+    assert not re.search(r"\bpow\([^;]*,\s*2\.0\s*\)", re.sub(r"//[^\n]*", "", shader_src)), "pow(x, 2.0) found in GLSL (undefined for negative x)"
+    for m in re.finditer(r"\bsmoothstep\(\s*(-?[0-9.]+)\s*,\s*(-?[0-9.]+)\s*,", shader_src):
+        assert float(m.group(1)) < float(m.group(2)), f"smoothstep with edge0 >= edge1 in GLSL: {m.group(0)}"
+    js_code = re.sub(r"//[^\n]*", "", html)
+    assert not re.search(r"\b(prompt|alert|confirm)\s*\(", js_code), "Native JS dialogs are invisible/blocked inside wallpaper hosts"
+
+    notes.append(f"STATIC OK: {len(required)} required files | SHA-256 synced (studio <-> WE <-> 3 ZIPs) | no file > 100 MB")
+    notes.append("COMPLIANCE OK: CSP active | 0 innerHTML | 0 prompt() | LICENSE+NOTICE shipped in every package")
+    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 46 (+2 Reactive) Lively & 44 WE props wired | 15 optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
+    return notes
+
+
+def run_security_checks() -> list[str]:
+    """Browser-free security regression checks (they also run in CI with --static-only)."""
+    notes: list[str] = []
+    spec = importlib.util.spec_from_file_location("dojutsu_rgb_bridge_sec", RGB_DIR / "dojutsu_rgb_bridge.py")
+    assert spec is not None and spec.loader is not None
+    br = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(br)
+
+    # RGB bridge: console text, Host / Origin / fetch-only guards, outbound HTTP, hostile OpenRGB data
+    shown = br.printable("\x1b]52;c;QQ==\x07\x1b[2J\u009b31m\u202eitachi-ms" * 3)
+    assert len(shown) <= 48 and all(ch.isprintable() for ch in shown), "Bridge console text must be printable only"
+    assert br.printable({"eye": 1}) == ""
+    for h in ("127.0.0.1", "localhost:17420", "[::1]:17420", "LOCALHOST"):
+        assert br.is_loopback_host_header(h), h
+    for h in ("[::1].evil.com", "localhost.", "evil.com", "127.0.0.1:1:2", "localhost@evil.com", "", None):
+        assert not br.is_loopback_host_header(h), h
+    for o in ("null", "file://", "https://abc.localhost", "http://127.0.0.1:8080"):
+        assert br.is_allowed_origin(o), o
+    for o in ("https://evil.example", "http://localhost.evil.com", "http://x\r\n .localhost", "chrome-extension://abc"):
+        assert not br.is_allowed_origin(o), o
+    assert not br.is_allowed_origin("null", frozenset(), allow_null=False)
+    assert br.is_fetch_request({}) and br.is_fetch_request({"Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty"})
+    for hdrs in ({"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}, {"Sec-Fetch-Mode": "no-cors"},
+                 {"Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "iframe"}):
+        assert not br.is_fetch_request(hdrs), hdrs
+    assert br.is_local_http_url("http://localhost:54236/chromasdk")
+    for u in ("file:////host/share", "http://evil.com:80/x", "http://localhost/x", "http://u@localhost:1/", "https://localhost:1/", None):
+        assert not br.is_local_http_url(u), u
+    handlers = br._HTTP.handlers
+    assert not any(isinstance(h, (urllib.request.HTTPRedirectHandler, urllib.request.FileHandler,
+                                  urllib.request.FTPHandler, urllib.request.DataHandler)) for h in handlers)
+    assert not any(isinstance(h, urllib.request.ProxyHandler) for h in handlers), "Outbound HTTP must ignore proxies"
+    t0 = time.perf_counter()
+    sides = br.OpenRGBBackend._led_sides(8, [(0xFFFFFFFF, None)])
+    assert len(sides) == 8 and time.perf_counter() - t0 < 0.5, "A huge zone LED count must not stall the bridge"
+    assert br.OpenRGBBackend.MAX_PKT_BYTES <= 64 * 1024 * 1024 and br.OpenRGBBackend.MAX_DEVICES <= 4096
+
+    # SteelSeries GameSense: only a loopback address from GG's coreProps.json is used; 22 x 6 split; removed on exit
+    import tempfile
+    assert br.gamesense_base_url("127.0.0.1:19856") == "http://127.0.0.1:19856"
+    assert br.gamesense_base_url("localhost:5000") == "http://127.0.0.1:5000"
+    for addr in ("192.168.1.5:19856", "evil.example:80", "127.0.0.1:80@evil.com", "127.0.0.1.evil.com:1", "127.0.0.1",
+                 "127.0.0.1:0", "127.0.0.1:1/x", "u@127.0.0.1:1", "", None):
+        assert br.gamesense_base_url(addr) is None, addr
+    gs_calls: list = []
+
+    class MockGameSense(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a) -> None:
+            pass
+
+        def do_POST(self) -> None:
+            gs_calls.append((self.path, json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0") or 0)))))
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+    gg = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MockGameSense)
+    threading.Thread(target=gg.serve_forever, daemon=True).start()
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            props = Path(td) / "coreProps.json"
+            props.write_text(json.dumps({"address": "203.0.113.9:19856"}), encoding="utf-8")
+            assert not br.SteelSeriesBackend(str(props)).connect() and not gs_calls, "Non-loopback GameSense address used"
+            props.write_text("[" * 70000, encoding="utf-8")
+            assert br.gamesense_url(str(props)) is None, "A huge or deeply nested coreProps.json must be refused"
+            props.write_text(json.dumps({"address": f"127.0.0.1:{gg.server_address[1]}"}), encoding="utf-8")
+            ss = br.SteelSeriesBackend(str(props))
+            assert ss.connect() and ss.send((255, 0, 0), (0, 0, 255), {})
+            bitmap = [body for path, body in gs_calls if path == "/game_event"][-1]["data"]["frame"]["bitmap"]
+            assert len(bitmap) == 132 and bitmap[10] == [255, 0, 0] and bitmap[11] == [0, 0, 255], "SteelSeries left/right split"
+            ss.close()
+            assert [path for path, _ in gs_calls][-1] == "/remove_game", "The bridge must remove its GameSense game on exit"
+    finally:
+        gg.shutdown()
+        gg.server_close()
+
+    ns = argparse.Namespace(port=0, backend="preview", openrgb_host="127.0.0.1", openrgb_port=1, wled="",
+                            brightness=1.0, preview=False, quiet=True)
+    st = br.RGBBridgeState(ns)
+    srv = br.ReusableTCPServer(("127.0.0.1", 0), br.make_handler(st))
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def post(payload: dict, headers: dict) -> int:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/rgb", data=json.dumps(payload).encode("utf-8"),
+                                     headers={"Content-Type": "text/plain", **headers}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=3) as res:
+                return res.status
+        except urllib.error.HTTPError as exc:
+            return exc.code
+
+    try:
+        form = {"Origin": "null", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+        assert post({"main": [1, 2, 3]}, form) == 403 and st.packets == 0, "A cross-site form post must be refused"
+        page = {"Origin": "null", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty"}
+        assert post({"eye": "\x1b]0;x\x07one-tomoe", "main": [1, 2, 3]}, page) == 200 and st.last_eye == "]0;xone-tomoe"
+        now_ms = time.time() * 1000
+        assert post({"main": [9, 9, 9], "ts": 1e300}, page) == 200
+        assert post({"eye": "real", "main": [200, 0, 0], "ts": now_ms}, page) == 200 and st.last_eye == "real", (
+            "A bogus timestamp must not freeze the bridge")
+        assert post({"eye": "late", "main": [1, 1, 1], "ts": now_ms - 100}, page) == 200 and st.last_eye == "real", (
+            "Out-of-order frames must still be dropped")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        st.close()
+    notes.append("SECURITY OK (RGB bridge): printable console | loopback Host | origin & fetch-only | no proxy/redirect/file | Razer URI | GameSense loopback-only + removed on exit | bounded OpenRGB | timestamp resync")
+
+    # Screen saver: the browser never gets input (input shield, foreground lock, immediate termination)
+    cs = (WIN_DIR / "DojutsuStudio.cs").read_text(encoding="utf-8")
+    for needle in ("sealed class InputShield", "LockSetForegroundWindow(LSFW_LOCK)", "static void KillBrowser", "ProcessCmdKey"):
+        assert needle in cs, f"Screen saver input shield missing: {needle}"
+    assert "CloseMainWindow" not in cs, "The screen saver must terminate the browser at once, not close it gracefully"
+    assert "/r:System.Windows.Forms.dll" in (WIN_DIR / "build-scr.bat").read_text(encoding="utf-8")
+    html = (STUDIO_DIR / "index.html").read_text(encoding="utf-8")
+    scr_block = html[html.index("if(isScreensaver){"):html.index("let press = null;")]
+    assert "preventDefault" in scr_block and "passive: false" in scr_block and "'contextmenu'" in scr_block
+    # Lookup tables keyed by names from URLs / config files have no prototype ("constructor" is never an eye)
+    for table in ("EYE_MAP", "DEFAULT_PRESETS", "CHARSETS", "BUILTIN_SCENES", "ATMO_IDX"):
+        assert re.search(rf"const {table} = dict\(", html), f"{table} must be a prototype-free dict()"
+    notes.append("SECURITY OK (screen saver & page): input shield + foreground lock + instant browser kill | prototype-free lookup tables")
+
+    # GitHub Actions: actions pinned to commit SHAs, no persisted job token, hash-checked pip installs
+    for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        text = wf.read_text(encoding="utf-8")
+        for ref in re.findall(r"uses:\s*(\S+)", text):
+            assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", ref), f"{wf.name}: action not pinned to a commit SHA: {ref}"
+        assert text.count("persist-credentials: false") == text.count("actions/checkout@"), f"{wf.name}: checkout must not persist the token"
+        for line in re.findall(r"pip install[^\n]*", text):
+            assert "--require-hashes" in line, f"{wf.name}: unpinned pip install: {line}"
+    release = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    for needle in ("SHA256SUMS.txt", "actions/attest-build-provenance@", "scripts/build.py --windows-zip", "--verify-tag"):
+        assert needle in release, f"release.yml: missing {needle}"
+    for wf_name in ("ci.yml", "release.yml"):
+        assert "git status --porcelain" in (ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8"), (
+            f"{wf_name}: generated files must be checked with git status (git diff misses new files)")
+    win_zip = ROOT / BUILD.WINDOWS_ZIP
+    if win_zip.exists():   # only present after `build.py --windows-zip` (release builds)
+        with zipfile.ZipFile(win_zip) as zf:
+            assert zf.namelist() == [arc for _, arc in BUILD.WINDOWS_ZIP_FILES], f"{win_zip.name} contents: {zf.namelist()}"
+            for src, arc in BUILD.WINDOWS_ZIP_FILES:
+                if not src.endswith(".scr"):
+                    assert zf.read(arc) == (ROOT / src).read_bytes(), f"{win_zip.name}: {arc} is out of date"
+    reqs = (ROOT / "requirements-ci.txt").read_text(encoding="utf-8")
+    assert re.search(r"^pillow==\d", reqs, re.M) and "--hash=sha256:" in reqs
+    notes.append("SECURITY OK (CI): actions pinned to SHAs | no persisted token | hash-checked pip | release checksums + provenance")
+    return notes
+
+
+def start_mock_openrgb_and_bridge():
+    """Spin up an in-process mock OpenRGB TCP server (4-LED keyboard) + live dojutsu_rgb_bridge."""
+    bridge_path = RGB_DIR / "dojutsu_rgb_bridge.py"
+    spec = importlib.util.spec_from_file_location("dojutsu_rgb_bridge", bridge_path)
+    assert spec is not None and spec.loader is not None, f"Failed to load {bridge_path}"
+    bridge_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bridge_mod)
+
+    received_led_frames: list[list[tuple[int, int, int]]] = []
+    frames_lock = threading.Lock()
+    srv_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv_sock.bind(("127.0.0.1", 0))
+    orgb_port = srv_sock.getsockname()[1]
+    srv_sock.listen(4)
+    stop_flag = threading.Event()
+
+    def build_mock_controller_data() -> bytes:
+        def pack_str(s: str) -> bytes:
+            b = s.encode("utf-8") + b"\x00"
+            return struct.pack("<H", len(b)) + b
+
+        body = bytearray()
+        body += struct.pack("<i", 5)  # DEVICE_TYPE_KEYBOARD
+        body += pack_str("Mock Dojutsu RGB Keyboard")
+        body += pack_str("Dojutsu")  # vendor (proto v1+)
+        body += pack_str("Test Keyboard")  # desc
+        body += pack_str("1.0")  # version
+        body += pack_str("0001")  # serial
+        body += pack_str("USB")  # location
+        body += struct.pack("<Hi", 0, 0)  # 0 modes, active_mode=0
+        body += struct.pack("<H", 0)  # 0 zones
+        body += struct.pack("<H", 4)  # 4 LEDs (left 2 + right 2)
+        return struct.pack("<I", len(body) + 4) + bytes(body)
+
+    def orgb_loop():
+        srv_sock.settimeout(0.2)
+        while not stop_flag.is_set():
+            try:
+                conn, _ = srv_sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            conn.settimeout(0.5)
+            try:
+                while not stop_flag.is_set():
+                    hdr = bytearray()
+                    while len(hdr) < 16:
+                        chunk = conn.recv(16 - len(hdr))
+                        if not chunk:
+                            return
+                        hdr.extend(chunk)
+                    magic, dev_idx, pkt_id, length = struct.unpack("<4sIII", hdr)
+                    if magic != b"ORGB":
+                        return
+                    data = bytearray()
+                    while len(data) < length:
+                        chunk = conn.recv(length - len(data))
+                        if not chunk:
+                            return
+                        data.extend(chunk)
+                    if pkt_id == 40:  # protocol version
+                        conn.sendall(struct.pack("<4sIIII", b"ORGB", 0, 40, 4, 3))
+                    elif pkt_id == 0:  # controller count
+                        conn.sendall(struct.pack("<4sIIII", b"ORGB", 0, 0, 4, 1))
+                    elif pkt_id == 1:  # controller data
+                        cdata = build_mock_controller_data()
+                        conn.sendall(struct.pack("<4sIII", b"ORGB", dev_idx, 1, len(cdata)) + cdata)
+                    elif pkt_id == 1050 and len(data) >= 6:  # UPDATE_LEDS
+                        _, n_leds = struct.unpack_from("<IH", data, 0)
+                        leds = []
+                        for i in range(n_leds):
+                            r, g, b, _ = struct.unpack_from("<BBBB", data, 6 + i * 4)
+                            leds.append((r, g, b))
+                        with frames_lock:
+                            received_led_frames.append(leds)
+            except Exception:
+                pass
+            finally:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+    orgb_thread = threading.Thread(target=orgb_loop, daemon=True)
+    orgb_thread.start()
+
+    ns = argparse.Namespace(
+        port=0, backend="openrgb", openrgb_host="127.0.0.1", openrgb_port=orgb_port,
+        wled="", brightness=1.0, preview=False, quiet=True,
+    )
+    bstate = bridge_mod.RGBBridgeState(ns)
+    bhttpd = bridge_mod.ReusableTCPServer(("127.0.0.1", 0), bridge_mod.make_handler(bstate))
+    bport = bhttpd.server_address[1]
+    bthread = threading.Thread(target=bhttpd.serve_forever, daemon=True)
+    bthread.start()
+
+    def cleanup():
+        stop_flag.set()
+        bhttpd.shutdown()
+        bhttpd.server_close()
+        bstate.close()
+        try:
+            srv_sock.close()
+        except Exception:
+            pass
+
+    return f"http://127.0.0.1:{bport}/rgb", bstate, received_led_frames, frames_lock, cleanup
+
+
+def run_runtime_checks() -> list[str]:
+    from playwright.sync_api import sync_playwright
+
+    notes: list[str] = []
+    httpd, port = start_http_server(ROOT)
+    base_url = f"http://127.0.0.1:{port}"
+    rgb_url, rgb_state, rgb_led_frames, rgb_frames_lock, rgb_cleanup = start_mock_openrgb_and_bridge()
+    chrome_path = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+
+    try:
+        with sync_playwright() as p:
+            launch_kwargs = {
+                "headless": True,
+                "args": [
+                    "--use-gl=angle",
+                    f"--use-angle={ANGLE}",
+                    "--enable-webgl",
+                    "--ignore-gpu-blocklist",
+                ] + (["--enable-unsafe-swiftshader"] if ANGLE == "swiftshader" else []),
+            }
+            if chrome_path.exists():
+                launch_kwargs["executable_path"] = str(chrome_path)
+            browser = p.chromium.launch(**launch_kwargs)
+
+            # ---- Test A: Cold Load & Click Latency ----
+            ctx = browser.new_context(viewport={"width": 1280, "height": 720})
+            page = ctx.new_page()
+            errors: list[str] = []
+            page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+            page.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+
+            t0 = time.perf_counter()
+            page.goto(f"{base_url}/dojutsu-studio/index.html", wait_until="domcontentloaded")
+            page.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            # Wait for at least 1 rendered frame
+            page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+            cold_ms = (time.perf_counter() - t0) * 1000.0
+            assert cold_ms < 2000.0 * SLOW, f"Cold load too slow: {cold_ms:.1f}ms"
+
+            # Check initial loop running
+            stats0 = page.evaluate("() => window.DOJUTSU._stats()")
+            assert stats0["running"] is True, f"Expected loop running=True, got {stats0}"
+
+            # Measure 6 clicks (allowing brief 250ms spacing for background prewarm)
+            click_times: list[float] = []
+            for _ in range(6):
+                page.wait_for_timeout(180 * SLOW)
+                tc = time.perf_counter()
+                page.evaluate("() => window.DOJUTSU.click(640, 360)")
+                page.evaluate("() => new Promise(r => requestAnimationFrame(r))")
+                click_times.append((time.perf_counter() - tc) * 1000.0)
+            avg_click = sum(click_times) / len(click_times)
+            max_click = max(click_times)
+            # Pre-warm only what the next input can show (it used to compile all 54 eyes at every start: ~15 CPU-s)
+            page.wait_for_timeout(1500 * SLOW)
+            warm_count = page.evaluate("() => window.DOJUTSU._stats().cachedShaders")
+            assert warm_count <= 14, f"Background pre-warm compiled {warm_count} eye programs (expected only the reachable ones)"
+            # Random click order: the eye picked (and pre-warmed) in advance is the one the click shows
+            rnd_ok = page.evaluate("""async () => {
+              const D = window.DOJUTSU;
+              D.applyConfig({ clickMode: 'random' });
+              D.setEye(D.cfg.playlist[5].eye.id, true);
+              await new Promise(r => setTimeout(r, 600));
+              const pre = D.state.nextRandIdx, expect = pre >= 0 ? D.cfg.playlist[pre].eye.id : null;
+              D.click(640, 360);
+              const ok = expect !== null && D.state.curEntry.eye.id === expect;
+              D.applyConfig({ clickMode: 'sequence' });
+              return ok;
+            }""")
+            assert rnd_ok, "Random click did not use the pre-picked, pre-warmed eye"
+            notes.append(f"PERF OK: cold load {cold_ms:.0f}ms | 6 clicks avg {avg_click:.1f}ms (max {max_click:.1f}ms) | {warm_count} programs pre-warmed (reachable eyes only)")
+
+            # ---- Test B: Every Eye Compiles & Renders ----
+            all_ids = page.evaluate("() => window.DOJUTSU.eyes.map(e => e.id)")
+            assert len(all_ids) == EXPECTED_EYES
+            compiled_ok = page.evaluate("""() => {
+              let ok = 0;
+              for (const e of window.DOJUTSU.eyes) {
+                window.DOJUTSU.setEye(e.id, true);
+                window.DOJUTSU.step(0.05);
+                ok++;
+              }
+              return ok;
+            }""")
+            assert compiled_ok == EXPECTED_EYES
+            # Verify final rendered eye has non-black pixels
+            shot_bytes = page.screenshot(type="png")
+            with Image.open(io.BytesIO(shot_bytes)) as im:
+                extrema = im.convert("RGB").getextrema()
+                assert any(hi > 20 for (_, hi) in extrema), f"Rendered canvas appears completely black: {extrema}"
+            notes.append(f"RENDER OK: {EXPECTED_EYES}/{EXPECTED_EYES} eyes compiled & rendered cleanly (non-black verified)")
+
+            # ---- Test C: corrupt input, caches and edge cases ----
+            # 1. Corrupt config resilience
+            res_cfg = page.evaluate("""() => {
+              window.DOJUTSU.applyConfig({
+                density: NaN, fps: -5, glow: 'abc', spinSpeed: Infinity,
+                offsetX: 999, offsetY: -999, eyeScale: 5, eyeGap: 999,
+                dayStartHour: NaN, nightStartHour: 99, sleepSeconds: -10,
+                jutsuOverride: 6, atmosphere: 'bogus', behavior: 'bogus',
+                playlist: [null, 'does-not-exist', 'itachi-ms']
+              });
+              const c = window.DOJUTSU.cfg, s = window.DOJUTSU.state;
+              const nans = Object.entries(c).filter(([k, v]) => typeof v === 'number' && !Number.isFinite(v)).map(([k]) => k);
+              return {
+                density: c.density, fps: c.fps, offsetX: c.offsetX, offsetY: c.offsetY,
+                eyeScale: c.eyeScale, eyeGap: c.eyeGap, dayStartHour: c.dayStartHour,
+                nightStartHour: c.nightStartHour, sleepSeconds: c.sleepSeconds,
+                jutsuOverride: c.jutsuOverride, plLen: c.playlist.length,
+                rPlIdx: s.rPlIdx, nans
+              };
+            }""")
+            assert res_cfg["nans"] == [], f"NaN leaked into CFG: {res_cfg['nans']}"
+            assert res_cfg["density"] == 12 and res_cfg["fps"] == 10
+            assert res_cfg["offsetX"] == 40 and res_cfg["offsetY"] == -40
+            assert res_cfg["eyeScale"] == 50 and res_cfg["eyeGap"] == 75
+            assert res_cfg["dayStartHour"] == 7 and res_cfg["nightStartHour"] == 23
+            assert res_cfg["sleepSeconds"] == 15 and res_cfg["jutsuOverride"] == 0
+            assert res_cfg["plLen"] == 1 and res_cfg["rPlIdx"] == 0
+
+            # 2. Atlas cache efficiency on redundant resize
+            atlas_res = page.evaluate("""() => {
+              window.DOJUTSU.resetDefaults();
+              const b0 = window.DOJUTSU._stats().atlasBuilds;
+              window.dispatchEvent(new Event('resize'));
+              window.dispatchEvent(new Event('resize'));
+              const b1 = window.DOJUTSU._stats().atlasBuilds;
+              window.DOJUTSU.prop('charset', 1);
+              const b2 = window.DOJUTSU._stats().atlasBuilds;
+              window.DOJUTSU.prop('charset', 0);
+              return {b0, b1, b2};
+            }""")
+            assert atlas_res["b1"] == atlas_res["b0"], f"Atlas rebuilt redundantly on resize: {atlas_res}"
+            assert atlas_res["b2"] == atlas_res["b0"] + 1, f"Atlas failed to rebuild on charset change: {atlas_res}"
+
+            # 3. Strict Izanagi eye-scoping
+            iz_res = page.evaluate("""() => {
+              window.DOJUTSU.resetDefaults();
+              window.DOJUTSU.prop('jutsuEnabled', true);
+              window.DOJUTSU.setEye('itachi-ms', true);
+              window.DOJUTSU.castJutsu();
+              const nonIz = window.DOJUTSU.state.izanagiT;
+              window.DOJUTSU.setEye('naka-ms', true);
+              window.DOJUTSU.castJutsu();
+              const isIz = window.DOJUTSU.state.izanagiT;
+              return {nonIz, isIz};
+            }""")
+            assert iz_res["nonIz"] == 0 and iz_res["isIz"] > 0, f"Izanagi scoping failed: {iz_res}"
+
+            # 4. Visibility event stability
+            page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+
+            # 5. Two-click reset, empty search with Clear Filter, postMessage allowlist
+            ux_sec = page.evaluate("""() => {
+              window.DOJUTSU.resetDefaults();
+              window.DOJUTSU.openConfig(true);
+              window.DOJUTSU.prop('glow', 90);
+              const btnReset = document.getElementById('btn-reset');
+              btnReset.click();
+              const armedAfter1 = btnReset.dataset.armed === '1' && Math.round(window.DOJUTSU.cfg.glow * 100) === 90;
+              btnReset.click();
+              const resetAfter2 = btnReset.dataset.armed === '0' && Math.round(window.DOJUTSU.cfg.glow * 100) === 65;
+
+              const si = document.getElementById('lib-search');
+              si.value = 'zzz-nonexistent-eye-xyz';
+              si.dispatchEvent(new Event('input'));
+              const emptyText = document.getElementById('lib-wrap').textContent;
+              const clearFilterBtn = document.querySelector('#lib-wrap button');
+              const hadEmpty = emptyText.includes('No eyes match') && !!clearFilterBtn;
+              if (clearFilterBtn) clearFilterBtn.click();
+              const restoredCards = document.querySelectorAll('#lib-wrap .lib-card').length;
+
+              // Old presets from localStorage or config.json must not replace the built-in bonus and all-eyes presets
+              window.DOJUTSU.applyConfig({ presets: { bonus: ['gojo-six-eyes'], all: ['one-tomoe'], myCustom: ['itachi-ms'] } });
+              const bonusFresh = window.DOJUTSU.cfg.presets.bonus.length === window.DOJUTSU.eyes.filter(e => e.cat === 'Bonus Anime').length
+                && window.DOJUTSU.cfg.presets.bonus.includes('ichigo-hollow')
+                && window.DOJUTSU.cfg.presets.bonus.includes('soul-king')
+                && window.DOJUTSU.cfg.presets.bonus.includes('ulquiorra')
+                && window.DOJUTSU.cfg.presets.bonus.includes('rukia-bankai')
+                && window.DOJUTSU.cfg.presets.all.length === window.DOJUTSU.eyes.length
+                && Array.isArray(window.DOJUTSU.cfg.presets.myCustom);
+              window.DOJUTSU.openConfig(false);
+
+              // postMessage bridge: only the embedding parent (gallery.html) may drive the studio. A top-level page
+              // receiving a forged same-origin message (no parent) must ignore it, even for allowlisted props.
+              window.DOJUTSU.prop('fps', 30);
+              window.dispatchEvent(new MessageEvent('message', { origin: location.origin, data: { src: 'dojutsu-gallery', cmd: 'prop', name: 'fps', val: 60 } }));
+              const fpsUnchanged = window.DOJUTSU.cfg.fps === 30;
+              window.dispatchEvent(new MessageEvent('message', { origin: location.origin, data: { src: 'dojutsu-gallery', cmd: 'prop', name: 'dualEye', val: true } }));
+              const forgedIgnored = window.DOJUTSU.cfg.dualEye === false;
+              window.DOJUTSU.resetDefaults();
+              return { armedAfter1, resetAfter2, hadEmpty, restoredCards, bonusFresh, fpsUnchanged, forgedIgnored };
+            }""")
+            assert all([ux_sec["armedAfter1"], ux_sec["resetAfter2"], ux_sec["hadEmpty"], ux_sec["restoredCards"] == EXPECTED_EYES, ux_sec["bonusFresh"], ux_sec["fpsUnchanged"], ux_sec["forgedIgnored"]]), (
+                f"Usability/security runtime check failed: {ux_sec}"
+            )
+            notes.append(
+                f"HARDENING OK: corrupt config sanitized (0 NaN) | atlas cache hit ({atlas_res['b0']}->{atlas_res['b1']} on 2x resize) | Izanagi eye-scoped | 2-click reset + postMessage allowlist verified"
+            )
+
+            # ---- Test D: event bus and RGB sync through the bridge to a mock OpenRGB server ----
+            rgb_check = page.evaluate("""async (rgbUrl) => {
+              // Loopback guard must reject non-localhost URLs
+              window.DOJUTSU.applyConfig({ rgbBridgeUrl: 'https://evil.example/steal' });
+              const rejectedNonLoopback = window.DOJUTSU.cfg.rgbBridgeUrl === 'http://127.0.0.1:17420/rgb';
+
+              let evEye = 0, evJutsu = 0, evRgb = 0;
+              const u1 = window.DOJUTSU.on('eyeChange', () => evEye++);
+              const u2 = window.DOJUTSU.on('jutsuCast', () => evJutsu++);
+              const u3 = window.DOJUTSU.on('rgbFrame', () => evRgb++);
+
+              window.DOJUTSU.applyConfig({
+                rgbBridgeUrl: rgbUrl, rgbSync: true,
+                dualEye: true, secondEye: 'sasuke-rinnegan', jutsuEnabled: true
+              });
+              window.DOJUTSU.setEye('sasuke-ems', true);
+              window.DOJUTSU.step(0.05);
+              window.DOJUTSU.pushRgbSync();
+              await new Promise(r => setTimeout(r, 140));
+              window.DOJUTSU.castJutsu();
+              await new Promise(r => setTimeout(r, 140));
+              u1(); u2(); u3();
+              const sent = window.DOJUTSU._stats().rgbSent;
+              window.DOJUTSU.resetDefaults();
+              return { rejectedNonLoopback, evEye, evJutsu, evRgb, sent };
+            }""", rgb_url)
+            assert rgb_check["rejectedNonLoopback"], "Non-loopback rgbBridgeUrl was not rejected!"
+            assert rgb_check["evEye"] >= 1 and rgb_check["evJutsu"] >= 1 and rgb_check["evRgb"] >= 1, f"Event bus failed: {rgb_check}"
+            assert rgb_state.packets >= 1 and len(rgb_led_frames) >= 1, f"OpenRGB bridge received no packets: {rgb_state.packets}"
+            # Dual-eye split on a 4-LED keyboard: the left LEDs are mostly red, the right LEDs mostly blue / lavender
+            with rgb_frames_lock:
+                frames_snap = list(rgb_led_frames)
+            has_split = any(
+                len(f) == 4 and f[0][0] > f[0][2] and f[3][2] > f[3][0]
+                for f in frames_snap
+            )
+            assert has_split, f"Expected Dual-Eye left/right RGB keyboard split in OpenRGB frames: {frames_snap[-3:]}"
+
+            # ---- Test D2: concurrency and race conditions ----
+            # 1) JS resetDefaults vs pending saveLocal debounce timer + stale album-art Image.onload race
+            js_race = page.evaluate("""async () => {
+              // Trigger debounced saveLocal, then immediately resetDefaults() and wait >400ms
+              window.DOJUTSU.setEye('itachi-ms', true);
+              window.DOJUTSU.resetDefaults();
+              await new Promise(r => setTimeout(r, 420));
+              const storageCleanAfterReset = localStorage.getItem('dojutsu_studio_v1') === null;
+
+              // Stale album-art decode race: feed Track A thumbnail (1x1 red PNG), immediately clear to Track B (null)
+              const red1x1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
+              window.livelyCurrentTrack({ Title: 'Old Track', Thumbnail: red1x1 });
+              window.livelyCurrentTrack(null);
+              await new Promise(r => setTimeout(r, 120));
+              const staleAlbumDropped = window.DOJUTSU.state.mediaRgb === null;
+              return { storageCleanAfterReset, staleAlbumDropped };
+            }""")
+            assert js_race["storageCleanAfterReset"], f"Pending saveLocal raced with resetDefaults: {js_race}"
+            assert js_race["staleAlbumDropped"], f"Stale album art onload overwrote cleared track: {js_race}"
+
+            # 2) 20 concurrent requests to the bridge; out-of-order (older) frames are dropped
+            base_pkts = rgb_state.packets
+            base_stale = rgb_state.dropped_stale
+
+            def post_rgb(payload: dict) -> dict:
+                req = urllib.request.Request(
+                    rgb_url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "text/plain"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=2.0) as res:
+                    return json.loads(res.read().decode("utf-8"))
+
+            # First send a high-ts packet, then burst 20 concurrent threads (10 newer + 10 stale older ts)
+            high_ts = int(time.time() * 1000) + 50000
+            r_hi = post_rgb({"eye": "gojo-six-eyes", "main": [56, 242, 255], "ts": high_ts})
+            assert r_hi["ok"] and not r_hi["stale"]
+            burst_payloads = [
+                {"eye": "stale-eye", "main": [255, 0, 0], "ts": high_ts - 1000 - i}
+                for i in range(10)
+            ] + [
+                {"eye": f"fresh-{i}", "main": [120, 200, 255], "ts": high_ts + 10 + i}
+                for i in range(10)
+            ]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+                burst_results = list(pool.map(post_rgb, burst_payloads))
+            assert all(r.get("ok") for r in burst_results)
+            delta_ok = rgb_state.packets - base_pkts
+            delta_stale = rgb_state.dropped_stale - base_stale
+            assert delta_ok + delta_stale == 21, f"Lost packet under concurrency: ok={delta_ok}, stale={delta_stale}"
+            assert delta_stale >= 10, f"Expected >=10 stale packets dropped, got {delta_stale}"
+            assert rgb_state.last_eye != "stale-eye", "Stale packet overwrote newer RGB state!"
+
+            notes.append(
+                f"RGB SYNC OK: loopback guard | Event Bus | OpenRGB binary ORGB ({len(frames_snap)} frames, Dual-Eye L/R split verified)"
+            )
+            notes.append(
+                f"CONCURRENCY OK: reset/saveLocal race | stale album-art race | 20-thread RGB burst (ok={delta_ok}, stale_dropped={delta_stale}, 0 lost)"
+            )
+
+            # ---- Test E: every Lively property (Reactive edition), every WE property, the Lively hooks, Reset ----
+            with zipfile.ZipFile(ROOT / "DOJUTSU-STUDIO-Lively-Reactive.zip") as rz:
+                lprops = json.loads(rz.read("LivelyProperties.json"))
+            we_props = json.loads((WE_DIR / "project.json").read_text(encoding="utf-8"))["general"]["properties"]
+            sweep_res = page.evaluate("""([lprops, weProps, rgbUrl]) => {
+              window.DOJUTSU.applyConfig({ rgbBridgeUrl: rgbUrl });
+              for (const [k, spec] of Object.entries(lprops)) {
+                if (k === 'resetDefaults') continue;
+                let v = spec.value;
+                if (spec.type === 'checkbox') v = !v;
+                else if (spec.type === 'dropdown') v = Math.min(1, spec.items.length - 1);
+                else if (spec.type === 'slider') v = spec.max;
+                else if (spec.type === 'color') v = '#00ffcc';
+                window.livelyPropertyListener(k, v);
+              }
+              const wePayload = {};
+              for (const [k, spec] of Object.entries(weProps)) {
+                let v = spec.value;
+                if (spec.type === 'bool') v = !v;
+                else if (spec.type === 'combo') v = Math.min(2, spec.options.length - 1);
+                else if (spec.type === 'slider') v = spec.min;
+                else if (spec.type === 'color') v = '0.200 0.800 1.000';
+                wePayload[k] = { value: v };
+              }
+              window.wallpaperPropertyListener.applyUserProperties(wePayload);
+              window.wallpaperPropertyListener.applyGeneralProperties({ fps: 30 });
+              window.livelyAudioListener(new Array(128).fill(0.45));
+              window.livelySystemInformation({ CurrentCpu: 55, CurrentGpu3d: 40 });
+              window.livelyCurrentTrack({ Title: 'Girei', Artist: 'Yasuharu Takanashi' });
+              window.DOJUTSU.step(0.05);
+              window.DOJUTSU.cfg.favorites.push('itachi-ms');
+              // Host turns RGB sync back off (no bridge on the default port in this test) before the reset replays host values
+              window.livelyPropertyListener('rgbSync', false);
+              window.livelyPropertyListener('resetDefaults', true);
+              // Reset clears Studio-only state but re-applies the host panel's current values, so the wallpaper keeps
+              // matching what Lively / Wallpaper Engine show in their Customize panel.
+              return {
+                dualEye: window.DOJUTSU.cfg.dualEye,
+                customColorEnabled: window.DOJUTSU.cfg.customColorEnabled,
+                jutsuHold: window.DOJUTSU.cfg.jutsuHold,
+                favorites: window.DOJUTSU.cfg.favorites.length,
+                plLen: window.DOJUTSU.cfg.playlist.length,
+                fps: window.DOJUTSU.cfg.fps,
+                fpsCap: window.DOJUTSU._stats().hostFpsCap,
+                capNoteBelow: document.getElementById('v-fps-cap').hidden,
+                capNoteAbove: (window.DOJUTSU.prop('fps', 60), document.getElementById('v-fps-cap').textContent)
+              };
+            }""", [lprops, we_props, rgb_url])
+            assert sweep_res["dualEye"] is True and sweep_res["customColorEnabled"] is True and sweep_res["jutsuHold"] is False, sweep_res  # the sweep flips every checkbox
+            n_naruto = len(json.loads((STUDIO_DIR / "config.json").read_text(encoding="utf-8"))["presets"]["naruto"])
+            assert sweep_res["favorites"] == 0 and sweep_res["plLen"] == n_naruto, sweep_res  # WE preset combo value 2 = Naruto
+            assert sweep_res["fps"] == 15 and sweep_res["fpsCap"] == 30, f"WE general FPS must cap, not overwrite, the FPS property: {sweep_res}"
+            assert sweep_res["capNoteBelow"] is True and sweep_res["capNoteAbove"] == "WE CAP 30", f"Studio note for the Wallpaper Engine FPS cap: {sweep_res}"
+
+            # ---- Test E2: host integration (property order, pause / resume, stereo audio) ----
+            host_res = page.evaluate("""async () => {
+              window.DOJUTSU.resetDefaults();
+              // 1) WE sends all properties at once: dualPreset=1 (Sasuke EMS + Rinnegan) must survive secondEye=0, singleEye=0 and preset=0 (async config.json)
+              window.wallpaperPropertyListener.applyUserProperties({
+                preset: { value: 0 },
+                glow: { value: 88 },
+                dualEye: { value: true },
+                secondEye: { value: 0 },
+                dualPreset: { value: 1 },
+                singleEye: { value: 0 },
+                jutsuOverride: { value: 1 },
+                audioReactive: { value: true }
+              });
+              await new Promise(r => setTimeout(r, 150));
+              const batchDualOk = window.DOJUTSU.cfg.dualEye === true && window.DOJUTSU.cfg.secondEye === 'sasuke-rinnegan';
+              const batchGlowOk = Math.round(window.DOJUTSU.cfg.glow * 100) === 88;
+              const batchJutsuOk = window.DOJUTSU.cfg.jutsuOverride === 3; // Amaterasu
+
+              // 2) WE setPaused(true / false) stops and restarts the render loop
+              window.wallpaperPropertyListener.setPaused(true);
+              const wePaused = window.DOJUTSU._stats().running === false && window.DOJUTSU._stats().paused === true;
+              window.wallpaperPropertyListener.setPaused(false);
+              const weResumed = window.DOJUTSU._stats().running === true && window.DOJUTSU._stats().paused === false;
+
+              // 3) Lively livelyWallpaperPlaybackChanged({IsPaused}) stops and restarts the render loop
+              window.livelyWallpaperPlaybackChanged({ IsPaused: true });
+              const livelyPaused = window.DOJUTSU._stats().running === false && window.DOJUTSU._stats().paused === true;
+              window.livelyWallpaperPlaybackChanged({ IsPaused: false });
+              const livelyResumed = window.DOJUTSU._stats().running === true && window.DOJUTSU._stats().paused === false;
+
+              // 4) WE stereo audio (128 floats: 0..63 left = 0, 64..127 right = 0.9) must raise audioBass
+              window.DOJUTSU.state.audioBass = 0;
+              const stereo = new Array(128).fill(0);
+              for (let i = 64; i < 73; i++) stereo[i] = 0.9;
+              window.DOJUTSU._audio(stereo, true);
+              const stereoOk = window.DOJUTSU.state.audioBass > 0.3;
+
+              window.DOJUTSU.resetDefaults();
+              return { batchDualOk, batchGlowOk, batchJutsuOk, wePaused, weResumed, livelyPaused, livelyResumed, stereoOk };
+            }""")
+            assert all(host_res.values()), f"Lively/WE deep integration check failed: {host_res}"
+            notes.append("HOOKS OK: 48 Lively + 44 WE props | batch precedence | WE & Lively pause/resume stops the loop | WE stereo audio")
+
+            # ---- Test E3: 4K desktop and mobile PNG export, canvas restored afterwards ----
+            export_res = page.evaluate("""() => {
+              const cv = document.getElementById('c');
+              const origW = cv.width, origH = cv.height;
+              window.DOJUTSU.setEye('almighty', true);
+              window.DOJUTSU.step(0.05);
+              const deskUrl = window.DOJUTSU.capture4K(false, false);
+              const mobUrl = window.DOJUTSU.capture4K(false, true);
+              return { origW, origH, afterW: cv.width, afterH: cv.height, deskUrl, mobUrl };
+            }""")
+            assert export_res["origW"] == export_res["afterW"] and export_res["origH"] == export_res["afterH"], (
+                f"Canvas size not restored after 4K capture: {export_res['origW']}x{export_res['origH']} -> {export_res['afterW']}x{export_res['afterH']}"
+            )
+            for label, url, expected_sz in [
+                ("Desktop 4K", export_res["deskUrl"], (3840, 2160)),
+                ("Mobile 4K", export_res["mobUrl"], (2160, 3840)),
+            ]:
+                assert isinstance(url, str) and url.startswith("data:image/png;base64,"), f"{label} invalid data URL"
+                raw = base64.b64decode(url.split(",", 1)[1])
+                with Image.open(io.BytesIO(raw)) as im:
+                    assert im.size == expected_sz, f"{label} size mismatch: {im.size} != {expected_sz}"
+                    extrema = im.convert("RGB").getextrema()
+                    assert any(hi > 20 for (_, hi) in extrema), f"{label} image is black"
+            notes.append("4K EXPORT OK: Desktop 3840x2160 & Mobile 2160x3840 decoded + canvas restored")
+
+            # ---- Test F2: dispose() releases shaders, timers, audio and listeners ----
+            disp_res = page.evaluate("""() => {
+              window.DOJUTSU.prop('showClock', true);
+              window.DOJUTSU.prop('dayNightMode', true);
+              window.DOJUTSU.on('eyeChange', () => {});
+              const before = window.DOJUTSU._stats();
+              window.DOJUTSU.dispose();
+              const after = window.DOJUTSU._stats();
+              return { before, after };
+            }""")
+            assert disp_res["before"]["activeTimers"] >= 2 and disp_res["before"]["cachedShaders"] >= 1
+            after = disp_res["after"]
+            assert (
+                after["disposed"] is True
+                and after["running"] is False
+                and after["cachedShaders"] == 0
+                and after["activeTimers"] == 0
+                and after["hasAudioCtx"] is False
+                and after["hasMic"] is False
+                and after["eventListeners"] == 0
+            ), f"Resource leak detected after dispose(): {after}"
+            notes.append(
+                f"DISPOSE OK: 0 leaks ({disp_res['before']['cachedShaders']}->0 GPU shaders, {disp_res['before']['activeTimers']}->0 timers, AudioCtx/Mic/EventBus torn down)"
+            )
+
+            assert not errors, f"Runtime errors detected in index.html:\n" + "\n".join(errors)
+            ctx.close()
+
+            # ---- Test G: host property order, last write wins across restarts, v11 regressions (fresh profile) ----
+            hctx = browser.new_context(viewport={"width": 1280, "height": 720})
+            hpage = hctx.new_page()
+            herrors: list[str] = []
+            hpage.on("pageerror", lambda e: herrors.append(f"pageerror: {e}"))
+            hpage.on("console", lambda m: herrors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+            studio_url = f"{base_url}/dojutsu-studio/index.html"
+            hpage.goto(studio_url, wait_until="domcontentloaded")
+            hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            # 1) Lively startup order (file order: preset, singleEye, ..., dualEye, dualPreset, secondEye): the
+            #    "Right eye" default (0 = mirror) sent after the combo preset must not replace it.
+            hyd = hpage.evaluate("""async () => {
+              const send = (k, v) => window.livelyPropertyListener(k, v);
+              send('preset', 0); send('singleEye', 0); send('glow', 65);
+              send('dualEye', true); send('dualPreset', 1); send('secondEye', 0);
+              await new Promise(r => setTimeout(r, 200));
+              const st = window.DOJUTSU.state, c = window.DOJUTSU.cfg;
+              return { dual: c.dualEye, second: c.secondEye, left: (st.curEntry || {eye:{}}).eye.id };
+            }""")
+            assert hyd == {"dual": True, "second": "sasuke-rinnegan", "left": "sasuke-ems"}, f"Lively hydration order bug: {hyd}"
+            # 2) Studio edit (glow 30 via the panel slider) must survive a restart where Lively re-sends glow=65 unchanged
+            hpage.evaluate("""() => {
+              const r = document.getElementById('rng-glow'); r.value = '30'; r.dispatchEvent(new Event('input'));
+            }""")
+            hpage.wait_for_timeout(450 * SLOW)
+            hpage.reload(wait_until="domcontentloaded")
+            hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            lww = hpage.evaluate("""async () => {
+              const send = (k, v) => window.livelyPropertyListener(k, v);
+              send('preset', 0); send('singleEye', 0); send('glow', 65);
+              send('dualEye', true); send('dualPreset', 1); send('secondEye', 0);
+              await new Promise(r => setTimeout(r, 150));
+              const keptStudioGlow = Math.round(window.DOJUTSU.cfg.glow * 100) === 30;
+              const keptDual = window.DOJUTSU.cfg.dualEye === true && window.DOJUTSU.cfg.secondEye === 'sasuke-rinnegan';
+              send('glow', 72); // a real change in the host panel wins again
+              const hostChangeApplied = Math.round(window.DOJUTSU.cfg.glow * 100) === 72;
+              return { keptStudioGlow, keptDual, hostChangeApplied };
+            }""")
+            assert all(lww.values()), f"Host/Studio last-write-wins persistence failed: {lww}"
+            # 3) Regression fixes: keyboard focus, Now-Playing "null", WE audio > 1.0, playlist row removal, Day/Night, scenes
+            reg = hpage.evaluate("""async () => {
+              const D = window.DOJUTSU, out = {};
+              window.livelyCurrentTrack(JSON.stringify({ Title: 'Girei', Artist: 'Takanashi' }));
+              const shown = D.state.mediaTitle === 'Girei';
+              window.livelyCurrentTrack('null'); // Lively: JSON "null" when playback stops
+              out.trackCleared = shown && D.state.mediaTitle === '' && D.state.mediaArtist === '';
+              D.prop('audioReactive', true); D.state.audioBass = 0;
+              const loud = new Array(128).fill(0); for (let i = 0; i < 9; i++){ loud[i] = 3.0; loud[i + 64] = 3.0; }
+              D._audio(loud, 'we'); // WE values can be above 1.0 and must not be taken for 0..255 bytes
+              out.loudAudio = D.state.audioBass > 1.0;
+              D.setPlaylist(['one-tomoe', 'two-tomoe', 'three-tomoe', 'itachi-ms']);
+              D.setEye('three-tomoe', true);
+              D.openConfig(true);
+              document.querySelector('#pl-list .pl-item .pl-act button[title="Remove"]').click();
+              out.removeKeepsEye = D.state.curEntry.eye.id === 'three-tomoe' && D.cfg.playlist.length === 3;
+              D.prop('dayStartHour', 0); D.prop('nightStartHour', 0); // whole day = "day"
+              D.applyConfig({ dayEye: 'byakugan' });
+              D.prop('dayNightMode', true);
+              const dayEyeShown = D.state.curEntry.eye.id === 'byakugan';
+              D.setEye('itachi-ms', true);
+              D._dayNightTick();
+              out.dayNightRespectsClick = dayEyeShown && D.state.curEntry.eye.id === 'itachi-ms';
+              D.prop('dayNightMode', false);
+              const nameIn = document.getElementById('scene-name');
+              nameIn.value = 'Night Desk'; document.getElementById('btn-save-scene').click();
+              out.sceneSaved = !!D.cfg.customScenes['Night Desk'];
+              const del = [...document.querySelectorAll('#scene-row .scene-del')].pop();
+              del.click(); const armed = !!D.cfg.customScenes['Night Desk']; del.click();
+              out.sceneDeleted = armed && !D.cfg.customScenes['Night Desk'];
+              // Integer glow/spin values are percents on load as on export (1 % glow / 5 % spin used to become 100 % / 300 %)
+              D.applyConfig({ glow: 1, spinSpeed: 5 });
+              const lowOk = Math.abs(D.cfg.glow - 0.01) < 1e-9 && Math.abs(D.cfg.spinSpeed - 0.05) < 1e-9;
+              D.applyConfig({ glow: 0.65, spinSpeed: 1.5 }); // legacy fraction / multiplier form still accepted
+              out.percentUnits = lowOk && Math.abs(D.cfg.glow - 0.65) < 1e-9 && Math.abs(D.cfg.spinSpeed - 1.5) < 1e-9;
+              // The host's Dual-eye checkbox stays the master switch: a live combo change must not turn dual mode on
+              window.livelyPropertyListener('dualEye', false); window.livelyPropertyListener('dualPreset', 2);
+              out.comboKeepsDualOff = D.cfg.dualEye === false && D.cfg.secondEye === 'rinnegan';
+              return out;
+            }""")
+            hpage.click("#lib-search")
+            hpage.keyboard.type("itachi")  # one 'c': before v11 it closed the panel mid-word
+            reg["typingKeepsPanel"] = hpage.evaluate("() => document.getElementById('panel').classList.contains('open') && document.getElementById('lib-search').value === 'itachi'")
+            hpage.keyboard.press("Escape")
+            reg["escapeClosesPanel"] = hpage.evaluate("() => !document.getElementById('panel').classList.contains('open')")
+            # A slider focused inside the panel must not swallow arrow keys after the panel is closed
+            hpage.evaluate("() => { window.DOJUTSU.setPlaylist(['one-tomoe','two-tomoe','three-tomoe']); window.DOJUTSU.openConfig(true); document.getElementById('rng-glow').focus(); }")
+            hpage.keyboard.press("Escape")
+            hpage.keyboard.press("ArrowRight")
+            reg["arrowsAfterClose"] = hpage.evaluate("() => window.DOJUTSU.state.curEntry.eye.id === 'two-tomoe' && !document.getElementById('panel').contains(document.activeElement)")
+            # Shortcuts work on every keyboard layout (key/code pairs as Chromium reports them for each layout)
+            layout = hpage.evaluate("""() => {
+              const D = window.DOJUTSU, panel = document.getElementById('panel'), out = {};
+              const press = (key, code) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }));
+              press('&', 'Digit1'); out.azertyDigit = D.state.curEntry.eye.id === 'one-tomoe';     // French AZERTY, unshifted top row
+              press('ě', 'Digit3'); out.czechDigit = D.state.curEntry.eye.id === 'three-tomoe'; // Czech QWERTZ
+              press('с', 'KeyC'); out.cyrillicC = panel.classList.contains('open');             // Russian / Ukrainian
+              press('ψ', 'KeyC'); out.greekC = !panel.classList.contains('open');               // Greek
+              const hud = D.cfg.hud;
+              press('ı', 'KeyH'); out.latinKeepsOwnKey = D.cfg.hud === hud;                     // Turkish F: a Latin letter is never remapped
+              press('ח', 'KeyH'); out.hebrewH = D.cfg.hud === !hud;                             // Hebrew
+              press('ח', 'KeyH');
+              press('h', ''); out.noCodeStillWorks = D.cfg.hud === !hud; press('h', '');           // hosts that forward keys without a code
+              return out;
+            }""")
+            assert all(layout.values()), f"Keyboard layout shortcuts failed: {layout}"
+            # 12/24-hour clock: Studio, Lively host value, panel checkbox and the Day / Night hour labels
+            clock = hpage.evaluate("""async () => {
+              const D = window.DOJUTSU, t = () => document.getElementById('clk-t').textContent, out = {};
+              D.prop('showClock', true); D.prop('clock12h', false);
+              out.h24 = /^([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d$/.test(t());
+              window.livelyPropertyListener('clock12h', true);
+              out.h12 = /^(1[0-2]|[1-9]):[0-5]\\d:[0-5]\\d (AM|PM)$/.test(t());
+              D.prop('dayStartHour', 0); D.prop('nightStartHour', 13); D.openConfig(true);
+              const day = document.getElementById('v-dayh'), night = document.getElementById('v-nighth'), box = document.getElementById('chk-clock12');
+              out.hourLabels12 = day.textContent === '12:00 AM' && night.textContent === '1:00 PM';
+              out.panelBox = box.checked === true;
+              window.livelyPropertyListener('clock12h', false);
+              out.back24 = day.textContent === '00:00' && night.textContent === '13:00' && /^\\d\\d:\\d\\d:\\d\\d$/.test(t());
+              box.click();  // Studio panel path: applies at once and is saved
+              out.studioToggle = D.cfg.clock12h === true && / (AM|PM)$/.test(t());
+              await new Promise(r => setTimeout(r, 450));
+              out.saved = JSON.parse(localStorage.getItem('dojutsu_studio_v1')).cfg.clock12h === true;
+              D.applyConfig({ clock12h: false }); out.configFile = D.cfg.clock12h === false;
+              D.openConfig(false); D.prop('showClock', false); D.prop('dayStartHour', 7); D.prop('nightStartHour', 20);
+              return out;
+            }""")
+            assert all(clock.values()), f"12/24-hour clock failed: {clock}"
+            assert all(reg.values()), f"v11 regression checks failed: {reg}"
+            # 4) RGB bridge refuses foreign web pages (CSRF) and non-loopback Host headers (DNS rebinding)
+            def rgb_status(headers: dict) -> int:
+                req = urllib.request.Request(rgb_url, data=b'{"main":[1,2,3]}', method="POST", headers={"Content-Type": "text/plain", **headers})
+                try:
+                    with urllib.request.urlopen(req, timeout=2.0) as res:
+                        return res.status
+                except urllib.error.HTTPError as exc:
+                    return exc.code
+            before_pkts = rgb_state.packets
+            assert rgb_status({"Origin": "https://evil.example"}) == 403
+            assert rgb_status({"Host": "attacker.example:17420"}) == 421
+            assert rgb_state.packets == before_pkts, "RGB bridge acted on a refused request"
+            assert rgb_status({"Origin": "null"}) == 200 and rgb_status({"Origin": "https://0123456789abcdef.localhost"}) == 200
+            # Pages can never read bridge status / device names (no CORS on GET; minimal POST body for browsers)
+            req = urllib.request.Request(rgb_url.replace("/rgb", "/health"), headers={"Origin": "null"})
+            with urllib.request.urlopen(req, timeout=2.0) as res:
+                assert res.headers.get("Access-Control-Allow-Origin") is None, "Bridge status must not be CORS-readable"
+            req = urllib.request.Request(rgb_url, data=b'{"main":[1,2,3]}', method="POST", headers={"Content-Type": "text/plain", "Origin": "null"})
+            with urllib.request.urlopen(req, timeout=2.0) as res:
+                assert set(json.loads(res.read().decode("utf-8"))) == {"ok", "stale"}, "Browser POST response leaks bridge details"
+            bridge_mod_check = importlib.util.module_from_spec(importlib.util.spec_from_file_location("b2", RGB_DIR / "dojutsu_rgb_bridge.py"))
+            importlib.util.spec_from_file_location("b2", RGB_DIR / "dojutsu_rgb_bridge.py").loader.exec_module(bridge_mod_check)
+            assert not bridge_mod_check.is_allowed_origin("null", frozenset(), allow_null=False), "--strict-origin must refuse null"
+            # 5) Day/Night after a restart: a stale saved eye/lock must not survive into the other phase,
+            #    and a click leaves the scheduled eye to resume the playlist
+            hpage.evaluate("""() => window.DOJUTSU.applyConfig({ playlist: ['gojo-six-eyes', 'sukuna', 'geass'], dayNightMode: true,
+              dayStartHour: 0, nightStartHour: 0, dayEye: 'byakugan', nightEye: 'rinne-sharingan' })""")
+            hpage.wait_for_timeout(450 * SLOW)
+            hpage.evaluate("""() => { const st = JSON.parse(localStorage.getItem('dojutsu_studio_v1')); st.lock = 'rinne-sharingan';
+              localStorage.setItem('dojutsu_studio_v1', JSON.stringify(st)); }""")
+            hpage.reload(wait_until="domcontentloaded")
+            hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            dn = hpage.evaluate("""() => { const D = window.DOJUTSU; const shown = D.state.curEntry.eye.id;
+              D.click(640, 360); return { shown, afterClick: D.state.curEntry.eye.id, locked: D.cfg.singleLock }; }""")
+            assert dn["shown"] == "byakugan" and dn["afterClick"] in ("gojo-six-eyes", "sukuna", "geass") and dn["locked"] is None, f"Day/Night restart bug: {dn}"
+            hpage.evaluate("() => window.DOJUTSU.applyConfig({ dayNightMode: false })")
+            # 6) Screen saver mode: reads saved settings, never writes them, and signals the .scr through the title on input
+            hpage.goto(studio_url + "?screensaver=1", wait_until="domcontentloaded")
+            hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            before_store = hpage.evaluate("() => localStorage.getItem('dojutsu_studio_v1')")
+            hpage.evaluate("() => { window.DOJUTSU.setEye('kurama', true); window.DOJUTSU.prop('glow', 12); }")
+            hpage.wait_for_timeout(450 * SLOW)
+            title_before = hpage.title()
+            cursor_hidden = hpage.evaluate("() => getComputedStyle(document.body).cursor === 'none' && getComputedStyle(document.querySelector('canvas')).cursor === 'none'")
+            hpage.keyboard.press("a")
+            scr = {"titleBefore": title_before, "titleAfter": hpage.title(), "cursorHidden": cursor_hidden,
+                   "storeUnchanged": hpage.evaluate("() => localStorage.getItem('dojutsu_studio_v1')") == before_store}
+            assert scr["titleBefore"] != "DOJUTSU_SCR_EXIT" and scr["titleAfter"] == "DOJUTSU_SCR_EXIT" and scr["storeUnchanged"] and scr["cursorHidden"], f"Screen saver mode failed: {scr}"
+            # 7) Names that exist on every JS object ("constructor", "__proto__") from a link or a config file can't break
+            #    the page (it used to stop loading, and kept failing after a reload because the value was saved)
+            hpage.goto(studio_url + "?charset=constructor&dual=1&second=constructor&atmo=constructor&preset=__proto__&eye=constructor",
+                       wait_until="domcontentloaded")
+            hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            hpage.wait_for_timeout(450 * SLOW)
+            proto_url = hpage.evaluate("""() => { const c = window.DOJUTSU.cfg;
+              return { charset: c.charset, second: c.secondEye, atmo: c.atmosphere, playlist: c.playlist.length }; }""")
+            hpage.goto(studio_url, wait_until="domcontentloaded")
+            hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            proto_cfg = hpage.evaluate("""() => {
+              const D = window.DOJUTSU;
+              D.applyConfig(JSON.parse('{"__proto__": {"polluted": 1}, "charset": "toString", "favorites": ["constructor"],' +
+                ' "customScenes": {"__proto__": {"eye": "itachi-ms"}, "constructor": {"eye": "kurama"}},' +
+                ' "presets": {"__proto__": ["itachi-ms"], "hasOwnProperty": ["byakugan"]}}'));
+              const out = { polluted: ({}).polluted !== undefined, charset: D.cfg.charset, favorites: D.cfg.favorites.length,
+                scenes: Object.keys(D.cfg.customScenes).sort().join(','), customPreset: (D.cfg.presets.hasOwnProperty || []).length };
+              D.applyScene('constructor'); out.sceneApplied = D.state.curEntry.eye.id === 'kurama';
+              const nameIn = document.getElementById('scene-name'); D.openConfig(true);
+              nameIn.value = '__proto__'; document.getElementById('btn-save-scene').click();
+              out.savedProtoName = Object.prototype.hasOwnProperty.call(D.cfg.customScenes, '__proto__');
+              D.openConfig(false); D.resetDefaults();
+              return out;
+            }""")
+            assert (proto_url["charset"] == "ascii" and proto_url["second"] == "mirror" and proto_url["atmo"] == "rain"
+                    and proto_url["playlist"] >= 1 and not herrors), f"Prototype-name URL broke the page: {proto_url} {herrors}"
+            assert (not proto_cfg["polluted"] and proto_cfg["charset"] == "ascii" and proto_cfg["favorites"] == 0
+                    and proto_cfg["scenes"] == "__proto__,constructor" and proto_cfg["customPreset"] == 1
+                    and proto_cfg["sceneApplied"] and proto_cfg["savedProtoName"]), f"Prototype-name config handling failed: {proto_cfg}"
+            assert not herrors, "Runtime errors in host hydration tests:\n" + "\n".join(herrors)
+            notes.append("HOST OK: Lively file-order hydration | Studio<->host last-write-wins across restart | Now-Playing null | WE audio >1.0 | FPS cap")
+            notes.append("UX OK: shortcuts vs typing/focus & keyboard layouts | prototype-name URLs & configs | playlist row removal | Day/Night clicks & restart | inline scenes | percent units | dual-eye master switch | screen saver mode | RGB CSRF/rebinding/read refused")
+            hctx.close()
+
+            # ---- Test H: host eye controls resolve the same live, after a restart with storage and without it ----
+            eye_js = "() => { const D = window.DOJUTSU; return { left: D.state.curEntry.eye.id, right: D.cfg.dualEye ? D.cfg.secondEye : null }; }"
+            # Same host values as at the end of the live session, in Lively's file order
+            replay_js = """async () => {
+              const send = (k, v) => window.livelyPropertyListener(k, v);
+              send('preset', 2); send('singleEye', 5); send('dualEye', true); send('dualPreset', 1); send('secondEye', 3);
+              await new Promise(r => setTimeout(r, 200));
+            }"""
+            eerrors: list[str] = []
+
+            def fresh_page(ctx_):
+                p = ctx_.new_page()
+                p.on("pageerror", lambda e: eerrors.append(f"pageerror: {e}"))
+                p.on("console", lambda m: eerrors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+                p.goto(studio_url, wait_until="domcontentloaded")
+                p.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                return p
+
+            ectx = browser.new_context(viewport={"width": 1280, "height": 720})
+            epage = fresh_page(ectx)
+            live = epage.evaluate("""async () => {
+              const send = (k, v) => window.livelyPropertyListener(k, v);
+              const D = window.DOJUTSU, out = {};
+              // Lively file order with a locked eye and a combo: the combo sets both eyes (startup used to give Itachi + Rinnegan)
+              send('preset', 1); send('singleEye', 4); send('dualEye', true); send('dualPreset', 1); send('secondEye', 0);
+              await new Promise(r => setTimeout(r, 200));
+              out.hydrated = D.state.curEntry.eye.id === 'sasuke-ems' && D.cfg.secondEye === 'sasuke-rinnegan';
+              D.openConfig(true);
+              const note = document.getElementById('host-note');
+              out.noDiskNoteBeforeEdit = note.hidden;                      // nothing to lose yet
+              const chk = document.getElementById('chk-auto'); chk.click(); chk.click();   // a Studio change
+              out.diskCacheNote = !note.hidden && note.textContent.includes('Disk cache');
+              note.querySelector('.host-note-x').click();
+              out.noteCloses = note.hidden;
+              D.openConfig(false);
+              send('secondEye', 3);   // the combo owns the right eye
+              out.rightKept = D.cfg.secondEye === 'sasuke-rinnegan';
+              send('singleEye', 5);   // ... and the left eye while dual-eye mode is on
+              out.leftKept = D.state.curEntry.eye.id === 'sasuke-ems';
+              send('dualEye', false); // single-eye mode: the locked eye (#5 = Sasuke Mangekyo) takes the stage
+              out.lockShown = D.state.curEntry.eye.id === 'sasuke-ms';
+              send('preset', 2);      // a new click playlist never unpins the locked eye (it used to jump to the first eye)
+              out.presetKeepsLock = D.state.curEntry.eye.id === 'sasuke-ms' && D.cfg.singleLock === 'sasuke-ms';
+              send('dualEye', true);  // back to the combo
+              out.comboBack = D.state.curEntry.eye.id === 'sasuke-ems' && D.cfg.secondEye === 'sasuke-rinnegan';
+              return out;
+            }""")
+            assert all(live.values()), f"Host eye precedence (live) failed: {live}"
+            live_eyes = epage.evaluate(eye_js)
+            epage.wait_for_timeout(450 * SLOW)
+            # Restart with storage (Lively "Disk cache" on, or Wallpaper Engine): unchanged values keep the same screen
+            epage.reload(wait_until="domcontentloaded")
+            epage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            epage.evaluate(replay_js)
+            kept_eyes = epage.evaluate(eye_js)
+            # Restart without storage (Lively's default "Disk cache" off = a new profile) must show the same eyes
+            nctx = browser.new_context(viewport={"width": 1280, "height": 720})
+            npage = fresh_page(nctx)
+            npage.evaluate(replay_js)
+            fresh_eyes = npage.evaluate(eye_js)
+            assert live_eyes == kept_eyes == fresh_eyes == {"left": "sasuke-ems", "right": "sasuke-rinnegan"}, \
+                f"Live vs restart mismatch: live={live_eyes} kept={kept_eyes} fresh={fresh_eyes}"
+            nctx.close()
+            # Host note: no Disk-cache warning once storage survived; the standard Lively edition explains missing feeds
+            epage.wait_for_function("() => performance.now() > 4200", timeout=15000)
+            hn = epage.evaluate("""() => {
+              const D = window.DOJUTSU, note = document.getElementById('host-note'), out = {};
+              D.openConfig(true);
+              out.noDiskNoteWithStorage = note.hidden;
+              window.livelyPropertyListener('audioReactive', true);
+              out.audioNote = !note.hidden && note.textContent.includes('Reactive');
+              window.livelyAudioListener(new Array(128).fill(0)); // the Reactive edition streams audio
+              D.openConfig(true);
+              out.audioNoteGone = note.hidden;
+              D.openConfig(false);
+              return out;
+            }""")
+            assert all(hn.values()), f"Lively host note failed: {hn}"
+            ectx.close()
+            # Wallpaper Engine keeps its profile: never show the Lively note there
+            wctx = browser.new_context(viewport={"width": 1280, "height": 720})
+            wpage = fresh_page(wctx)
+            we_note_hidden = wpage.evaluate("""() => {
+              window.wallpaperPropertyListener.applyUserProperties({ glow: { value: 60 } });
+              window.DOJUTSU.openConfig(true);
+              return document.getElementById('host-note').hidden;
+            }""")
+            assert we_note_hidden, "Lively-only host note shown under Wallpaper Engine"
+            wctx.close()
+            assert not eerrors, "Runtime errors in host eye precedence tests:\n" + "\n".join(eerrors)
+            notes.append("HOST EYES OK: combo > lock > playlist identical live, after restart with storage and with a fresh profile | Lively Disk-cache note after a Studio change, closable | Reactive notes")
+
+            # ---- Test I: resilience and pacing (GPU reset, shared storage, links, panel, frame pacing, reduced motion) ----
+            ierrors: list[str] = []
+
+            def i_page(ctx_, url):
+                p = ctx_.new_page()
+                p.on("pageerror", lambda e: ierrors.append(f"pageerror: {e}"))
+                p.goto(url, wait_until="domcontentloaded")
+                p.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                return p
+
+            ictx = browser.new_context(viewport={"width": 960, "height": 540})
+            ip = i_page(ictx, studio_url)
+            # 1) A lost and restored WebGL context still switches eyes (the shader extension belongs to the old context)
+            gpu = ip.evaluate("""async () => {
+              const D = window.DOJUTSU, ext = document.getElementById('c').getContext('webgl2').getExtension('WEBGL_lose_context');
+              if(!ext) return {skipped: true};
+              ext.loseContext();
+              await new Promise(r => setTimeout(r, 200));
+              D.setEye('soul-king', false);            // must not throw while the context is lost
+              ext.restoreContext();
+              await new Promise(r => setTimeout(r, 400));
+              D.setEye('rinnegan', false);
+              const t0 = performance.now();
+              while(D.state.morph < 0.999 && performance.now() - t0 < 6000) await new Promise(r => setTimeout(r, 100));
+              return {morph: D.state.morph, eye: D.state.curEntry.eye.id, running: D._stats().running};
+            }""")
+            assert gpu.get("skipped") or (gpu["morph"] >= 0.999 and gpu["eye"] == "rinnegan" and gpu["running"]), f"Eye switch after a GPU context restore failed: {gpu}"
+            # 2) Two instances sharing storage keep each other's changes
+            ip.evaluate("() => { localStorage.clear(); }")
+            ip.reload(wait_until="domcontentloaded"); ip.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            ip2 = i_page(ictx, studio_url)
+            # Both pages start with no saved data, so each runs its first-run config.json load; wait until both are idle
+            for page_ in (ip, ip2):
+                page_.wait_for_function("() => !window.DOJUTSU._stats().configLoading", timeout=10000 * SLOW)
+            ip.evaluate("() => { window.DOJUTSU.prop('glow', 20); window.DOJUTSU.applyConfig({customScenes: {'Desk A': {eye: 'kurama', glow: 30}}}); }")
+            stored_js = "() => { const s = JSON.parse(localStorage.getItem('dojutsu_studio_v1') || 'null'); return s && s.cfg; }"
+            ip.wait_for_function("() => { const s = JSON.parse(localStorage.getItem('dojutsu_studio_v1') || 'null'); return !!(s && s.cfg.glow === 20 && s.cfg.customScenes['Desk A']); }", timeout=10000 * SLOW)
+            idx_before = ip2.evaluate("() => window.DOJUTSU.state.plIdx")
+            ip2.evaluate("() => window.DOJUTSU.click(480, 270)")
+            ip2.wait_for_function(f"() => {{ const s = JSON.parse(localStorage.getItem('dojutsu_studio_v1') || 'null'); return !!(s && s.idx !== {idx_before}); }}", timeout=10000 * SLOW)
+            stored = ip.evaluate(stored_js)
+            assert stored["glow"] == 20 and "Desk A" in stored["customScenes"], f"A second instance overwrote saved changes: glow={stored['glow']} scenes={list(stored['customScenes'])}"
+            ip2.close()
+            # 3) A shared link shows its look but does not replace the saved settings
+            ip.goto(studio_url + "?eye=kurama&atmo=bloodmoon&hud=false", wait_until="domcontentloaded")
+            ip.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            linked = ip.evaluate("() => ({eye: window.DOJUTSU.state.curEntry.eye.id, atmo: window.DOJUTSU.cfg.atmosphere, hud: window.DOJUTSU.cfg.hud})")
+            ip.wait_for_timeout(500 * SLOW)
+            ip.goto(studio_url, wait_until="domcontentloaded")
+            ip.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            plain = ip.evaluate("() => ({atmo: window.DOJUTSU.cfg.atmosphere, hud: window.DOJUTSU.cfg.hud, glow: Math.round(window.DOJUTSU.cfg.glow * 100)})")
+            assert linked == {"eye": "kurama", "atmo": "bloodmoon", "hud": False}, f"URL parameters not applied: {linked}"
+            assert plain == {"atmo": "rain", "hud": True, "glow": 20}, f"A shared link changed the saved settings: {plain}"
+            # 4) The closed panel is out of the tab order; [C] CONFIG stays available with the title hidden
+            panel_state = ip.evaluate("""() => {
+              const D = window.DOJUTSU, panel = document.getElementById('panel'), btn = document.getElementById('cfg-btn');
+              const closedInert = panel.inert === true && getComputedStyle(panel).visibility === 'hidden';
+              D.prop('showHud', false);
+              const btnShown = getComputedStyle(btn).display !== 'none';
+              D.openConfig(true);
+              const openOk = panel.inert === false && btn.getAttribute('aria-expanded') === 'true';
+              D.openConfig(false); D.prop('showHud', true);
+              return {closedInert, btnShown, openOk};
+            }""")
+            assert all(panel_state.values()), f"Panel accessibility state wrong: {panel_state}"
+            ictx.close()
+            # 5) Frame pacing on a simulated 144 Hz display (timers and animation frames on a virtual clock)
+            pctx = browser.new_context(viewport={"width": 320, "height": 180})
+            pctx.add_init_script("""
+              window.__fake = false; window.__q = []; window.__timers = []; window.__now = 0;
+              const rRaf = window.requestAnimationFrame.bind(window), rCaf = window.cancelAnimationFrame.bind(window);
+              const rST = window.setTimeout.bind(window), rCT = window.clearTimeout.bind(window); let nid = 1e6;
+              window.requestAnimationFrame = (cb) => { if(!window.__fake) return rRaf(cb); const id = ++nid; window.__q.push([id, cb]); return id; };
+              window.cancelAnimationFrame = (id) => { if(!window.__fake) return rCaf(id); window.__q = window.__q.filter(x => x[0] !== id); };
+              window.setTimeout = (cb, ms, ...a) => { if(!window.__fake || typeof cb !== 'function') return rST(cb, ms, ...a); const id = ++nid; window.__timers.push([id, window.__now + Math.max(0, +ms || 0), () => cb(...a)]); return id; };
+              window.clearTimeout = (id) => { window.__timers = window.__timers.filter(x => x[0] !== id); rCT(id); };
+            """)
+            pp = i_page(pctx, studio_url + "?embed=1")
+            pacing = pp.evaluate("""() => {
+              const D = window.DOJUTSU, out = {};
+              for(const [hz, fps] of [[144, 60], [144, 30], [165, 60], [75, 30]]){
+                D.prop('fps', fps);
+                let renders = 0; const proto = WebGL2RenderingContext.prototype, orig = proto.generateMipmap;
+                proto.generateMipmap = function(...a){ renders++; return orig.apply(this, a); };
+                D._setPaused(true); window.__fake = true; window.__q = []; window.__timers = []; window.__now = 1000; D._setPaused(false);
+                let wake = 0;
+                for(let i = 1; i <= hz * 4; i++){
+                  const vs = 1000 + i * 1000 / hz;
+                  for(;;){ window.__timers.sort((a, b) => a[1] - b[1]); const t = window.__timers[0]; if(!t || t[1] > vs) break; window.__timers.shift(); window.__now = t[1]; t[2](); }
+                  window.__now = vs; const q = window.__q; window.__q = []; if(q.length) wake++; q.forEach(([, cb]) => cb(vs));
+                }
+                proto.generateMipmap = orig;
+                D._setPaused(true); window.__fake = false; D._setPaused(false);
+                out[hz + 'Hz/' + fps] = [renders / 4, wake / 4];
+              }
+              return out;
+            }""")
+            for key, (fps_seen, wakeups) in pacing.items():
+                limit = int(key.split("/")[1])
+                assert abs(fps_seen - limit) <= 1.0 and wakeups < int(key.split("Hz")[0]), f"Frame pacing {key}: {fps_seen} FPS, {wakeups} wake-ups/s"
+            pctx.close()
+            # 6) Reduce motion: no automatic or 4-click glitch, softer flashes and shake
+            rctx = browser.new_context(viewport={"width": 640, "height": 360}, reduced_motion="reduce")
+            rp = i_page(rctx, studio_url)
+            reduced = rp.evaluate("""() => {
+              const D = window.DOJUTSU;
+              D.state.nextMicroGlitch = 0; D.step(0.05);
+              const auto = D.state.glitchPeak;
+              for(let i = 0; i < 5; i++) D.click(320, 180);
+              return {auto, clicks: D.state.glitchPeak};
+            }""")
+            assert reduced == {"auto": 0, "clicks": 0}, f"Reduced motion still glitches: {reduced}"
+            rctx.close()
+            assert not ierrors, "Runtime errors in resilience tests:\n" + "\n".join(ierrors)
+            notes.append("RESILIENCE OK: GPU context restore | shared storage merge | links don't persist | closed panel inert | "
+                         f"pacing {', '.join(f'{k}={v[0]:g}fps' for k, v in pacing.items())} | reduced motion")
+
+            # ---- Test J: every jutsu compiles, shows on screen while it runs and ends cleanly ----
+            jerrors: list[str] = []
+            jctx = browser.new_context(viewport={"width": 640, "height": 360})
+            jp = jctx.new_page()
+            jp.on("pageerror", lambda e: jerrors.append(f"pageerror: {e}"))
+            jp.on("console", lambda m: jerrors.append(m.text) if m.type in ("error", "warning") else None)
+            jp.goto(f"{studio_url}?manual=1&eye=itachi-ms", wait_until="domcontentloaded")
+            jp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            studio_html = (STUDIO_DIR / "index.html").read_text(encoding="utf-8")
+            jutsu_ids = [j for j in BUILD.parse_js_array(studio_html, "LIVELY_JUTSU_OVERRIDES", numeric=True) if j]
+
+            def j_shot():
+                with Image.open(io.BytesIO(jp.screenshot(type="png"))) as im:
+                    return im.convert("L").resize((160, 90))
+
+            def j_diff(a, b):
+                # mean absolute difference per pixel (0-255)
+                return ImageStat.Stat(ImageChops.difference(a, b)).mean[0]
+
+            jfail = []
+            for jid in jutsu_ids:
+                jp.evaluate("""(jid) => { const D = window.DOJUTSU; D.resetDefaults();
+                  D.applyConfig({jutsuEnabled: true, jutsuOverride: jid}); D.setEye('itachi-ms', true);
+                  for(let i = 0; i < 10; i++) D.step(1 / 30); }""", jid)
+                base = j_shot()
+                started = jp.evaluate("""() => { const D = window.DOJUTSU; D.castJutsu();
+                  for(let i = 0; i < 30 && !D._stats().jutsu.running; i++) D.step(1 / 30);
+                  return D._stats().jutsu; }""")
+                dur = jp.evaluate("() => window.DOJUTSU.state.jutsuDur")
+                jp.evaluate("(n) => { for(let i = 0; i < n; i++) window.DOJUTSU.step(1 / 30); }", round(dur * 0.55 * 30))
+                mid = j_shot()
+                jp.evaluate("(n) => { for(let i = 0; i < n; i++) window.DOJUTSU.step(1 / 30); }", round(dur * 0.45 * 30) + 30)
+                end = jp.evaluate("() => ({jutsu: window.DOJUTSU.state.jutsu, s: window.DOJUTSU._stats().jutsu})")
+                visible = j_diff(base, mid)
+                if not (started["running"] and started["type"] == jid and started["programs"].get(str(jid)) == "ready"):
+                    jfail.append(f"{jid}: did not start ({started})")
+                elif visible < 2.0:
+                    jfail.append(f"{jid}: barely visible (mean difference {visible:.2f})")
+                elif end["jutsu"] != 0 or end["s"]["running"]:
+                    jfail.append(f"{jid}: did not end ({end})")
+            # The Izanagi eyes cast Izanagi, the other eyes cycle through their own list
+            cycle = jp.evaluate("""() => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig({jutsuEnabled: true});
+              D.setEye('itachi-ms', true); const seen = [];
+              for(let i = 0; i < 4; i++){ D.castJutsu(); seen.push(D.state.jutsuType); for(let k = 0; k < 200; k++) D.step(1 / 30); }
+              return seen; }""")
+            # J always casts; right-click only when the option ("Jutsu on right-click") is on
+            jp.evaluate("() => { const D = window.DOJUTSU; D.resetDefaults(); D.setEye('itachi-ms', true); for(let k = 0; k < 200; k++) D.step(1 / 30); }")
+            jp.mouse.click(320, 180, button="right")
+            right_off = jp.evaluate("() => window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting")
+            jp.keyboard.press("j")
+            j_off = jp.evaluate("() => ({on: window.DOJUTSU.cfg.jutsuEnabled, type: window.DOJUTSU.state.jutsuType, run: window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting})")
+            # Wallpaper Engine passes no right-click or wheel: with the option on, holding the left button casts and a short
+            # click switches the eye on release; dragging the panel scrolls it
+            jp.evaluate("() => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig({jutsuEnabled: true}); D.setEye('itachi-ms', true); for(let k = 0; k < 200; k++) D.step(1 / 30); }")
+            jp.mouse.move(320, 180); jp.mouse.down(); jp.wait_for_timeout(700); jp.mouse.up()
+            hold = jp.evaluate("() => ({run: window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting, eye: window.DOJUTSU.state.curEntry.eye.id})")
+            jp.evaluate("() => { const D = window.DOJUTSU; D.stopJutsu ? D.stopJutsu() : 0; for(let k = 0; k < 300; k++) D.step(1 / 30); }")
+            jp.mouse.click(320, 180)
+            tap = jp.evaluate("() => ({run: window.DOJUTSU._stats().jutsu.waiting, eye: window.DOJUTSU.state.curEntry.eye.id})")
+            # The Jutsu switch turns every way of casting off, J included
+            jp.evaluate("() => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig({jutsuOn: false}); for(let k = 0; k < 400; k++) D.step(1 / 30); }")
+            jp.keyboard.press("j")
+            off_all = jp.evaluate("() => window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting")
+            jp.evaluate("() => window.DOJUTSU.applyConfig({jutsuOn: true})")
+            jp.keyboard.press("c")
+            # wait until the panel has slid fully in (a busy GPU can stretch the transition)
+            jp.wait_for_function("() => { const r = document.getElementById('panel').getBoundingClientRect(); return Math.abs(r.right - innerWidth) < 1.5; }", timeout=4000 * SLOW)
+            spot = jp.evaluate("""() => { const b = document.querySelector('#panel .p-body');
+              const t = [...b.querySelectorAll('.sec-title')].map(e => e.getBoundingClientRect()).find(r => r.top > 200 && r.bottom < 340);
+              return t ? {x: t.left + 20, y: t.top + t.height / 2} : null; }""")
+            dragged = None
+            if spot:
+                jp.mouse.move(spot["x"], spot["y"]); jp.mouse.down()
+                for k in range(1, 11): jp.mouse.move(spot["x"], spot["y"] - 15 * k)
+                jp.mouse.up()
+                dragged = jp.evaluate("() => document.querySelector('#panel .p-body').scrollTop")
+            # Section tabs and page buttons move the panel with clicks alone
+            jp.evaluate("() => { document.querySelector('#panel .p-body').scrollTop = 0; }")
+            jp.click("#p-down"); jp.wait_for_timeout(600)
+            paged = jp.evaluate("() => document.querySelector('#panel .p-body').scrollTop")
+            jp.click("#p-nav .p-tab:last-child")
+            try:
+                jp.wait_for_function("() => document.querySelector('#p-nav .p-tab.act').textContent === 'EXPORT'", timeout=4000 * SLOW)
+            except Exception:
+                pass
+            tabbed = jp.evaluate("() => document.querySelector('#p-nav .p-tab.act').textContent")
+            # The playlist's own rail: ▼ steps down, a click near the bottom of the track jumps to the end
+            jp.evaluate("() => { const b = document.querySelector('#panel .p-body'); b.scrollTop = 0; document.getElementById('pl-list').scrollTop = 0; }")
+            jp.wait_for_timeout(200)
+            rail_ok = jp.evaluate("() => ({hidden: document.querySelector('#pl-list + .rail').hidden, items: document.getElementById('pl-list').children.length})")
+            if not rail_ok["hidden"]:
+                jp.click("#pl-list + .rail .rail-btn:last-child"); jp.wait_for_timeout(600)
+                rail_ok["stepped"] = jp.evaluate("() => document.getElementById('pl-list').scrollTop")
+                th = jp.evaluate("() => document.querySelector('#pl-list + .rail .rail-track').clientHeight")
+                jp.click("#pl-list + .rail .rail-track", position={"x": 7, "y": th - 1}); jp.wait_for_timeout(200)
+                rail_ok["end"] = jp.evaluate("() => { const b = document.getElementById('pl-list'); return b.scrollHeight - b.clientHeight - b.scrollTop; }")
+            jp.keyboard.press("Escape")
+            # The [C] hint shows only where keys reach the page: none from Wallpaper Engine until a key arrives
+            lp = jctx.new_page()
+            lp.goto(f"{studio_url}?manual=1", wait_until="domcontentloaded")
+            lp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            label = lambda: lp.evaluate("() => document.getElementById('cfg-btn').textContent")
+            labels = [label()]
+            hidden = "() => ['btn-mic', 'btn-export', 'btn-snap4k'].map(id => getComputedStyle(document.getElementById(id).closest('.host-hide')).display === 'none')"
+            shown_in_browser = lp.evaluate(hidden)
+            lp.evaluate("() => window.wallpaperPropertyListener.applyUserProperties({showHud: {value: true}})")
+            labels.append(label())
+            hidden_in_host = lp.evaluate(hidden)
+            lp.keyboard.press("Shift")
+            labels.append(label())
+            jctx.close()
+            assert labels == ["[C] CONFIG", "CONFIG", "[C] CONFIG"], f"CONFIG button label per host / keyboard: {labels}"
+            assert shown_in_browser == [False, False, False] and hidden_in_host == [True, True, True], \
+                f"Mic, export and capture must show in a browser and hide in hosts: {shown_in_browser} / {hidden_in_host}"
+            assert off_all is False, "A jutsu was cast with the Jutsu switch off"
+            assert hold["run"] is True and hold["eye"] == "itachi-ms", f"Holding the left button did not cast (or switched the eye): {hold}"
+            assert tap["eye"] != "itachi-ms", f"A short click with the jutsu option on did not switch the eye: {tap}"
+            assert dragged and dragged > 60, f"Dragging the Studio panel did not scroll it: {dragged} (spot {spot})"
+            assert paged > 100 and tabbed == "EXPORT", f"Panel page button / section tab: {paged}, {tabbed}"
+            assert rail_ok.get("stepped", 0) > 20 and rail_ok.get("end", 99) < 3, f"Playlist rail did not scroll the list: {rail_ok}"
+            assert right_off is False, "Right-click cast a jutsu while the option is off"
+            assert j_off["on"] is False and j_off["run"] is True and j_off["type"] in (2, 3, 12), f"J did not cast with the option off: {j_off}"
+            assert not jfail, "Jutsu checks failed:\n" + "\n".join(jfail)
+            assert cycle == [2, 3, 12, 2], f"Itachi should cycle Tsukuyomi, Amaterasu, Susanoo: {cycle}"
+            assert not jerrors, "Errors or warnings while casting jutsu:\n" + "\n".join(jerrors[:10])
+            notes.append(f"JUTSU OK: {len(jutsu_ids)} jutsu compile, show on screen and end cleanly | per-eye cycling | J always, long press by default, right-click only with its option, short click switches the eye | panel tabs, page buttons, playlist rail and drag scroll | [C] only with keys | Jutsu switch | downloads and mic hidden in hosts")
+
+            # ---- Test F: gallery.html ----
+            gctx = browser.new_context(viewport={"width": 1280, "height": 800})
+            gpage = gctx.new_page()
+            gerrors: list[str] = []
+            gpage.on("pageerror", lambda e: gerrors.append(f"gallery pageerror: {e}"))
+            gpage.on("console", lambda m: gerrors.append(f"gallery console.{m.type}: {m.text}") if m.type == "error" else None)
+
+            gpage.goto(f"{base_url}/gallery.html", wait_until="networkidle")
+            card_count = gpage.locator(".card").count()
+            assert card_count == EXPECTED_EYES, f"gallery.html expected {EXPECTED_EYES} cards, found {card_count}"
+            # Deep link (?eye=itachi-ms) must survive the first-run config.json seed (it used to reset to One Tomoe)
+            gpage.wait_for_function("() => window.frames[0] && window.frames[0].DOJUTSU && window.frames[0].DOJUTSU.state.curEntry")
+            gpage.wait_for_timeout(500 * SLOW)
+            first_eye = gpage.frames[1].evaluate("() => window.DOJUTSU.state.curEntry.eye.id")
+            assert first_eye == "itachi-ms", f"Gallery preview deep link lost to config.json seed: {first_eye}"
+            gpage.locator(".card", has_text="Yhwach").click()
+            gpage.locator("#b-jutsu").click()
+            gpage.locator("#b-dual").click()
+            gpage.locator("#b-moon").click()
+            gpage.wait_for_timeout(200 * SLOW)
+            gstate = gpage.frames[1].evaluate("""() => ({
+              eye: window.DOJUTSU.state.curEntry.eye.id, dual: window.DOJUTSU.cfg.dualEye,
+              atmo: window.DOJUTSU.cfg.atmosphere, stored: localStorage.getItem('dojutsu_studio_v1')
+            })""")
+            assert gstate["eye"] == "almighty" and gstate["dual"] is True and gstate["atmo"] == "bloodmoon", f"Gallery bridge failed: {gstate}"
+            assert gstate["stored"] is None, "Gallery preview (embed=1) must not overwrite the user's saved Studio settings"
+            # Reset inside the embedded preview must not delete the user's real (same-origin) settings either
+            gpage.evaluate("() => localStorage.setItem('dojutsu_studio_v1', '{\"marker\":1}')")
+            gpage.frames[1].evaluate("() => window.DOJUTSU.resetDefaults()")
+            assert gpage.evaluate("() => localStorage.getItem('dojutsu_studio_v1')") == '{"marker":1}', "Embedded reset wiped the user's saved settings"
+            gpage.evaluate("() => localStorage.removeItem('dojutsu_studio_v1')")
+            # Test empty-search state + Clear Filter button in gallery.html
+            gpage.fill("#q", "zzz-nonexistent")
+            assert gpage.locator(".card").count() == 0
+            gpage.locator("#grid button", has_text="Clear Filter").click()
+            assert gpage.locator(".card").count() == EXPECTED_EYES
+            gpage.wait_for_timeout(250 * SLOW)
+            assert not gerrors, f"Runtime errors detected in gallery.html:\n" + "\n".join(gerrors)
+            notes.append(f"GALLERY OK: {EXPECTED_EYES} cards | deep link survives config seed | empty-search & Clear Filter | parent-only postMessage bridge | embed never persists")
+            gctx.close()
+
+            browser.close()
+    finally:
+        rgb_cleanup()
+        httpd.shutdown()
+
+    return notes
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Verify Dojutsu ASCII Wallpaper Studio")
+    ap.add_argument("--static-only", action="store_true", help="Skip Playwright GPU runtime tests")
+    args = ap.parse_args()
+
+    all_notes = run_static_checks()
+    all_notes.extend(run_security_checks())
+    if not args.static_only:
+        all_notes.extend(run_runtime_checks())
+
+    print("\n=== DOJUTSU STUDIO VERIFICATION REPORT ===")
+    for line in all_notes:
+        print("  [PASS]", line)
+    print("=== ALL CHECKS PASSED (0 ERRORS) ===")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

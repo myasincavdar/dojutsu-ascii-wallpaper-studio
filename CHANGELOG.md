@@ -1,0 +1,106 @@
+# Changelog
+
+## v11: first public release
+
+Packages on the Releases page: `DOJUTSU-STUDIO-Lively.zip`, `DOJUTSU-STUDIO-Lively-Reactive.zip`,
+`DOJUTSU-STUDIO-WallpaperEngine.zip`, `DOJUTSU-STUDIO-Windows.zip` and `SHA256SUMS.txt`, plus a demo video and still
+images.
+
+### Eyes and jutsu
+
+- Animated eyes from Naruto, Boruto and other series, drawn live in ASCII characters with WebGL2. Each eye has its own
+  pattern, colors and movement; a click moves to the next eye in the playlist with a short morph.
+- Each eye casts its own jutsu in turn, for example Itachi casts Tsukuyomi, Amaterasu and Susanoo, and the eyes from
+  other series cast their own techniques (Unlimited Void, Malevolent Shrine, Geass, Getsuga Tensho and others).
+  *Signature Jutsu type* picks one jutsu for every eye instead.
+- Hold the left mouse button or a finger for half a second, press J, or use *Cast Jutsu* in the Studio. Right-click
+  is an extra option in the browser and the standalone window, off by default; Lively and Wallpaper Engine keep
+  right-click for the desktop menu. Amaterasu and Kamui happen where the
+  mouse pointer is.
+- Each jutsu has a build-up, a peak and an end, and returns to the normal image without a jump. Jutsu are compiled in
+  the background for the eye on screen.
+- 60 FPS by default; the FPS limit goes down to 15 to save power. Every jutsu was measured on Intel UHD integrated
+  graphics at 1920x1080.
+
+### Studio panel
+
+- A settings panel inside the wallpaper, opened with the *CONFIG* button in the top-right corner (or C): playlists,
+  presets, search, favorites, saved scenes, and import / export of `config.json`. It uses the same option names as the
+  Lively and Wallpaper Engine panels.
+- *Jump to* tabs, ▲ ▼ page buttons and a scroll rail for the playlist, so the panel works with clicks alone; it can
+  also be dragged.
+- Checkboxes, sliders, lists and scrollbars take the eye's color.
+- Options: each eye's own colors, color themes or two custom colors; two different eyes side by side with combo
+  presets; backgrounds; eye movement styles; character sets and a manga filter; a 24-hour or 12-hour clock; title and
+  clock positions; how visible the CONFIG button is; a day eye and a night eye; a sleep mode that drops to 12 FPS
+  while the mouse is idle; an OLED care mode (a slow pixel shift and a dimmer title and clock); sound effects; 4K PNG
+  and WebM capture in the browser and the standalone window.
+- A *Jutsu* switch turns jutsu on or off. Options that belong to a switch (Dual-eye mode, Jutsu) only show while it is
+  on.
+- In Lively and Wallpaper Engine, which block downloads and the microphone, the capture buttons, the config.json export
+  and the microphone button are hidden.
+- Keyboard shortcuts work on any keyboard layout and are ignored while typing in a text field.
+- Dual-eye mode, audio reaction and CPU / GPU reaction are marked as beta: they work, and later versions will improve
+  them.
+- Accessibility: every control has a name for screen readers, the library, playlist and gallery work with the
+  keyboard, and with "reduce motion" on in the system, flashes, shake and lightning are much weaker.
+
+### Lively Wallpaper
+
+Tested with Lively 2.2.1 on Windows 11.
+
+- Two editions. The standard edition receives the playing track and pause events and uses no extra CPU. The Reactive
+  edition also receives system audio and CPU / GPU load; Lively's audio capture and hardware monitor then run for as
+  long as the wallpaper is shown (about one CPU core).
+- The main options are in Lively's Customise panel, with a *Reset Studio settings* button.
+- The Lively panel and the Studio share the same settings; the most recent change wins. When Lively's Disk cache is
+  off, the Studio explains how to keep its changes after a restart.
+
+### Wallpaper Engine
+
+Tested with Wallpaper Engine 2.9.72.
+
+- The main options are in Wallpaper Engine's properties panel; audio reaction uses Wallpaper Engine's audio feed, and
+  its global FPS setting is respected as an upper limit.
+- Wallpaper Engine passes only the mouse to wallpapers, so jutsu are cast with a long press and the Studio panel
+  scrolls with its tabs, buttons and rail.
+- Square animated Workshop preview recorded from the wallpaper: 25 fps, with a loop that starts over without a jump.
+
+### Windows screen saver and standalone window
+
+Tested on Windows 11.
+
+- `Install-ScreenSaver.bat` installs the screen saver and keeps your wait time; `--uninstall` removes it.
+- The browser behind the screen saver receives no input: any key, click, wheel or touch ends the screen saver at once,
+  also when it is password-protected. Other monitors are covered in black.
+- The screen saver and `Launch-Dojutsu-Studio.bat` share the Studio settings.
+- Graphics card choice for computers with integrated and dedicated graphics: *Settings* in the screen saver dialog, or
+  `--gpu high`, `--gpu low` or `--gpu auto` for the launcher.
+- Chrome and Edge are found in their usual install locations, including per-user installs.
+- `build-scr.bat` builds the `.scr` from source with the C# compiler included with Windows.
+
+### RGB keyboard and LED sync (optional)
+
+- A local bridge sends the eye colors to OpenRGB, Razer Chroma, SteelSeries GG (GameSense) or WLED. In dual-eye mode
+  the left and right halves of the keyboard show the two eyes; jutsu and clicks flash the LEDs. RGB sync is marked as
+  beta.
+- SteelSeries GG: keyboards with per-key RGB show the two eyes on the left and right halves; mice, headsets, mousepads
+  and zoned keyboards show the main color. The bridge removes itself from GG when it stops.
+- It listens on `127.0.0.1` only and accepts colors only from the wallpaper itself.
+
+### Privacy and security
+
+- Nothing is sent over the network. A Content-Security-Policy blocks every external address; the only network access
+  is the optional RGB bridge on `127.0.0.1`.
+- Settings stay in the browser storage on your PC. The microphone, the playing track and system data are only used in
+  memory.
+- Release packages are built by GitHub Actions from the tagged source, with `SHA256SUMS.txt` and a signed build
+  provenance attestation. Security problems can be reported privately (see SECURITY.md).
+
+### Repository
+
+- README, CONTRIBUTING, CODE_OF_CONDUCT and SECURITY, issue forms, a pull request template, CI with the full test
+  suite, a release workflow, Dependabot updates and a web gallery on GitHub Pages.
+- Everything is generated from `dojutsu-studio/index.html` by `scripts/build.py`, and `scripts/verify_all.py` checks
+  the packages and runs the tests in Chrome.
+- Released under the GNU General Public License v3.0 or any later version.
