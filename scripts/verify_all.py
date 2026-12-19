@@ -272,7 +272,7 @@ def run_static_checks() -> list[str]:
     assert len(cfg["playlist"]) == EXPECTED_EYES, f"Expected {EXPECTED_EYES} eyes in config.json playlist, got {len(cfg['playlist'])}"
     assert len(cfg["_help"]["availableEyes"]) == EXPECTED_EYES
     assert len(lprops) == 46 and len(r_props) == 48, f"Expected 46 (+2 Reactive) Lively props, got {len(lprops)} / {len(r_props)}"
-    assert len(we_props) == 44, f"Expected 44 WE props, got {len(we_props)}"
+    assert len(we_props) == 45, f"Expected 45 WE props, got {len(we_props)}"
     assert len(lprops["singleEye"]["items"]) == EXPECTED_EYES + 1, "singleEye must have Auto + every eye"
     assert len(we_props["singleEye"]["options"]) == EXPECTED_EYES + 1
 
@@ -328,7 +328,7 @@ def run_static_checks() -> list[str]:
         assert [v for v, _ in opts] == [str(x) for x in BUILD.parse_js_array(html, table, numeric=numeric)], f"Panel #{sel_id} values differ from {table}"
 
     # Every Lively & WE prop key must have a `case '<key>':` handler in index.html
-    for k in set(r_props.keys()) | set(we_props.keys()):
+    for k in (set(r_props.keys()) | set(we_props.keys())) - {"schemecolor"}:   # schemecolor is for Wallpaper Engine itself
         assert re.search(rf"case\s*'{re.escape(k)}'\s*:", html), f"Property '{k}' missing handler in index.html"
 
     # gallery.html lists every eye
@@ -354,7 +354,7 @@ def run_static_checks() -> list[str]:
 
     notes.append(f"STATIC OK: {len(required)} required files | SHA-256 synced (studio <-> WE <-> 3 ZIPs) | no file > 100 MB")
     notes.append("COMPLIANCE OK: CSP active | 0 innerHTML | 0 prompt() | LICENSE+NOTICE shipped in every package")
-    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 46 (+2 Reactive) Lively & 44 WE props wired | 15 optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
+    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 46 (+2 Reactive) Lively & 45 WE props wired | 15 optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
     return notes
 
 
@@ -1051,7 +1051,7 @@ def run_runtime_checks() -> list[str]:
               return { batchDualOk, batchGlowOk, batchJutsuOk, wePaused, weResumed, livelyPaused, livelyResumed, stereoOk };
             }""")
             assert all(host_res.values()), f"Lively/WE deep integration check failed: {host_res}"
-            notes.append("HOOKS OK: 48 Lively + 44 WE props | batch precedence | WE & Lively pause/resume stops the loop | WE stereo audio")
+            notes.append("HOOKS OK: 48 Lively + 45 WE props | batch precedence | WE & Lively pause/resume stops the loop | WE stereo audio")
 
             # ---- Test E3: 4K desktop and mobile PNG export, canvas restored afterwards ----
             export_res = page.evaluate("""() => {

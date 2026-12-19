@@ -39,7 +39,7 @@ VERSION = 11
 REPO_URL = "https://github.com/myasincavdar/dojutsu-ascii-wallpaper-studio"
 # Wallpaper Engine writes "workshopid" into project.json on the first Workshop upload. Put that number here, or every
 # rebuild drops it and the next upload from the editor creates a new Workshop item instead of updating this one.
-WE_WORKSHOP_ID = ""
+WE_WORKSHOP_ID = "3859034786"
 AUTHOR = "myasincavdar"  # GitHub username
 
 # Lively editions. Lively keeps a service running for as long as a wallpaper that asked for it is shown, whether or not
@@ -839,7 +839,11 @@ def build_lively_properties(data: dict) -> dict:
 
 
 def build_we_project(data: dict, lively_props: dict) -> dict:
-    we_props: dict[str, dict] = {}
+    # Wallpaper Engine's own scheme color (used when Windows' accent color follows the wallpaper): Sharingan red
+    we_props: dict[str, dict] = {"schemecolor": {
+        "order": 0, "text": "ui_browse_properties_scheme_color", "type": "color",
+        "value": "0.7843137254901961 0.06274509803921569 0.1803921568627451",
+    }}
     order = 100
     for key, spec in lively_props.items():
         if key in LIVELY_ONLY_PROPS:
@@ -892,6 +896,8 @@ def build_we_project(data: dict, lively_props: dict) -> dict:
 
     return {
         "contentrating": "Everyone",
+        "ratingsex": "none",
+        "ratingviolence": "none",
         "description": store_description("we"),
         "file": "index.html",
         "general": {
@@ -899,8 +905,8 @@ def build_we_project(data: dict, lively_props: dict) -> dict:
             "supportsaudioprocessing": True,
         },
         "preview": WE_PREVIEW_NAME,
-        "tags": ["Anime", "Abstract", "Sci-Fi", "Technology"],
-        "title": "Dojutsu ASCII Wallpaper Studio",
+        "tags": ["Anime"],   # the Workshop keeps one genre
+        "title": "Dojutsu ASCII Wallpaper Studio: Sharingan, Rinnegan, Byakugan",   # eye names help Workshop search
         "type": "web",
         "version": VERSION,
         **({"workshopid": WE_WORKSHOP_ID} if WE_WORKSHOP_ID else {}),
