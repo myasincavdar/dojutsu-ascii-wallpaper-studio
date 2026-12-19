@@ -912,7 +912,7 @@ def run_runtime_checks() -> list[str]:
                     headers={"Content-Type": "text/plain"},
                     method="POST",
                 )
-                with urllib.request.urlopen(req, timeout=2.0) as res:
+                with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
                     return json.loads(res.read().decode("utf-8"))
 
             # First send a high-ts packet, then burst 20 concurrent threads (10 newer + 10 stale older ts)
@@ -1225,7 +1225,7 @@ def run_runtime_checks() -> list[str]:
             def rgb_status(headers: dict) -> int:
                 req = urllib.request.Request(rgb_url, data=b'{"main":[1,2,3]}', method="POST", headers={"Content-Type": "text/plain", **headers})
                 try:
-                    with urllib.request.urlopen(req, timeout=2.0) as res:
+                    with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
                         return res.status
                 except urllib.error.HTTPError as exc:
                     return exc.code
@@ -1236,10 +1236,10 @@ def run_runtime_checks() -> list[str]:
             assert rgb_status({"Origin": "null"}) == 200 and rgb_status({"Origin": "https://0123456789abcdef.localhost"}) == 200
             # Pages can never read bridge status / device names (no CORS on GET; minimal POST body for browsers)
             req = urllib.request.Request(rgb_url.replace("/rgb", "/health"), headers={"Origin": "null"})
-            with urllib.request.urlopen(req, timeout=2.0) as res:
+            with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
                 assert res.headers.get("Access-Control-Allow-Origin") is None, "Bridge status must not be CORS-readable"
             req = urllib.request.Request(rgb_url, data=b'{"main":[1,2,3]}', method="POST", headers={"Content-Type": "text/plain", "Origin": "null"})
-            with urllib.request.urlopen(req, timeout=2.0) as res:
+            with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
                 assert set(json.loads(res.read().decode("utf-8"))) == {"ok", "stale"}, "Browser POST response leaks bridge details"
             bridge_mod_check = importlib.util.module_from_spec(importlib.util.spec_from_file_location("b2", RGB_DIR / "dojutsu_rgb_bridge.py"))
             importlib.util.spec_from_file_location("b2", RGB_DIR / "dojutsu_rgb_bridge.py").loader.exec_module(bridge_mod_check)
