@@ -61,5 +61,6 @@ jobs:
       - name: Full test suite
         env:
           DOJUTSU_ANGLE: d3d11-warp
-          DOJUTSU_TEST_SLOWDOWN: "4"   # 2-core runners render WebGL in software; page loads can pass 60 s
+          DOJUTSU_TEST_SLOWDOWN: "4"   # the runners render WebGL in software
+          DOJUTSU_TEST_SCALE: "0.5"    # a quarter of the pixels, so page loads and transitions are not held up
         run: python scripts/verify_all.py

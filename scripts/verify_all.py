@@ -55,6 +55,9 @@ EXPECTED_EYES = len(BUILD.parse_index_html()["eyes"])
 # DOJUTSU_ANGLE=d3d11-warp (Windows software rendering) or swiftshader, and DOJUTSU_TEST_SLOWDOWN=2 for longer waits.
 ANGLE = os.environ.get("DOJUTSU_ANGLE", "d3d11")
 SLOW = max(1.0, float(os.environ.get("DOJUTSU_TEST_SLOWDOWN", "1")))
+# DOJUTSU_TEST_SCALE=0.5 renders at half the device pixel ratio (a quarter of the pixels). CI runners have no GPU, and
+# software WebGL in the shared GPU process otherwise holds up page loads and CSS transitions for tens of seconds.
+TEST_SCALE = min(1.0, max(0.25, float(os.environ.get("DOJUTSU_TEST_SCALE", "1"))))
 
 OPTIONAL_BOOLS = [
     "customColorEnabled",
@@ -151,6 +154,7 @@ def run_static_checks() -> list[str]:
         ROOT / ".github" / "ISSUE_TEMPLATE" / "feature_request.yml",
         ROOT / ".github" / "pull_request_template.md",
         ROOT / ".github" / "dependabot.yml",
+        ROOT / ".github" / "readme-preview.webp",
         ROOT / "requirements-ci.txt",
         ROOT / "requirements-test.txt",
         ROOT / "DOJUTSU-STUDIO-Lively.zip",
@@ -175,9 +179,14 @@ def run_static_checks() -> list[str]:
             assert p.parent == ROOT and p.name in ignored, f"{p.name} is > 100 MB: add it to .gitignore and attach it to a GitHub Release"
 
     # 3. Validate images
-    for img_path in [STUDIO_DIR / "thumbnail.jpg", STUDIO_DIR / "preview.gif", WE_DIR / "preview.gif"]:
+    readme_preview = ROOT / ".github" / "readme-preview.webp"
+    for img_path in [STUDIO_DIR / "thumbnail.jpg", STUDIO_DIR / "preview.gif", WE_DIR / "preview.gif", readme_preview]:
         with Image.open(img_path) as im:
             im.verify()
+    # README preview (shown on the repository page, not packaged): animated WebP, under 10 MB so the page loads quickly
+    with Image.open(readme_preview) as im:
+        assert im.format == "WEBP" and getattr(im, "n_frames", 1) > 1, f"README preview must be an animated WebP, got {im.format}"
+    assert readme_preview.stat().st_size <= 10_000_000, "README preview exceeds 10 MB"
     # Wallpaper Engine Workshop: GIF previews must be square, <= 256x256, <= 1 MB
     with Image.open(WE_DIR / "preview.gif") as im:
         assert im.format == "GIF" and im.size[0] == im.size[1] <= 256, f"WE preview must be a square GIF <= 256px, got {im.format} {im.size}"
@@ -646,6 +655,8 @@ def run_runtime_checks() -> list[str]:
             plain_new_context = browser.new_context
 
             def new_context(*args, **kwargs):
+                if TEST_SCALE < 1:
+                    kwargs.setdefault("device_scale_factor", TEST_SCALE)
                 ctx = plain_new_context(*args, **kwargs)
                 ctx.set_default_timeout(30000 * SLOW)
                 return ctx
