@@ -8,6 +8,8 @@ the browser.
 
 <img src="./.github/readme-preview.webp" alt="Preview" width="100%">
 
+Wallpaper Engine: subscribe on the [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3859034786).
+
 Downloads are on the [Releases](../../releases) page:
 
 - `DOJUTSU-STUDIO-Lively.zip`, or `DOJUTSU-STUDIO-Lively-Reactive.zip` if you want the audio and CPU effects (see below)
@@ -66,7 +68,7 @@ Choose the Reactive edition only if you want the audio or CPU effects (both are 
 
 ### Wallpaper Engine (Steam)
 
-- Workshop: subscribe to the Workshop item (linked on the Releases page once it is published).
+- Workshop: subscribe to the [Steam Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3859034786).
 - Manual install: extract `DOJUTSU-STUDIO-WallpaperEngine.zip` into
   `...\steamapps\common\wallpaper_engine\projects\myprojects\dojutsu-studio\`; it then appears under *Installed*. You
   can also open the editor, choose *Open wallpaper → Open from file* and pick `project.json`.
