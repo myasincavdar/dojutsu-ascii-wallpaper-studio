@@ -629,7 +629,7 @@ def start_mock_openrgb_and_bridge():
 
 
 def run_runtime_checks() -> list[str]:
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
     notes: list[str] = []
     httpd, port = start_http_server(ROOT)
@@ -662,6 +662,19 @@ def run_runtime_checks() -> list[str]:
                 return ctx
 
             browser.new_context = new_context
+
+            def open_page(ctx_, url, attach):
+                """GitHub's runners now and then stall a single page load for minutes; a stalled load gets one new page."""
+                for attempt in (1, 2):
+                    p_ = ctx_.new_page()
+                    attach(p_)
+                    try:
+                        p_.goto(url, wait_until="domcontentloaded", timeout=(20000 if attempt == 1 else 30000) * SLOW)
+                        return p_
+                    except PlaywrightTimeoutError:
+                        if attempt == 2:
+                            raise
+                        p_.close()
 
             # ---- Test A: Cold Load & Click Latency ----
             ctx = browser.new_context(viewport={"width": 1280, "height": 720})
@@ -1314,10 +1327,10 @@ def run_runtime_checks() -> list[str]:
             eerrors: list[str] = []
 
             def fresh_page(ctx_):
-                p = ctx_.new_page()
-                p.on("pageerror", lambda e: eerrors.append(f"pageerror: {e}"))
-                p.on("console", lambda m: eerrors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
-                p.goto(studio_url, wait_until="domcontentloaded")
+                def attach(p_):
+                    p_.on("pageerror", lambda e: eerrors.append(f"pageerror: {e}"))
+                    p_.on("console", lambda m: eerrors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+                p = open_page(ctx_, studio_url, attach)
                 p.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
                 return p
 
@@ -1399,9 +1412,7 @@ def run_runtime_checks() -> list[str]:
             ierrors: list[str] = []
 
             def i_page(ctx_, url):
-                p = ctx_.new_page()
-                p.on("pageerror", lambda e: ierrors.append(f"pageerror: {e}"))
-                p.goto(url, wait_until="domcontentloaded")
+                p = open_page(ctx_, url, lambda p_: p_.on("pageerror", lambda e: ierrors.append(f"pageerror: {e}")))
                 p.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
                 return p
 
