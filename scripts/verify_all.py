@@ -55,6 +55,9 @@ EXPECTED_EYES = len(BUILD.parse_index_html()["eyes"])
 # DOJUTSU_ANGLE=d3d11-warp (Windows software rendering) or swiftshader, and DOJUTSU_TEST_SLOWDOWN=2 for longer waits.
 ANGLE = os.environ.get("DOJUTSU_ANGLE", "d3d11")
 SLOW = max(1.0, float(os.environ.get("DOJUTSU_TEST_SLOWDOWN", "1")))
+# DOJUTSU_TEST_SCALE=0.5 renders at half the device pixel ratio (a quarter of the pixels). CI runners have no GPU, and
+# software WebGL in the shared GPU process otherwise holds up page loads and CSS transitions for tens of seconds.
+TEST_SCALE = min(1.0, max(0.25, float(os.environ.get("DOJUTSU_TEST_SCALE", "1"))))
 
 OPTIONAL_BOOLS = [
     "customColorEnabled",
@@ -151,6 +154,7 @@ def run_static_checks() -> list[str]:
         ROOT / ".github" / "ISSUE_TEMPLATE" / "feature_request.yml",
         ROOT / ".github" / "pull_request_template.md",
         ROOT / ".github" / "dependabot.yml",
+        ROOT / ".github" / "readme-preview.webp",
         ROOT / "requirements-ci.txt",
         ROOT / "requirements-test.txt",
         ROOT / "DOJUTSU-STUDIO-Lively.zip",
@@ -175,9 +179,14 @@ def run_static_checks() -> list[str]:
             assert p.parent == ROOT and p.name in ignored, f"{p.name} is > 100 MB: add it to .gitignore and attach it to a GitHub Release"
 
     # 3. Validate images
-    for img_path in [STUDIO_DIR / "thumbnail.jpg", STUDIO_DIR / "preview.gif", WE_DIR / "preview.gif"]:
+    readme_preview = ROOT / ".github" / "readme-preview.webp"
+    for img_path in [STUDIO_DIR / "thumbnail.jpg", STUDIO_DIR / "preview.gif", WE_DIR / "preview.gif", readme_preview]:
         with Image.open(img_path) as im:
             im.verify()
+    # README preview (shown on the repository page, not packaged): animated WebP, under 10 MB so the page loads quickly
+    with Image.open(readme_preview) as im:
+        assert im.format == "WEBP" and getattr(im, "n_frames", 1) > 1, f"README preview must be an animated WebP, got {im.format}"
+    assert readme_preview.stat().st_size <= 10_000_000, "README preview exceeds 10 MB"
     # Wallpaper Engine Workshop: GIF previews must be square, <= 256x256, <= 1 MB
     with Image.open(WE_DIR / "preview.gif") as im:
         assert im.format == "GIF" and im.size[0] == im.size[1] <= 256, f"WE preview must be a square GIF <= 256px, got {im.format} {im.size}"
@@ -544,23 +553,32 @@ def start_mock_openrgb_and_bridge():
             except OSError:
                 break
             conn.settimeout(0.5)
+
+            def recv_n(n: int) -> bytes | None:
+                buf = bytearray()
+                while len(buf) < n:
+                    if stop_flag.is_set():
+                        return None
+                    try:
+                        chunk = conn.recv(n - len(buf))
+                    except socket.timeout:
+                        continue   # a real OpenRGB server keeps an idle connection open
+                    if not chunk:
+                        return None
+                    buf.extend(chunk)
+                return bytes(buf)
+
             try:
                 while not stop_flag.is_set():
-                    hdr = bytearray()
-                    while len(hdr) < 16:
-                        chunk = conn.recv(16 - len(hdr))
-                        if not chunk:
-                            return
-                        hdr.extend(chunk)
+                    hdr = recv_n(16)
+                    if hdr is None:
+                        return
                     magic, dev_idx, pkt_id, length = struct.unpack("<4sIII", hdr)
                     if magic != b"ORGB":
                         return
-                    data = bytearray()
-                    while len(data) < length:
-                        chunk = conn.recv(length - len(data))
-                        if not chunk:
-                            return
-                        data.extend(chunk)
+                    data = recv_n(length)
+                    if data is None:
+                        return
                     if pkt_id == 40:  # protocol version
                         conn.sendall(struct.pack("<4sIIII", b"ORGB", 0, 40, 4, 3))
                     elif pkt_id == 0:  # controller count
@@ -633,6 +651,17 @@ def run_runtime_checks() -> list[str]:
             if chrome_path.exists():
                 launch_kwargs["executable_path"] = str(chrome_path)
             browser = p.chromium.launch(**launch_kwargs)
+            # Playwright's 30 s default for page loads and waits, scaled like the other waits (software rendering on CI)
+            plain_new_context = browser.new_context
+
+            def new_context(*args, **kwargs):
+                if TEST_SCALE < 1:
+                    kwargs.setdefault("device_scale_factor", TEST_SCALE)
+                ctx = plain_new_context(*args, **kwargs)
+                ctx.set_default_timeout(30000 * SLOW)
+                return ctx
+
+            browser.new_context = new_context
 
             # ---- Test A: Cold Load & Click Latency ----
             ctx = browser.new_context(viewport={"width": 1280, "height": 720})
@@ -838,7 +867,11 @@ def run_runtime_checks() -> list[str]:
             }""", rgb_url)
             assert rgb_check["rejectedNonLoopback"], "Non-loopback rgbBridgeUrl was not rejected!"
             assert rgb_check["evEye"] >= 1 and rgb_check["evJutsu"] >= 1 and rgb_check["evRgb"] >= 1, f"Event bus failed: {rgb_check}"
-            assert rgb_state.packets >= 1 and len(rgb_led_frames) >= 1, f"OpenRGB bridge received no packets: {rgb_state.packets}"
+            # The bridge connects to OpenRGB on the first packet, so on a slow machine the LED frame can arrive a little later
+            frames_deadline = time.monotonic() + 5 * SLOW
+            while not rgb_led_frames and time.monotonic() < frames_deadline:
+                time.sleep(0.05)
+            assert rgb_state.packets >= 1 and len(rgb_led_frames) >= 1, f"OpenRGB bridge: {rgb_state.packets} packet(s), {len(rgb_led_frames)} LED frame(s)"
             # Dual-eye split on a 4-LED keyboard: the left LEDs are mostly red, the right LEDs mostly blue / lavender
             with rgb_frames_lock:
                 frames_snap = list(rgb_led_frames)
@@ -879,7 +912,7 @@ def run_runtime_checks() -> list[str]:
                     headers={"Content-Type": "text/plain"},
                     method="POST",
                 )
-                with urllib.request.urlopen(req, timeout=2.0) as res:
+                with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
                     return json.loads(res.read().decode("utf-8"))
 
             # First send a high-ts packet, then burst 20 concurrent threads (10 newer + 10 stale older ts)
@@ -1192,7 +1225,7 @@ def run_runtime_checks() -> list[str]:
             def rgb_status(headers: dict) -> int:
                 req = urllib.request.Request(rgb_url, data=b'{"main":[1,2,3]}', method="POST", headers={"Content-Type": "text/plain", **headers})
                 try:
-                    with urllib.request.urlopen(req, timeout=2.0) as res:
+                    with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
                         return res.status
                 except urllib.error.HTTPError as exc:
                     return exc.code
@@ -1203,10 +1236,10 @@ def run_runtime_checks() -> list[str]:
             assert rgb_status({"Origin": "null"}) == 200 and rgb_status({"Origin": "https://0123456789abcdef.localhost"}) == 200
             # Pages can never read bridge status / device names (no CORS on GET; minimal POST body for browsers)
             req = urllib.request.Request(rgb_url.replace("/rgb", "/health"), headers={"Origin": "null"})
-            with urllib.request.urlopen(req, timeout=2.0) as res:
+            with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
                 assert res.headers.get("Access-Control-Allow-Origin") is None, "Bridge status must not be CORS-readable"
             req = urllib.request.Request(rgb_url, data=b'{"main":[1,2,3]}', method="POST", headers={"Content-Type": "text/plain", "Origin": "null"})
-            with urllib.request.urlopen(req, timeout=2.0) as res:
+            with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
                 assert set(json.loads(res.read().decode("utf-8"))) == {"ok", "stale"}, "Browser POST response leaks bridge details"
             bridge_mod_check = importlib.util.module_from_spec(importlib.util.spec_from_file_location("b2", RGB_DIR / "dojutsu_rgb_bridge.py"))
             importlib.util.spec_from_file_location("b2", RGB_DIR / "dojutsu_rgb_bridge.py").loader.exec_module(bridge_mod_check)

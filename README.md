@@ -6,7 +6,7 @@ Chainsaw Man and Attack on Titan. Each eye has its own pattern, colors and movem
 pattern turns. It runs as a live wallpaper in Lively Wallpaper and Wallpaper Engine, as a Windows screen saver, and in
 the browser.
 
-![Preview](./dojutsu-studio/preview.gif)
+<img src="./.github/readme-preview.webp" alt="Preview" width="100%">
 
 Downloads are on the [Releases](../../releases) page:
 
@@ -278,7 +278,7 @@ every push and pull request, and builds a draft release when a `v*` tag is pushe
 ├── rgb-bridge/            local RGB bridge (OpenRGB / Razer Chroma / SteelSeries GG / WLED), Python standard library only
 ├── scripts/               build.py, verify_all.py, render_previews.py
 ├── gallery.html           gallery of all eyes (index.html redirects here on GitHub Pages)
-├── .github/               CI and release workflows, issue forms, pull request template, Dependabot
+├── .github/               CI and release workflows, issue forms, pull request template, Dependabot, README preview
 ├── CHANGELOG.md, NOTICE.md, LICENSE
 └── CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md
 ```
