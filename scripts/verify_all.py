@@ -642,6 +642,15 @@ def run_runtime_checks() -> list[str]:
             if chrome_path.exists():
                 launch_kwargs["executable_path"] = str(chrome_path)
             browser = p.chromium.launch(**launch_kwargs)
+            # Playwright's 30 s default for page loads and waits, scaled like the other waits (software rendering on CI)
+            plain_new_context = browser.new_context
+
+            def new_context(*args, **kwargs):
+                ctx = plain_new_context(*args, **kwargs)
+                ctx.set_default_timeout(30000 * SLOW)
+                return ctx
+
+            browser.new_context = new_context
 
             # ---- Test A: Cold Load & Click Latency ----
             ctx = browser.new_context(viewport={"width": 1280, "height": 720})
