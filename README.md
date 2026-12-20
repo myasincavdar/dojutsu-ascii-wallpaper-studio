@@ -1,4 +1,32 @@
+<div align="center">
+
+<img src="./.github/readme/logo.webp" alt="An ASCII Mangekyo Sharingan" width="220">
+
 # Dojutsu ASCII Wallpaper Studio
+
+**Anime eyes, drawn live in ASCII characters.**
+
+A live wallpaper for Lively Wallpaper and Wallpaper Engine, a Windows screen saver and a web page.<br>
+Click to switch eyes. Hold the mouse button to cast a jutsu.
+
+[![Latest release](https://img.shields.io/github/v/release/myasincavdar/dojutsu-ascii-wallpaper-studio?style=flat-square&label=release&color=c8102e)](https://github.com/myasincavdar/dojutsu-ascii-wallpaper-studio/releases/latest)
+[![Tests](https://img.shields.io/github/actions/workflow/status/myasincavdar/dojutsu-ascii-wallpaper-studio/ci.yml?branch=main&style=flat-square&label=tests)](https://github.com/myasincavdar/dojutsu-ascii-wallpaper-studio/actions/workflows/ci.yml)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square)](./LICENSE)
+[![Runs on Windows and in the browser](https://img.shields.io/badge/runs_on-Windows_%7C_browser-555?style=flat-square)](#quick-start)
+
+<a href="https://github.com/myasincavdar/dojutsu-ascii-wallpaper-studio/releases/latest"><img alt="Download" src="https://img.shields.io/badge/Download-c8102e?style=for-the-badge" height="40"></a>
+<a href="https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/"><img alt="Try in browser" src="https://img.shields.io/badge/Try_in_browser-24292f?style=for-the-badge" height="40"></a>
+<a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3859034786"><img alt="Steam Workshop" src="https://img.shields.io/badge/Steam_Workshop-1b2838?style=for-the-badge&logo=steam&logoColor=white" height="40"></a>
+
+<img src="./.github/readme-preview.webp" alt="Eyes switching in the wallpaper" width="100%">
+
+<sub>Recorded from the wallpaper. Everything you see is made of text characters.</sub>
+
+[Quick start](#quick-start) · [Eyes and jutsu](#eyes-and-jutsu) · [Features](#features) · [Installation](#installation) · [Keyboard shortcuts](#keyboard-shortcuts) · [Privacy](#privacy)
+
+</div>
+
+<br>
 
 Animated anime eyes drawn live in ASCII characters with WebGL2: the Sharingan, Mangekyo, Rinnegan, Byakugan and other
 dojutsu from Naruto and Boruto, plus eyes from Jujutsu Kaisen, Bleach, Code Geass, Hunter x Hunter, Tokyo Ghoul,
@@ -6,9 +34,14 @@ Chainsaw Man and Attack on Titan. Each eye has its own pattern, colors and movem
 pattern turns. It runs as a live wallpaper in Lively Wallpaper and Wallpaper Engine, as a Windows screen saver, and in
 the browser.
 
-<img src="./.github/readme-preview.webp" alt="Preview" width="100%">
+## Quick start
 
-Wallpaper Engine: subscribe on the [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3859034786).
+| Where | What to get | How |
+|---|---|---|
+| Wallpaper Engine | [Steam Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3859034786) | Subscribe. To install by hand instead, see [Wallpaper Engine](#wallpaper-engine-steam). |
+| Lively Wallpaper | `DOJUTSU-STUDIO-Lively.zip` | Drag the ZIP onto the Lively window. See [Lively Wallpaper](#lively-wallpaper-windows-free). |
+| Windows screen saver | `DOJUTSU-STUDIO-Windows.zip` | Extract it and run `Install-ScreenSaver.bat`. See [the screen saver](#windows-screen-saver-and-standalone-window). |
+| Browser | nothing | Open the [web gallery](https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/). |
 
 Downloads are on the [Releases](../../releases) page:
 
@@ -16,6 +49,34 @@ Downloads are on the [Releases](../../releases) page:
 - `DOJUTSU-STUDIO-WallpaperEngine.zip`
 - `DOJUTSU-STUDIO-Windows.zip`: screen saver and standalone window
 - a demo video and still images
+
+## Eyes and jutsu
+
+<table>
+<tr>
+<td width="25%" align="center"><img src="./.github/readme/eye-itachi-ms.webp" alt="Itachi's Mangekyo Sharingan" width="100%"><br><sub><b>Itachi</b> · Mangekyo Sharingan</sub></td>
+<td width="25%" align="center"><img src="./.github/readme/eye-sasuke-rinnegan.webp" alt="Sasuke's Rinnegan" width="100%"><br><sub><b>Sasuke</b> · Rinnegan</sub></td>
+<td width="25%" align="center"><img src="./.github/readme/eye-byakugan.webp" alt="Byakugan" width="100%"><br><sub><b>Hyuga</b> · Byakugan</sub></td>
+<td width="25%" align="center"><img src="./.github/readme/eye-tenseigan.webp" alt="Tenseigan" width="100%"><br><sub><b>Tenseigan</b></sub></td>
+</tr>
+<tr>
+<td width="25%" align="center"><img src="./.github/readme/eye-gojo-six-eyes.webp" alt="Gojo's Six Eyes" width="100%"><br><sub><b>Gojo</b> · Six Eyes</sub></td>
+<td width="25%" align="center"><img src="./.github/readme/eye-makima.webp" alt="Makima's eye" width="100%"><br><sub><b>Makima</b></sub></td>
+<td width="25%" align="center"><img src="./.github/readme/eye-geass.webp" alt="Lelouch's Geass" width="100%"><br><sub><b>Lelouch</b> · Geass</sub></td>
+<td width="25%" align="center"><img src="./.github/readme/eye-almighty.webp" alt="Yhwach's eye" width="100%"><br><sub><b>Yhwach</b> · The Almighty</sub></td>
+</tr>
+</table>
+
+Hold the left mouse button for half a second to cast the eye's jutsu. Each eye has its own, see [Jutsu](#jutsu).
+
+<table>
+<tr>
+<td width="50%" align="center"><img src="./.github/readme/jutsu-amaterasu.webp" alt="Amaterasu, black flames around the eye" width="100%"><br><sub><b>Amaterasu</b> · Black Flames</sub></td>
+<td width="50%" align="center"><img src="./.github/readme/jutsu-unlimited-void.webp" alt="Unlimited Void around Gojo's eye" width="100%"><br><sub><b>Unlimited Void</b> · Gojo</sub></td>
+</tr>
+</table>
+
+Every eye is listed in [The eyes](#the-eyes). You can try all of them in the [web gallery](https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/).
 
 ## Features
 
@@ -107,6 +168,9 @@ runs and after a restart.
 
 ### Graphics card (computers with integrated and dedicated graphics)
 
+<details>
+<summary>How to use the dedicated card</summary>
+
 On laptops with two graphics cards, Windows usually runs browsers, Lively and the Studio on the integrated card, and a
 web page can't ask for another one (Chrome and Edge ignore WebGL's `powerPreference` on Windows). The integrated card is
 enough: every jutsu was measured on Intel UHD Graphics. It also uses less power. To use the dedicated card:
@@ -129,6 +193,8 @@ enough: every jutsu was measured on Intel UHD Graphics. It also uses less power.
   wallpaper again.
 
 Tested on Windows 11 with Chrome, Lively 2.2.1, Wallpaper Engine 2.9.72 and an NVIDIA GeForce RTX laptop GPU.
+
+</details>
 
 ### Web gallery
 
@@ -160,6 +226,9 @@ non-Latin layouts (Cyrillic, Greek, Arabic, Hebrew and others) they use the key 
 
 ## The eyes
 
+<details>
+<summary>All eye IDs</summary>
+
 | Group | IDs used in `config.json` |
 |---|---|
 | Sharingan | `one-tomoe`, `two-tomoe`, `three-tomoe` |
@@ -171,6 +240,8 @@ non-Latin layouts (Cyrillic, Greek, Arabic, Hebrew and others) they use the key 
 | Movie and novel | `ketsuryugan`, `ranmaru`, `shion`, `kogan` |
 | Other series | `gojo-six-eyes` (JJK), `sukuna` (JJK), `geass` (Code Geass), `kurapika` (H×H), `kaneki` (Tokyo Ghoul), `makima` (Chainsaw Man), `almighty` (Bleach), `eren-founding` (AoT), `ichigo-hollow` (Bleach), `soul-king` (Bleach), `ulquiorra` (Bleach), `rukia-bankai` (Bleach) |
 
+</details>
+
 ## Jutsu
 
 Hold the left mouse button (or a finger) on the wallpaper for half a second, press J, or use *Cast Jutsu* in the
@@ -181,6 +252,9 @@ button there. Lively passes keys only when keyboard input is turned on in its se
 then Amaterasu, then Susanoo. *Signature Jutsu type* picks one jutsu for every eye instead. Amaterasu and Kamui
 happen where the mouse pointer is, or beside the eye when the mouse hasn't moved for a while. Susanoo and Sage Mode
 take the color of the eye's owner.
+
+<details>
+<summary>Which eye casts which jutsu</summary>
 
 | Jutsu | Cast by |
 |---|---|
@@ -214,7 +288,12 @@ take the color of the eye's owner.
 | Sage Mode (Nature Energy) | `sage-mode`, `snake-sage`, `orochimaru` |
 | Genjutsu (Sharingan) | `one-tomoe`, `two-tomoe`, `three-tomoe`, `izuna-ms`, `fugaku-ms`, `shin-ms`, `sarada-ms`, `ketsuryugan` |
 
+</details>
+
 ## config.json
+
+<details>
+<summary>Details and an example</summary>
 
 `dojutsu-studio/config.json` contains every option, and its `_help` block lists the valid values and all eye and
 theme IDs. It is only used on the first run; after that, your Studio changes are saved and take priority. Press R (or
@@ -228,7 +307,12 @@ A playlist entry is either an eye ID or an object with overrides:
 { "playlist": ["itachi-ms", { "eye": "sasuke-ems", "theme": "susanoo", "spinSpeed": 150, "aura": 1.2 }] }
 ```
 
+</details>
+
 ## Scripting API
+
+<details>
+<summary>Methods and an example</summary>
 
 The page exposes `window.DOJUTSU` for your own scripts (for example in a browser console or a custom host page).
 Methods that change settings save them, like the Studio panel does.
@@ -254,12 +338,17 @@ DOJUTSU.on('eyeChange', ({ id, name }) => console.log('now showing', name));
 DOJUTSU.setPlaylist(['itachi-ms', 'sasuke-ems', 'rinnegan']);
 ```
 
+</details>
+
 ## RGB keyboard and LED sync (optional)
 
 See [`rgb-bridge/README-RGB.md`](./rgb-bridge/README-RGB.md). The bridge listens on `127.0.0.1:17420`, needs Python 3.8
 or newer and no extra packages, and only accepts colors from the wallpaper itself.
 
 ## Development
+
+<details>
+<summary>Build, test and folder layout</summary>
 
 Everything is generated from `dojutsu-studio/index.html`, which is the single source:
 
@@ -280,10 +369,12 @@ every push and pull request, and builds a draft release when a `v*` tag is pushe
 ├── rgb-bridge/            local RGB bridge (OpenRGB / Razer Chroma / SteelSeries GG / WLED), Python standard library only
 ├── scripts/               build.py, verify_all.py, render_previews.py
 ├── gallery.html           gallery of all eyes (index.html redirects here on GitHub Pages)
-├── .github/               CI and release workflows, issue forms, pull request template, Dependabot, README preview
+├── .github/               CI and release workflows, issue forms, pull request template, Dependabot, README images
 ├── CHANGELOG.md, NOTICE.md, LICENSE
 └── CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md
 ```
+
+</details>
 
 ## Contributing and support
 
