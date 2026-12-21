@@ -720,13 +720,12 @@ vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   c *= 0.89 + 0.13 * f1 + 0.07 * f2;
   float barMask = 0.0;
   for(int i = 0; i < 3; i++){
-    vec2 q = rot2(iq, -(rot + float(i) * (TAU / 3.0)));
-    barMask = max(barMask, ss(0.105, 0.072, abs(q.y)) * ss(-0.02, 0.04, q.x) * ss(0.95, 0.89, q.x));
+    vec2 q = rot2(iq, -(rot + PI * 0.5 + float(i) * (TAU / 3.0)));
+    barMask = max(barMask, ss(0.185, 0.155, abs(q.y)) * ss(-0.05, 0.05, q.x) * ss(0.96, 0.91, q.x));
   }
-  float pattern = clamp(max(max(barMask, ss(0.31, 0.26, ri)), ss(0.90, 0.95, ri)), 0.0, 1.0);
+  float pattern = clamp(max(max(barMask, ss(0.655, 0.625, ri)), ss(0.91, 0.945, ri)) * ss(0.140, 0.170, ri), 0.0, 1.0);
   c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
   c = mix(c, vec3(0.0), pattern);
-  c = mix(c, mix(uMain, uHot, 0.08) * 1.15, ss(0.15, 0.10, ri));
   return c;
 }
 #elif EYE_ID == 8
@@ -735,32 +734,26 @@ vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   vec2 cs = vec2(cos(phi), sin(phi));
   float f1 = noise(cs * 28.0 + vec2(ri * 2.4, 0.0));
   float f2 = noise(cs * 64.0 + vec2(0.0, ri * 3.5) + 7.3);
-  vec3 c = mix(mix(uMain, uHot, 0.05) * 1.14, uMain * 0.96, ss(0.36, 0.86, ri));
+  vec3 c = mix(mix(uMain, uHot, 0.05) * 1.14, uMain * 0.96, ss(0.36, 0.88, ri));
   c *= 0.89 + 0.13 * f1 + 0.07 * f2;
   c *= 0.96 + 0.04 * sin(ri * 10.0 - uTime * 2.4);
-  c += uMain * 0.10 * ringf(ri, 0.56, 0.22);
-  const vec2 cOut = vec2(-0.5544, 0.2217);
-  const float rOut = 0.72;
-  const vec2 cIn = vec2(-0.46, 0.54);
-  const float rIn = 0.40;
-  float dInAll = 1e6;
-  float dBlades = 1e6;
+  float dStar = 1e6;
+  float dSq = -1e6;
   for(int k = 0; k < 4; k++){
     vec2 q = rot2(iq, -(rot + float(k) * (PI * 0.5)));
-    float dOut = length(q - cOut) - rOut;
-    float dIn  = length(q - cIn) - rIn;
-    dInAll = min(dInAll, dIn);
-    vec2 qc = q - cOut;
-    float dCutL = dot(qc, vec2(-0.9588, 0.2842));
-    float dCutB = dot(qc, vec2(0.2128, -0.9771));
-    dBlades = min(dBlades, max(dOut, max(dCutL, dCutB)));
+    float dA = dot(q, vec2(-0.7721, 0.6355)) - 0.4917;
+    float dB = dot(q, vec2(0.9998, -0.0221)) - 0.0979;
+    float dC = dot(q, vec2(-0.5536, 0.8328)) - 0.3940;
+    dStar = min(dStar, max(max(dA, dB), -dC));
+    dSq = max(dSq, dC);
   }
-  float dShape = max(min(dBlades, ri - 0.44), -dInAll) - 0.010 * ss(0.72, 0.88, ri);
-  float dPat = min(dShape, 0.875 - ri);
-  float pattern = ss(0.022, -0.022, dPat);
-  c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
+  float dBlack = min(min(dStar, dSq), 0.935 - ri);
+  float pattern = ss(0.018, -0.018, dBlack);
   c = mix(c, vec3(0.0), pattern);
-  c = mix(c, mix(uMain, uHot, 0.08) * 1.15, ss(0.155, 0.120, ri));
+  float cRing = ss(0.228, 0.200, ri);
+  vec3 coreCol = mix(uMain, uHot, 0.06) * 1.15;
+  coreCol = mix(coreCol, vec3(0.0), ss(0.096, 0.072, ri));
+  c = mix(c, coreCol, cRing);
   return c;
 }
 #elif EYE_ID == 9
@@ -1000,17 +993,19 @@ vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
 }
 #elif EYE_ID == 25
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
-  float rot = -uSpin * 0.30;
+  float rot = -uSpin * 0.22;
   vec2 cs = vec2(cos(phi), sin(phi));
-  vec3 c = mix(uHot * 1.18, uMain * 1.08, ss(0.45, 0.92, ri)) * (0.84 + 0.20 * noise(cs * 32.0 + ri * 2.5));
-  c += vec3(1.0, 0.92, 0.98) * 0.45 * ringf(ri, 0.68, 0.035);
-  c = mix(c, uDeep * 0.25, ss(0.89, 0.98, ri) * 0.85);
-  float pupil = ss(0.50, 0.44, ri);
-  c = mix(c, vec3(0.0), pupil);
-  c += uHot * 0.7 * ringf(ri, 0.49, 0.026);
-  vec2 q = rot2(iq, rot - 0.35);
-  float crescent = clamp(ss(0.35, 0.29, length(q)) - ss(0.30, 0.24, length(q - vec2(0.145, 0.055))), 0.0, 1.0);
-  c = mix(c, vec3(1.0, 0.98, 1.0) * 1.5, crescent);
+  float rays = 0.88 + 0.12 * cos(phi * 18.0 + noise(cs * 16.0) * 1.6);
+  vec3 core = vec3(1.18, 1.24, 1.30);
+  vec3 mid  = mix(uMain, vec3(0.24, 0.78, 1.18), 0.65) * rays;
+  vec3 edge = mix(uDeep, vec3(0.06, 0.14, 0.46), 0.65);
+  vec3 c = mix(core, mid, ss(0.18, 0.56, ri));
+  c = mix(c, edge, ss(0.60, 0.92, ri));
+  vec2 q = rot2(iq, -rot);
+  float dCresc = max(length(q - vec2(0.02, 0.0)) - 0.72, -(length(q + vec2(0.14, 0.0)) - 0.64));
+  float cresc = ss(0.022, -0.022, dCresc);
+  c = mix(c, vec3(0.02, 0.05, 0.09), cresc * 0.96);
+  c = mix(c, vec3(0.0), ss(0.90, 0.97, ri));
   return c;
 }
 #elif EYE_ID == 26
@@ -1089,50 +1084,72 @@ vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   float rot = -uSpin * 1.00;
   vec2 cs = vec2(cos(phi), sin(phi));
-  float f1 = noise(cs * 28.0 + vec2(ri * 2.4, 0.0));
-  float f2 = noise(cs * 64.0 + vec2(0.0, ri * 3.5) + 7.3);
-  vec3 c = mix(mix(uMain, uHot, 0.05) * 1.14, uMain * 0.96, ss(0.36, 0.86, ri));
-  c *= 0.89 + 0.13 * f1 + 0.07 * f2;
-  float sec = abs(mod(phi - rot + PI / 4.0, TAU / 4.0) - PI / 4.0);
-  float u = clamp((ri - 0.20) / 0.74, 0.0, 1.0);
-  float arms = ss(0.020, -0.020, (sec - 0.24 * pow(max(1.0 - u, 0.0), 0.72)) * max(ri, 0.20)) * ss(0.95, 0.89, ri);
-  float pattern = clamp(max(max(arms, ringf(ri, 0.50, 0.048)), max(ss(0.26, 0.20, ri), ss(0.90, 0.955, ri))), 0.0, 1.0);
-  c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
-  c = mix(c, vec3(0.0), pattern);
-  c = mix(c, mix(uMain, uHot, 0.08) * 1.15, ss(0.12, 0.07, ri));
+  float tex = 0.89 + 0.13 * noise(cs * 28.0 + ri * 2.4) + 0.07 * noise(cs * 64.0 - ri * 3.5);
+  vec3 bg = uDeep * 0.03 * ss(1.0, 0.2, ri);
+  float per = TAU / 3.0;
+  float u = clamp((ri - 0.5475) / 0.4008, 0.0, 1.0);
+  float edgeL = rot + 1.8512 + 0.2656 * u - 0.3625 * u * u;
+  float w = clamp(1.0 - 1.025 * pow(max(u, 1e-4), 0.5164) + 0.0719 * u * u, 0.0, 1.0);
+  float sec = mod(phi - edgeL, per) / per;
+  float aa = 0.018 / max(ri * per, 0.35);
+  float outer = ss(0.955, 0.935, ri) * ss(-aa, aa, sec) * ss(w + aa, w - aa, sec);
+  float redMask = max(ss(0.562, 0.535, ri), outer);
+  vec3 redCol = mix(uMain * 0.78, mix(uMain, uHot, 0.06) * 1.16, ss(0.16, 0.52, ri)) * tex;
+  vec3 c = mix(bg, redCol, redMask);
+  float cRing = ss(0.024, 0.008, abs(ri - 0.168));
+  float cDot = ss(0.108, 0.088, ri);
+  c = mix(c, vec3(0.0), max(cRing, cDot));
   return c;
 }
 #elif EYE_ID == 32
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   float rot = -uSpin * 1.05;
   vec2 cs = vec2(cos(phi), sin(phi));
-  float f1 = noise(cs * 28.0 + vec2(ri * 2.4, 0.0));
-  float f2 = noise(cs * 64.0 + vec2(0.0, ri * 3.5) + 7.3);
-  vec3 c = mix(mix(uMain, uHot, 0.05) * 1.14, uMain * 0.96, ss(0.36, 0.86, ri));
-  c *= 0.89 + 0.13 * f1 + 0.07 * f2;
-  float sec = abs(mod(phi - rot + PI / 3.0, TAU / 3.0) - PI / 3.0);
-  float arcs = ss(0.58, 0.50, sec) * ss(0.46, 0.52, ri) * ss(0.82, 0.76, ri);
-  float pattern = clamp(max(max(arcs, ss(0.38, 0.32, ri)), ss(0.90, 0.955, ri)), 0.0, 1.0);
-  c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
-  c = mix(c, vec3(0.0), pattern);
-  c = mix(c, mix(uMain, uHot, 0.08) * 1.15, ss(0.14, 0.08, ri));
+  float tex = 0.89 + 0.13 * noise(cs * 28.0 + ri * 2.4) + 0.07 * noise(cs * 64.0 - ri * 3.5);
+  vec3 bg = uDeep * 0.03 * ss(1.0, 0.2, ri);
+  float dTri = -1e6;
+  float lobes = 0.0;
+  float ca = cos(0.2281), sa = sin(0.2281);
+  for(int k = 0; k < 3; k++){
+    float ang = rot - PI * 0.5 + float(k) * (TAU / 3.0);
+    dTri = max(dTri, dot(iq, vec2(cos(ang), sin(ang))) - 0.4742);
+    vec2 q = rot2(iq, -(rot + float(k) * (TAU / 3.0)));
+    vec2 dq = q - vec2(-0.2625, 0.3562);
+    vec2 le = vec2(ca * dq.x - sa * dq.y, sa * dq.x + ca * dq.y) / vec2(0.4775, 0.6025);
+    float dE = (length(le) - 1.0) * 0.52;
+    float dLobe = max(max(dE, -q.y - 0.35), ri - 0.938);
+    lobes = max(lobes, ss(0.018, -0.018, dLobe));
+  }
+  float triFill = ss(0.016, -0.016, dTri);
+  float triOut = ss(0.025, 0.008, abs(dTri));
+  float redMask = max(triFill, lobes) * (1.0 - triOut);
+  vec3 redCol = mix(uMain * 0.78, mix(uMain, uHot, 0.06) * 1.16, ss(0.18, 0.54, ri)) * tex;
+  vec3 c = mix(bg, redCol, redMask);
+  c = mix(c, vec3(0.0), max(triOut, ss(0.178, 0.152, ri)));
   return c;
 }
 #elif EYE_ID == 33
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   float rot = -uSpin * 1.15;
   vec2 cs = vec2(cos(phi), sin(phi));
-  float f1 = noise(cs * 28.0 + vec2(ri * 2.4, 0.0));
-  float f2 = noise(cs * 64.0 + vec2(0.0, ri * 3.5) + 7.3);
-  vec3 c = mix(mix(uMain, uHot, 0.05) * 1.14, uMain * 0.96, ss(0.36, 0.86, ri));
-  c *= 0.89 + 0.13 * f1 + 0.07 * f2;
-  float sec = abs(mod(phi - rot + PI / 3.0, TAU / 3.0) - PI / 3.0);
-  float slitGap = 0.085 / max(ri, 0.22);
-  float fans = ss(slitGap, slitGap + 0.055, sec) * ss(0.22, 0.28, ri) * ss(0.92, 0.85, ri);
-  float pattern = clamp(max(fans, ss(0.90, 0.955, ri)), 0.0, 1.0);
-  c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
-  c = mix(c, vec3(0.0), pattern);
-  c = mix(c, mix(uMain, uHot, 0.08) * 1.15, ss(0.15, 0.09, ri));
+  float tex = 0.89 + 0.13 * noise(cs * 28.0 + ri * 2.4) + 0.07 * noise(cs * 64.0 - ri * 3.5);
+  vec3 bg = uDeep * 0.03 * ss(1.0, 0.2, ri);
+  float per = TAU / 3.0;
+  float ut = clamp((ri - 0.335) / 0.603, 0.0, 1.0);
+  float spine1 = rot + 0.63 - 0.78 * ut - 0.13 * ut * ut;
+  float s1 = mod(phi - spine1, per) / per;
+  float wedgeW = clamp(0.0175 + 0.2191 * pow(max(ut, 1e-4), 0.523), 0.0, 0.8);
+  float aa = 0.018 / max(ri * per, 0.35);
+  float blade = ss(wedgeW - aa, wedgeW + aa, s1) * ss(1.0, 1.0 - aa * 1.5, s1) * ss(0.950, 0.928, ri) * ss(0.320, 0.345, ri);
+  float spine2 = rot + 0.63 + 0.5844 * per - 0.7169 * ut + 0.0594 * ut * ut;
+  float s2 = mod(phi - spine2 + 0.5 * per, per) / per - 0.5;
+  float seam = ss(0.022, 0.008, abs(s2) * per * max(ri, 0.25)) * ss(0.325, 0.365, ri);
+  float centerRed = ss(0.348, 0.322, ri);
+  float hubSeam = ss(0.022, 0.008, abs(ri - 0.335));
+  float redMask = max(blade * (1.0 - seam), centerRed) * (1.0 - hubSeam);
+  vec3 redCol = mix(uMain * 0.78, mix(uMain, uHot, 0.06) * 1.16, ss(0.16, 0.52, ri)) * tex;
+  vec3 c = mix(bg, redCol, redMask);
+  c = mix(c, vec3(0.0), ss(0.148, 0.122, ri));
   return c;
 }
 #elif EYE_ID == 34

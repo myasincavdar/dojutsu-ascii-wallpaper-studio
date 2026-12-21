@@ -4,18 +4,22 @@
 
 ### Eyes
 
-- Thirteen eyes are drawn again with shapes closer to the anime.
+- Fourteen eyes are drawn again with shapes closer to the anime.
   - Obito / Kakashi: three blades that bend into hooks along the outer ring.
   - Madara: three rings joined by a circle.
   - Madara's Eternal Mangekyo: Madara's rings with three short bars out to the rim.
-  - Izuna: three straight bars out from the pupil.
+  - Izuna: three broad blades from a large black center, with a red dot in the middle.
+  - Shisui: a four-pointed star around a square, with a red center and a black pupil.
   - Fugaku: three curved arms from a ring around the pupil, each with a dot beside it.
   - Shin: three triangle points around a large black center.
   - Sarada: eight points on the outer half of the iris around the pupil.
-  - Indra, Naka, Baru and Rai keep their patterns.
+  - Naka: three curved red blades around a red center on a black iris.
+  - Baru: a red triangle with a black outline and three red rounded lobes on a black iris.
+  - Rai: three curved red blades, split by thin seams, around a red center on a black iris.
+  - Senrigan: a light blue iris, white in the middle, with a dark crescent along one side.
   - Ketsuryugan: the glow around the slit pupil is softer and the edge of the iris is darker.
   - Geass: the red bird-shaped sigil.
-- The iris of these Mangekyo is a deeper red with a dimmer center, like Itachi's since v11.1.
+- Indra and the other red Mangekyo above have a deeper red iris with a dimmer center, like Itachi's since v11.1.
 - Madara's Eternal Mangekyo has a white sclera instead of a black one, like Sasuke's.
 
 ### Previews
