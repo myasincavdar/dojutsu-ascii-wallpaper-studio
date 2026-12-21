@@ -32,6 +32,8 @@
   README images show the new eyes.
 - The Lively thumbnail and the Amaterasu and Unlimited Void clips in the README are sharper, at the same size as
   before. The Unlimited Void clip no longer turns into the Nine-Tails' eye at the end.
+- In the demo video and the Lively preview, Gojo's Unlimited Void runs to its end before the eye changes to the
+  Nine-Tails. The demo is now 29.5 seconds long.
 
 ## v11: first public release
 
