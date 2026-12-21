@@ -26,7 +26,8 @@
 
 - The Lively thumbnail and preview, the Wallpaper Engine Workshop preview, the demo video, the still images and the
   README images show the new eyes.
-- The Lively thumbnail and the Amaterasu clip in the README are sharper, at the same size as before.
+- The Lively thumbnail and the Amaterasu and Unlimited Void clips in the README are sharper, at the same size as
+  before. The Unlimited Void clip no longer turns into the Nine-Tails' eye at the end.
 
 ## v11: first public release
 
