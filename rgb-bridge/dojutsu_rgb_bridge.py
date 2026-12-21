@@ -1124,6 +1124,9 @@ class ReusableTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = os.name != "nt"
     daemon_threads = True
     max_connections = 64   # connections served at once; more are closed right away instead of piling up threads
+    # Listen backlog. The default of 5 is too small on Windows: when it is full, Windows refuses new connections at
+    # once instead of letting the client retry, so a short burst of requests could fail.
+    request_queue_size = 64
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         self._slots = threading.BoundedSemaphore(self.max_connections)

@@ -22,6 +22,10 @@
 - The light reflection on the eye fades out during Tsukuyomi. In the negative image it showed as a dark spot on the
   pale pattern.
 
+### RGB bridge
+
+- On Windows the bridge no longer refuses requests when many arrive at the same moment.
+
 ### Previews
 
 - The Lively thumbnail and preview, the Wallpaper Engine Workshop preview, the demo video, the still images and the
