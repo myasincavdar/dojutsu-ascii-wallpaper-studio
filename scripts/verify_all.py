@@ -1080,7 +1080,8 @@ def run_runtime_checks() -> list[str]:
 
             # ---- Test E4: ASCII text export (plain, colored HTML, ANSI) of the frame on screen ----
             ascii_res = page.evaluate("""() => {
-              window.DOJUTSU.applyConfig({charset: 'ascii'});
+              // A known layout: earlier tests leave two eyes moved to a corner, and sleep mode closes them on a slow runner
+              window.DOJUTSU.applyConfig({charset: 'ascii', sleepMode: false, dualEye: false, offsetX: 0, offsetY: 0, eyeScale: 100});
               window.DOJUTSU.setEye('itachi-ms', true);
               window.DOJUTSU.step(0.05);
               window.DOJUTSU.state.blink = 1;   // the export leaves a blink out: a closed lid must not empty the text
@@ -1090,8 +1091,14 @@ def run_runtime_checks() -> list[str]:
               const cv = document.getElementById('c'), before = [cv.width, cv.height];
               const banner = window.DOJUTSU.exportAscii('txt', false, {cols: 60, shape: '3:1'});
               const square = window.DOJUTSU.exportAscii('txt', false, {cols: 40, shape: '1:1'});
-              return { txt, ms, html: window.DOJUTSU.exportAscii('html'), ansi: window.DOJUTSU.exportAscii('ansi'),
-                       banner, square, before, after: [cv.width, cv.height], blinkKept: window.DOJUTSU.state.blink === 1 };
+              const html = window.DOJUTSU.exportAscii('html'), ansi = window.DOJUTSU.exportAscii('ansi');
+              const blinkKept = window.DOJUTSU.state.blink === 1;
+              // Two small eyes moved to a corner: the eye framings center them again
+              window.DOJUTSU.applyConfig({dualEye: true, offsetX: -40, offsetY: -40, eyeScale: 50});
+              window.DOJUTSU.step(0.05);
+              window.DOJUTSU.state.blink = 0;
+              const dualBanner = window.DOJUTSU.exportAscii('txt', false, {cols: 60, shape: '3:1'});
+              return { txt, ms, html, ansi, banner, square, dualBanner, before, after: [cv.width, cv.height], blinkKept };
             }""")
             txt, html_out, ansi = ascii_res["txt"], ascii_res["html"], ascii_res["ansi"]
             assert isinstance(txt, str) and isinstance(html_out, str) and isinstance(ansi, str), "ASCII export returned nothing"
@@ -1114,18 +1121,19 @@ def run_runtime_checks() -> list[str]:
             assert ascii_res["ms"] < 3000 * SLOW, f"ASCII export too slow: {ascii_res['ms']:.0f} ms"
             # A smaller size draws the frame again at that size: the eye is in it, and the canvas gets its size back
             sizes = []
-            for key, max_cols in (("banner", 60), ("square", 40)):
+            for key, max_cols in (("banner", 60), ("square", 40), ("dualBanner", 60)):
                 small = ascii_res[key]
                 assert isinstance(small, str), f"ASCII {key} export returned nothing"
                 rows_ = small.removesuffix("\n").split("\n")   # rows of spaces at the bottom are kept as empty lines
                 assert max(len(r) for r in rows_) <= max_cols, f"ASCII {key} export is wider than {max_cols} characters"
                 assert sum(1 for c in small if c not in " \n") > max_cols * 2, f"ASCII {key} export is almost empty:\n{small}"
-                sizes.append(f"{max_cols}x{len(rows_)}")
+                if key != "dualBanner":
+                    sizes.append(f"{max_cols}x{len(rows_)}")
             assert 6 <= len(ascii_res["banner"].removesuffix("\n").split("\n")) <= 14, "ASCII 3:1 banner has the wrong height"
             assert 16 <= len(ascii_res["square"].removesuffix("\n").split("\n")) <= 26, "ASCII 1:1 square has the wrong height"
             assert ascii_res["after"] == ascii_res["before"], f"Canvas not restored after a sized text export: {ascii_res}"
             assert ascii_res["blinkKept"], "The text export must give the blink state back"
-            notes.append(f"ASCII EXPORT OK: {len(lines)} lines txt | colored HTML escaped | ANSI 24-bit | banner and square {' / '.join(sizes)} | {ascii_res['ms']:.0f} ms")
+            notes.append(f"ASCII EXPORT OK: {len(lines)} lines txt | colored HTML escaped | ANSI 24-bit | banner and square {' / '.join(sizes)}, two eyes centered | {ascii_res['ms']:.0f} ms")
 
             # ---- Test F2: dispose() releases shaders, timers, audio and listeners ----
             disp_res = page.evaluate("""() => {
