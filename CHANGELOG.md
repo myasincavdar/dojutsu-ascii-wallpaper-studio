@@ -1,5 +1,33 @@
 # Changelog
 
+## v11.1
+
+### Eyes
+
+- Six eyes are drawn again with shapes closer to the anime: Itachi, Sasuke, Shisui and Naori (Mangekyo Sharingan),
+  Sasuke's Eternal Mangekyo and the Nine-Tails.
+  - Itachi: three curved blades around a red center with a dark pupil.
+  - Sasuke: a six-pointed star made of three long petals.
+  - Shisui: four curved blades.
+  - Naori: three round petals.
+  - Sasuke's Eternal Mangekyo: Sasuke's star with a three-pointed shape in the middle.
+  - Nine-Tails: a slit pupil that is pointed at both ends.
+- Sasuke's Eternal Mangekyo has a white sclera instead of a black one.
+- The red center of Itachi's eye narrows when the mouse pointer comes close, like the pupils of the other eyes.
+
+### Jutsu
+
+- Tsukuyomi shows the whole pattern of the eye pale, also when its blades are wide like Itachi's new ones. Before,
+  the red sky showed through parts of the blades.
+- The light reflection on the eye fades out during Tsukuyomi. In the negative image it showed as a dark spot on the
+  pale pattern.
+
+### Previews
+
+- The Lively thumbnail and preview, the Wallpaper Engine Workshop preview, the demo video, the still images and the
+  README images show the new eyes.
+- The Lively thumbnail and the Amaterasu clip in the README are sharper, at the same size as before.
+
 ## v11: first public release
 
 Packages on the Releases page: `DOJUTSU-STUDIO-Lively.zip`, `DOJUTSU-STUDIO-Lively-Reactive.zip`,
