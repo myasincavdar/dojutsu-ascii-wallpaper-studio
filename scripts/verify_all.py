@@ -8,7 +8,7 @@ Dojutsu ASCII Wallpaper Studio: test suite
   3. Security checks without a browser: RGB bridge guards, screen saver input shield, prototype-free lookup tables,
      pinned GitHub Actions and hash-checked pip installs.
   4. Tests in real Chrome on Windows (ANGLE / D3D11): load time and click latency, every eye compiles and renders,
-     corrupt configs, the glyph atlas cache, Izanagi, all host properties and hooks, 4K export, resource cleanup,
+     corrupt configs, the glyph atlas cache, Izanagi, all host properties and hooks, 4K and ASCII text export, resource cleanup,
      host hydration order, keyboard layouts, the screen saver page mode and the gallery.
 
 Usage:
@@ -1078,6 +1078,55 @@ def run_runtime_checks() -> list[str]:
                     assert any(hi > 20 for (_, hi) in extrema), f"{label} image is black"
             notes.append("4K EXPORT OK: Desktop 3840x2160 & Mobile 2160x3840 decoded + canvas restored")
 
+            # ---- Test E4: ASCII text export (plain, colored HTML, ANSI) of the frame on screen ----
+            ascii_res = page.evaluate("""() => {
+              window.DOJUTSU.applyConfig({charset: 'ascii'});
+              window.DOJUTSU.setEye('itachi-ms', true);
+              window.DOJUTSU.step(0.05);
+              window.DOJUTSU.state.blink = 1;   // the export leaves a blink out: a closed lid must not empty the text
+              const t0 = performance.now();
+              const txt = window.DOJUTSU.exportAscii('txt');
+              const ms = performance.now() - t0;
+              const cv = document.getElementById('c'), before = [cv.width, cv.height];
+              const banner = window.DOJUTSU.exportAscii('txt', false, {cols: 60, shape: '3:1'});
+              const square = window.DOJUTSU.exportAscii('txt', false, {cols: 40, shape: '1:1'});
+              return { txt, ms, html: window.DOJUTSU.exportAscii('html'), ansi: window.DOJUTSU.exportAscii('ansi'),
+                       banner, square, before, after: [cv.width, cv.height], blinkKept: window.DOJUTSU.state.blink === 1 };
+            }""")
+            txt, html_out, ansi = ascii_res["txt"], ascii_res["html"], ascii_res["ansi"]
+            assert isinstance(txt, str) and isinstance(html_out, str) and isinstance(ansi, str), "ASCII export returned nothing"
+            lines = txt.rstrip("\n").split("\n")
+            ascii_set = set(" .'`,:;-~^\"_!*+=<>?/\\|()[]{}1ilrcvunxzjftLJCYTFUOZXQ0aeosmwqpdbkhgyAEHKMNPRSVWBDG#%&$@8")
+            assert 8 <= len(lines) <= 400, f"ASCII export has {len(lines)} lines"
+            # Plain text has no color: its characters come from a short ramp picked by brightness
+            assert set(txt) - {"\n"} <= set(" .:-=+*#%@"), f"ASCII txt export uses characters outside its ramp: {set(txt) - set(' .:-=+*#%@') - {chr(10)}}"
+            assert len(set(txt) - {"\n", " "}) >= 6, "ASCII txt export uses too few brightness levels"
+            inked = sum(1 for ch_ in txt if ch_ not in " \n")
+            assert inked > 500, f"ASCII export is almost empty ({inked} characters)"
+            mid = lines[len(lines) // 2]
+            assert len(mid.strip()) > 40, "ASCII export: the eye row in the middle is empty"
+            assert html_out.startswith("<!DOCTYPE html>") and "<pre>" in html_out and "<script" not in html_out.lower(), "ASCII HTML export malformed"
+            pre = html_out.split("<pre>", 1)[1].split("</pre>", 1)[0]
+            plain = re.sub(r"<[^>]+>", "", pre)
+            assert "<" not in plain and ">" not in plain, "ASCII HTML export: characters are not escaped"
+            assert all(c in ascii_set or c == "\n" for c in re.sub(r"&(amp|lt|gt);", "x", plain)), "ASCII HTML text differs from the charset"
+            assert "\x1b[38;2;" in ansi and all(l.endswith("\x1b[0m") for l in ansi.rstrip("\n").split("\n") if "\x1b[" in l), "ASCII ANSI export malformed"
+            assert ascii_res["ms"] < 3000 * SLOW, f"ASCII export too slow: {ascii_res['ms']:.0f} ms"
+            # A smaller size draws the frame again at that size: the eye is in it, and the canvas gets its size back
+            sizes = []
+            for key, max_cols in (("banner", 60), ("square", 40)):
+                small = ascii_res[key]
+                assert isinstance(small, str), f"ASCII {key} export returned nothing"
+                rows_ = small.removesuffix("\n").split("\n")   # rows of spaces at the bottom are kept as empty lines
+                assert max(len(r) for r in rows_) <= max_cols, f"ASCII {key} export is wider than {max_cols} characters"
+                assert sum(1 for c in small if c not in " \n") > max_cols * 2, f"ASCII {key} export is almost empty:\n{small}"
+                sizes.append(f"{max_cols}x{len(rows_)}")
+            assert 6 <= len(ascii_res["banner"].removesuffix("\n").split("\n")) <= 14, "ASCII 3:1 banner has the wrong height"
+            assert 16 <= len(ascii_res["square"].removesuffix("\n").split("\n")) <= 26, "ASCII 1:1 square has the wrong height"
+            assert ascii_res["after"] == ascii_res["before"], f"Canvas not restored after a sized text export: {ascii_res}"
+            assert ascii_res["blinkKept"], "The text export must give the blink state back"
+            notes.append(f"ASCII EXPORT OK: {len(lines)} lines txt | colored HTML escaped | ANSI 24-bit | banner and square {' / '.join(sizes)} | {ascii_res['ms']:.0f} ms")
+
             # ---- Test F2: dispose() releases shaders, timers, audio and listeners ----
             disp_res = page.evaluate("""() => {
               window.DOJUTSU.prop('showClock', true);
@@ -1631,7 +1680,7 @@ def run_runtime_checks() -> list[str]:
             lp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
             label = lambda: lp.evaluate("() => document.getElementById('cfg-btn').textContent")
             labels = [label()]
-            hidden = "() => ['btn-mic', 'btn-export', 'btn-snap4k'].map(id => getComputedStyle(document.getElementById(id).closest('.host-hide')).display === 'none')"
+            hidden = "() => ['btn-mic', 'btn-export', 'btn-snap4k', 'btn-ascii-txt'].map(id => getComputedStyle(document.getElementById(id).closest('.host-hide')).display === 'none')"
             shown_in_browser = lp.evaluate(hidden)
             lp.evaluate("() => window.wallpaperPropertyListener.applyUserProperties({showHud: {value: true}})")
             labels.append(label())
@@ -1640,7 +1689,7 @@ def run_runtime_checks() -> list[str]:
             labels.append(label())
             jctx.close()
             assert labels == ["[C] CONFIG", "CONFIG", "[C] CONFIG"], f"CONFIG button label per host / keyboard: {labels}"
-            assert shown_in_browser == [False, False, False] and hidden_in_host == [True, True, True], \
+            assert shown_in_browser == [False] * 4 and hidden_in_host == [True] * 4, \
                 f"Mic, export and capture must show in a browser and hide in hosts: {shown_in_browser} / {hidden_in_host}"
             assert off_all is False, "A jutsu was cast with the Jutsu switch off"
             assert hold["run"] is True and hold["eye"] == "itachi-ms", f"Holding the left button did not cast (or switched the eye): {hold}"

@@ -1,5 +1,20 @@
 # Changelog
 
+## v11.2
+
+### Studio
+
+- Text export: *ASCII Text .txt*, *ASCII Color .html* and *ASCII ANSI .ans* in *Capture & Export* save the frame on
+  screen as characters. Each character cell is matched against the glyphs of the current character set, so the text
+  shows what the screen shows, a running jutsu and the background included. The HTML keeps each glyph's color; the
+  ANSI file uses 24-bit color codes for terminals. The plain text has no color, so it picks each character by the
+  brightness of the glyph on screen, from ` .:-=+*#%@`: a red iris and its dark pattern stay apart from the white
+  around them. A blink caught mid-way is left out, so the eye is open. Scripts can call
+  `DOJUTSU.exportAscii(format)`.
+- *Text width* and *Text framing* set the size of the text export: the screen's width or 160 to 40 characters, the
+  whole screen or the eye cropped close as 16:9, a 3:1 banner or a square. A smaller size draws the frame again at
+  that size, so the eye is drawn with fewer characters instead of losing characters from the full-size text.
+
 ## v11.1
 
 ### Eyes

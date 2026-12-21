@@ -410,6 +410,18 @@
         <button class="btn pri" id="btn-snap4km">4K Mobile 9:16 PNG</button>
         <button class="btn" id="btn-recm">6s Mobile 9:16 WebM</button>
       </div>
+      <label class="ctrl" title="Fewer characters draw the frame again at a smaller size, for a banner or a terminal"><span>Text width (characters)</span><select id="sel-ascii-cols">
+        <option value="0">Screen</option><option value="160">160</option><option value="120">120</option><option value="100">100</option>
+        <option value="80">80</option><option value="60">60</option><option value="40">40</option>
+      </select></label>
+      <label class="ctrl" title="The eye framings crop close on the eye, so it fills the text"><span>Text framing</span><select id="sel-ascii-shape">
+        <option value="screen">Whole screen</option><option value="16:9">Eye 16:9</option><option value="3:1">Eye banner 3:1</option><option value="1:1">Eye square 1:1</option>
+      </select></label>
+      <div class="btn-row" title="The frame on screen as characters: plain text, colored HTML or ANSI colors for a terminal">
+        <button class="btn" id="btn-ascii-txt">ASCII Text .txt</button>
+        <button class="btn" id="btn-ascii-html">ASCII Color .html</button>
+        <button class="btn" id="btn-ascii-ansi">ASCII ANSI .ans</button>
+      </div>
     </div>
 
     <div class="hint">
@@ -9045,6 +9057,8 @@ function getFullComp(sync){
 }
 let Wd = 0, Hd = 0, dpr = 1, cw = 8, ch = 14, cols = 2, rows = 2, glyphN = 2;
 let atlasKey = '', atlasBuilds = 0;
+// The atlas glyphs as the text export reads them: characters, their masks (one row of cells), font size and glyph width
+let atlasGlyphs = [], atlasMask = null, atlasFontPx = 12, atlasSampleW = 7;
 
 function buildAtlas(){
   const cs = CHARSETS[CFG.charset] || CHARSETS.ascii;
@@ -9072,6 +9086,7 @@ function buildAtlas(){
   ramp.sort((a, b) => a.c - b.c); ramp[0] = {s:' ', c:0};
   const fin = draw(ramp.map(e => e.s)); glyphN = ramp.length;
   const r8 = new Uint8Array(cv.width * ch); for(let i = 0; i < r8.length; i++) r8[i] = fin[i * 4];
+  atlasGlyphs = ramp.map(e => e.s); atlasMask = r8; atlasFontPx = fontPx; atlasSampleW = sampleW;
   if(atlasTex) gl.deleteTexture(atlasTex); atlasTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, cv.width, ch, 0, gl.RED, gl.UNSIGNED_BYTE, r8);
@@ -9481,6 +9496,231 @@ function capture4K(download, mobile){
     resize(prevW, prevH, prevDpr);
     render();
   }
+}
+
+// ASCII text export of the frame on screen. Each character cell is compared with every glyph of the current atlas
+// (correlation of the shapes, so brightness and glow do not decide), and the best glyph becomes the character. The
+// text therefore holds what the screen shows: the eye, a running jutsu and the background.
+const ASCII_MIN_PEAK = 28;    // a cell whose brightest pixel is darker than this (0-255) is a space
+const ASCII_MIN_MATCH = 0.3;  // below this correlation no glyph fits (smooth glow only): the cell is a space
+function asciiGrid(){
+  if(!gl || gl.isContextLost() || !atlasMask) return null;
+  render();
+  const W = Wd, H = Hd, n = cw * ch, G = atlasGlyphs.length, stride = cw * G;
+  const pix = new Uint8Array(W * H * 4);
+  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, pix);
+  // Glyph templates with their mean removed and scaled to unit length (glyph 0 is the space)
+  const tpl = new Float32Array(G * n);
+  for(let k = 1; k < G; k++){
+    let m = 0, ss = 0;
+    for(let y = 0; y < ch; y++) for(let x = 0; x < cw; x++){ const v = atlasMask[y * stride + k * cw + x]; tpl[k * n + y * cw + x] = v; m += v; }
+    m /= n;
+    for(let q = 0; q < n; q++){ const v = tpl[k * n + q] - m; tpl[k * n + q] = v; ss += v * v; }
+    const inv = ss > 1e-9 ? 1 / Math.sqrt(ss) : 0;
+    for(let q = 0; q < n; q++) tpl[k * n + q] *= inv;
+  }
+  const nc = Math.floor(W / cw), nr = Math.floor(H / ch);
+  const chars = [], colors = [], lum = new Float32Array(n);
+  for(let j = 0; j < nr; j++){
+    const rowChars = new Array(nc), rowColors = new Array(nc);
+    for(let i = 0; i < nc; i++){
+      let mean = 0, peak = 0;
+      for(let y = 0; y < ch; y++){
+        const o0 = ((H - 1 - (j * ch + y)) * W + i * cw) * 4;   // readPixels rows start at the bottom
+        for(let x = 0; x < cw; x++){
+          const o = o0 + x * 4, L = 0.299 * pix[o] + 0.587 * pix[o + 1] + 0.114 * pix[o + 2];
+          lum[y * cw + x] = L; mean += L; if(L > peak) peak = L;
+        }
+      }
+      mean /= n;
+      let best = 0;
+      if(peak >= ASCII_MIN_PEAK){
+        let ss = 0;
+        for(let q = 0; q < n; q++){ const v = lum[q] - mean; lum[q] = v; ss += v * v; }
+        if(ss > 1e-6){
+          let bestDot = 0;
+          for(let k = 1; k < G; k++){
+            const b = k * n; let d = 0;
+            for(let q = 0; q < n; q++) d += lum[q] * tpl[b + q];
+            if(d > bestDot){ bestDot = d; best = k; }
+          }
+          if(bestDot / Math.sqrt(ss) < ASCII_MIN_MATCH) best = 0;
+        }
+      }
+      rowChars[i] = atlasGlyphs[best];
+      rowColors[i] = null;
+      if(best > 0){
+        // The glyph's color: the mean of the pixels its shape inks fully (its anti-aliased edge would dim it)
+        let r = 0, g = 0, bl = 0, c = 0;
+        for(let pass = 0; pass < 2 && !c; pass++){
+          const cut = pass ? 96 : 200;
+          for(let y = 0; y < ch; y++){
+            const o0 = ((H - 1 - (j * ch + y)) * W + i * cw) * 4;
+            for(let x = 0; x < cw; x++){
+              if(atlasMask[y * stride + best * cw + x] < cut) continue;
+              const o = o0 + x * 4; r += pix[o]; g += pix[o + 1]; bl += pix[o + 2]; c++;
+            }
+          }
+        }
+        if(c) rowColors[i] = [r / c, g / c, bl / c];
+      }
+    }
+    chars.push(rowChars); colors.push(rowColors);
+  }
+  return {nc, nr, chars, colors};
+}
+function asciiText(format){
+  const grid = asciiGrid();
+  if(!grid) return null;
+  const {nc, nr, chars, colors} = grid;
+  // Colors in steps of 8 so runs of nearly equal colors share one span or escape code
+  const q8 = (c) => c.map(v => Math.min(255, (Math.round(v) >> 3 << 3) + 4));
+  const hex = (c) => '#' + q8(c).map(v => v.toString(16).padStart(2, '0')).join('');
+  if(format === 'html'){
+    const esc = (s) => s === '&' ? '&amp;' : (s === '<' ? '&lt;' : (s === '>' ? '&gt;' : s));
+    const cs = CHARSETS[CFG.charset] || CHARSETS.ascii;
+    const lines = chars.map((row, j) => {
+      let out = '', cur = '';
+      for(let i = 0; i < nc; i++){
+        const s = row[i], c = colors[j][i];
+        if(s === ' ' || !c){ out += s; continue; }
+        const h = hex(c);
+        if(h !== cur){ if(cur) out += '</span>'; out += `<span style="color:${h}">`; cur = h; }
+        out += esc(s);
+      }
+      if(cur) out += '</span>';
+      return out.replace(/ +$/, '');
+    });
+    const name = (S.curEntry || activeEntry()).eye.name.replace(/[&<>]/g, esc);
+    const css = `body{margin:0;background:#000}pre{margin:0;padding:16px;color:#ccc;` +
+      `font:bold ${(atlasFontPx / dpr).toFixed(2)}px/${(ch / dpr).toFixed(2)}px ${cs.font};letter-spacing:${((cw - atlasSampleW) / dpr).toFixed(2)}px}` +
+      `span{text-shadow:0 0 ${(3 * atlasFontPx / 12 / dpr).toFixed(1)}px currentColor}`;   // a soft glow like the wallpaper's
+    return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>Dojutsu ASCII: ${name}</title>` +
+      `<style>${css}</style></head>\n<body><pre>\n${lines.join('\n')}\n</pre></body></html>\n`;
+  }
+  if(format === 'ansi'){
+    const lines = chars.map((row, j) => {
+      let out = '', cur = '';
+      for(let i = 0; i < nc; i++){
+        const s = row[i], c = colors[j][i];
+        if(s === ' ' || !c){ out += s; continue; }
+        const k = q8(c).join(';');
+        if(k !== cur){ out += `\x1b[38;2;${k}m`; cur = k; }
+        out += s;
+      }
+      return out.replace(/ +$/, '') + (cur ? '\x1b[0m' : '');
+    });
+    return lines.join('\n') + '\n';
+  }
+  return brightnessText(nc, nr, colors);
+}
+// Plain text has no color, so a red iris and the white around it would be drawn with the same dense glyphs and its
+// pattern would be lost. The plain text picks each character by the brightness of its glyph's color instead, on a short
+// ramp from sparse to dense. Other character sets take ten glyphs of their own ramp.
+const ASCII_TXT_RAMP = ' .:-=+*#%@';
+const ASCII_TXT_EQ = 0.6;   // how evenly the brightness is spread over the ramp: 0 linear, 1 histogram equalized
+function brightnessText(nc, nr, colors){
+  let ramp = [...ASCII_TXT_RAMP];
+  if(CFG.charset !== 'ascii'){
+    const G = atlasGlyphs.length, n = Math.min(10, G);
+    ramp = [' '];
+    for(let k = 1; k < n; k++) ramp.push(atlasGlyphs[Math.round(k * (G - 1) / (n - 1))]);
+  }
+  const R = ramp.length;
+  const lumOf = (c) => Math.min(255, Math.round(0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]));
+  const hist = new Float64Array(256);
+  let total = 0, lo = 255, hi = 0;
+  for(let j = 0; j < nr; j++) for(let i = 0; i < nc; i++){
+    const c = colors[j][i]; if(!c) continue;
+    const v = lumOf(c); hist[v]++; total++; if(v < lo) lo = v; if(v > hi) hi = v;
+  }
+  if(!total) return '\n'.repeat(nr);
+  // Equalized: the middle of each brightness's share of the cells. Linear: up to the 99th percentile.
+  const cdf = new Float64Array(256);
+  let acc = 0, p99 = hi;
+  for(let b = 0; b < 256; b++){ cdf[b] = (acc + hist[b] / 2) / total; acc += hist[b]; }
+  for(let b = 0, a = 0; b < 256; b++){ a += hist[b]; if(a >= total * 0.99){ p99 = b; break; } }
+  const eqSpan = cdf[hi] - cdf[lo], linSpan = p99 - lo;
+  const lines = [];
+  for(let j = 0; j < nr; j++){
+    let out = '';
+    for(let i = 0; i < nc; i++){
+      const c = colors[j][i];
+      if(!c){ out += ' '; continue; }
+      const v = lumOf(c);
+      const eq = eqSpan > 0 ? (cdf[v] - cdf[lo]) / eqSpan : 1;
+      const lin = linSpan > 0 ? Math.min(1, (v - lo) / linSpan) : 1;
+      out += ramp[1 + Math.round((lin + (eq - lin) * ASCII_TXT_EQ) * (R - 2))];
+    }
+    lines.push(out.replace(/ +$/, ''));
+  }
+  return lines.join('\n') + '\n';
+}
+// Text shapes: height / width of the frame that is drawn for the export
+const ASCII_SHAPES = dict({'16:9': 9 / 16, '3:1': 1 / 3, '1:1': 1});
+// format: 'txt' (plain text), 'html' (colored text) or 'ansi' (24-bit color escape codes); returns the text.
+// opts.cols (characters per line) draws the frame again at that size, with the same glyph size, so a smaller text still
+// shows the whole picture. opts.shape 'screen' keeps the screen's layout; '16:9', '3:1' and '1:1' crop close on the eye.
+// The canvas gets its size back afterwards.
+function exportAscii(format, download, opts){
+  if(activeRecorder || recBusy){ toast('STOP RECORDING BEFORE TEXT EXPORT'); return null; }
+  const fmt = format === 'html' || format === 'ansi' ? format : 'txt';
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const wantCols = Math.round(+o.cols || 0);
+  const shape = ASCII_SHAPES[o.shape] ? o.shape : 'screen';
+  const resized = wantCols > 0 || shape !== 'screen';
+  const prevW = Wd, prevH = Hd, prevDpr = dpr;
+  const framed = shape !== 'screen';
+  // Positions kept in screen pixels: the pointer the eyes follow and the point a jutsu aims at
+  const prevEye = {x: eye.x, y: eye.y, scale: eye.scale}, prevM = [M.x, M.y], prevTarget = S.jutsuTarget;
+  const prevLayout = [CFG.offsetX, CFG.offsetY, CFG.eyeScale];
+  // A blink caught mid-way is left out, so the text shows the eye open (sleep and Izanagi still close it)
+  const prevBlink = S.blink;
+  S.blink = 0;
+  let text = null, size = '';
+  try {
+    if(resized){
+      const aspect = shape === 'screen' ? Hd / Wd : ASCII_SHAPES[shape];
+      const c = clamp(wantCols > 0 ? wantCols : Math.floor(Wd / cw), 20, 400);
+      const tw = c * cw;
+      // The eye framings center the eye, whatever its offset and size on screen
+      if(framed){ CFG.offsetX = 0; CFG.offsetY = 0; CFG.eyeScale = 100; }
+      resize(tw, Math.max(ch * 4, Math.round(tw * aspect)), dpr);
+      // The eye framings crop close: the eye fills 92 % of the width (its half width is 0.98 eye scales) as long as
+      // its lids stay inside the height. The square comes closer still, so the iris fills it and the corners of the eye
+      // are cut off. Two eyes keep their layout.
+      if(framed && !CFG.dualEye) eye.scale = shape === '1:1' ? Wd * 0.9 : Math.min(Wd * 0.92 / 1.96, Hd * 0.95);
+      // Move those positions into the smaller frame: around the eye for one eye, in proportion for two
+      const mapPt = p => CFG.dualEye ? [p[0] * Wd / prevW, p[1] * Hd / prevH]
+        : [eye.x + (p[0] - prevEye.x) * eye.scale / prevEye.scale, eye.y + (p[1] - prevEye.y) * eye.scale / prevEye.scale];
+      [M.x, M.y] = mapPt(prevM);
+      S.jutsuTarget = mapPt(prevTarget);
+    }
+    text = asciiText(fmt);
+    size = `${Math.floor(Wd / cw)}×${Math.floor(Hd / ch)}`;
+  } catch(e){
+    text = null;
+  } finally {
+    S.blink = prevBlink;
+    if(resized){
+      [CFG.offsetX, CFG.offsetY, CFG.eyeScale] = prevLayout;
+      resize(prevW, prevH, prevDpr);
+      [M.x, M.y] = prevM; S.jutsuTarget = prevTarget;
+    }
+    render();
+  }
+  if(!text){ toast('TEXT EXPORT FAILED'); return null; }
+  if(download !== false){
+    const eyeId = (S.curEntry || activeEntry()).eye.id;
+    const ext = fmt === 'ansi' ? 'ans' : fmt;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], {type: (fmt === 'html' ? 'text/html' : 'text/plain') + ';charset=utf-8'}));
+    a.download = `dojutsu-ascii-${eyeId}.${ext}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast(`ASCII ${fmt.toUpperCase()} ${size} (${eyeId.toUpperCase()}) SENT TO DOWNLOADS` + (HOST_KIND ? ' (THIS HOST MAY BLOCK DOWNLOADS)' : ''));
+  }
+  return text;
 }
 
 // 6 s clip recorder (desktop or 9:16 mobile): tries several codecs and stops the MediaStream tracks when done
@@ -10640,6 +10880,10 @@ function setupUI(){
   document.getElementById('btn-rec').onclick = () => toggleRecordWebM(false);
   document.getElementById('btn-snap4km').onclick = () => capture4K(true, true);
   document.getElementById('btn-recm').onclick = () => toggleRecordWebM(true);
+  const asciiOpts = () => ({cols: +document.getElementById('sel-ascii-cols').value, shape: document.getElementById('sel-ascii-shape').value});
+  document.getElementById('btn-ascii-txt').onclick = () => exportAscii('txt', true, asciiOpts());
+  document.getElementById('btn-ascii-html').onclick = () => exportAscii('html', true, asciiOpts());
+  document.getElementById('btn-ascii-ansi').onclick = () => exportAscii('ansi', true, asciiOpts());
 
   document.getElementById('btn-export').onclick = () => {
     const data = Object.assign(exportConfigObject(), {
@@ -11575,6 +11819,7 @@ window.DOJUTSU = {
   checkDayNight(h){ checkDayNight(true, h); },
   _dayNightTick(){ checkDayNight(false); },
   capture4K(dl, mobile){ return isDisposed ? null : capture4K(dl, mobile); },
+  exportAscii(format, dl, opts){ return isDisposed ? null : exportAscii(format, dl === true, opts); },
   applyScene(name){ if(BUILTIN_SCENES[name]) applySceneProfile(name, BUILTIN_SCENES[name]); else if(CFG.customScenes[name]) applySceneProfile(name, CFG.customScenes[name]); },
   applyConfig(obj){
     if(isDisposed || !obj || typeof obj !== 'object') return;

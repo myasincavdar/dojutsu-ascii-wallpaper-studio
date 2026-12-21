@@ -99,6 +99,9 @@ Every eye is listed in [The eyes](#the-eyes). You can try all of them in the [we
     right eye on the two halves of the keyboard (beta)
   - character sets (ASCII, katakana, Braille, binary) and a high-contrast manga filter
   - 4K PNG snapshots and 6-second WebM clips, in 16:9 or 9:16 (browser and standalone window)
+  - the frame on screen as text: plain `.txt` (characters by brightness), colored `.html` or `.ans` with ANSI colors
+    for a terminal, at the screen's size or smaller (160 to 40 characters wide), whole or cropped close on the eye as
+    16:9, a 3:1 banner or a square (browser and standalone window)
 - 60 FPS by default (30 saves power); it runs on integrated graphics. Nothing is sent over the network (see
   [Privacy](#privacy)).
 
@@ -327,6 +330,7 @@ Methods that change settings save them, like the Studio panel does.
 | `applyScene(name)` | Load a built-in or saved scene |
 | `castJutsu()` | Cast the current eye's jutsu once |
 | `capture4K(download, mobile)` | Render a 4K PNG; returns a data URL |
+| `exportAscii(format, download, opts)` | The frame on screen as text: `'txt'`, `'html'` (colored) or `'ansi'` (24-bit color codes); returns the text and downloads it if `download` is `true`. `opts.cols` sets the characters per line (20 to 400); `opts.shape` is `'screen'` or, cropped close on the eye, `'16:9'`, `'3:1'` or `'1:1'` |
 | `openConfig(open)` | Open or close the Studio panel |
 | `resetDefaults()` | Same as *Reset Studio settings* |
 | `on(event, fn)` / `off(event, fn)` | Listen to `eyeChange`, `jutsuCast`, `rgbFrame` and `sleepChange` |
