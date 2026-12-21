@@ -25,6 +25,8 @@
 ### Previews
 
 - The Geass image in the README shows the new sigil.
+- The README preview shows the new Shisui pattern. Only Shisui's frames were redrawn; the rest of the preview is
+  unchanged.
 
 ## v11.2
 
