@@ -657,72 +657,76 @@ vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   return c;
 }
 #elif EYE_ID == 5
-// Three-blade Mangekyo: a black hub around the pupil and three broad blades that sweep out of it, curve back against
-// the spin and taper to sharp tips on the dark rim. The front edge of each blade is a full convex curve, the back edge
-// a shallow hollow one, so each blade reads as a curved scythe.
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   float rot = -uSpin * 1.55;
-  vec3 c = sharinganBase(iq, ri, phi, 1.25);
-  c += uHot * 0.22 * ringf(ri, 0.62, 0.17);
-  // u runs from the hub edge (0) to the blade tips on the rim (1)
-  float u = clamp((ri - 0.24) / 0.68, 0.0, 1.0);
-  float v = 1.0 - u;
-  float spine = rot + 1.55 * u * (0.35 + 0.65 * u);
-  float sector = mod(phi - spine + PI / 3.0, TAU / 3.0) - PI / 3.0;
-  // Half-widths along the arc in iris units: front side wide and round, back side narrow
-  float hF = 0.25 * sqrt(v) * (0.7 + 0.3 * v);
-  float hB = 0.10 * v * sqrt(v);
-  float d = (sector >= 0.0 ? sector * ri - hB : -sector * ri - hF);
-  float blades = ss(0.018, -0.018, d) * ss(0.95, 0.91, ri);
-  float hub = ss(0.34, 0.30, ri);
-  float rim = ss(0.88, 0.94, ri);
-  float pattern = clamp(max(max(blades, hub), rim), 0.0, 1.0);
-  c += uHot * 0.40 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
+  vec2 cs = vec2(cos(phi), sin(phi));
+  float f1 = noise(cs * 28.0 + vec2(ri * 2.4, 0.0));
+  float f2 = noise(cs * 64.0 + vec2(0.0, ri * 3.5) + 7.3);
+  vec3 c = mix(mix(uMain, uHot, 0.05) * 1.14, uMain * 0.96, ss(0.36, 0.86, ri));
+  c *= 0.89 + 0.13 * f1 + 0.07 * f2;
+  c *= 0.96 + 0.04 * sin(ri * 10.0 - uTime * 2.4);
+  c += uMain * 0.10 * ringf(ri, 0.56, 0.22);
+  float blades = 0.0;
+  for(int k = 0; k < 3; k++){
+    float a = rot + PI * 0.5 + float(k) * (TAU / 3.0);
+    vec2 q = rot2(iq, -a);
+    float ts = clamp((q.x - 0.22) / 0.72, 0.0, 1.0);
+    float yc = -0.045 * (1.0 - ts);
+    float hw = 0.26 * (1.0 - 0.50 * ts);
+    float spoke = ss(hw + 0.018, hw - 0.018, abs(q.y - yc)) * ss(0.18, 0.23, q.x) * ss(0.96, 0.92, q.x);
+    float da = wrapAngle(a - phi);
+    float uh = clamp((da - 0.04) / 1.58, 0.0, 1.0);
+    float rHook = 0.715 - 0.065 * pow(uh, 1.35);
+    float wHook = 0.112 * pow(max(1.0 - uh, 0.0), 0.65);
+    float hook = ss(wHook + 0.018, wHook - 0.018, abs(ri - rHook)) * ss(0.01, 0.09, da) * ss(1.64, 1.54, da);
+    blades = max(blades, max(spoke, hook));
+  }
+  float pattern = clamp(max(max(blades, ss(0.34, 0.30, ri)), ss(0.91, 0.95, ri)) * ss(0.175, 0.205, ri), 0.0, 1.0);
+  c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
   c = mix(c, vec3(0.0), pattern);
-  // Pupil: a thin red ring inside the black hub so the center still reads as an eye
-  c += mix(uMain, uHot, 0.45) * 0.75 * ringf(ri, uPupil * 0.85, 0.022);
   return c;
 }
 #elif EYE_ID == 6
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   float rot = -uSpin * 1.05;
-  vec3 c = sharinganBase(iq, ri, phi, 1.24);
-  c += uHot * 0.24 * ringf(ri, 0.55, 0.22);
-  float linkRing = ringf(ri, 0.56, 0.052);
-  float hubRing = ringf(ri, 0.22, 0.045);
-  float outerRim = ss(0.89, 0.96, ri);
-  float outerLobes = 0.0, innerHoles = 0.0;
+  vec2 cs = vec2(cos(phi), sin(phi));
+  float f1 = noise(cs * 28.0 + vec2(ri * 2.4, 0.0));
+  float f2 = noise(cs * 64.0 + vec2(0.0, ri * 3.5) + 7.3);
+  vec3 c = mix(mix(uMain, uHot, 0.05) * 1.14, uMain * 0.96, ss(0.36, 0.86, ri));
+  c *= 0.89 + 0.13 * f1 + 0.07 * f2;
+  c *= 0.96 + 0.04 * sin(ri * 10.0 - uTime * 2.4);
+  float linkRing = ss(0.082, 0.054, abs(ri - 0.695));
+  float pupil = ss(0.195, 0.165, ri);
+  float outerRim = ss(0.91, 0.95, ri);
+  float lobes = 0.0, holes = 0.0;
   for(int i = 0; i < 3; i++){
-    float a = rot + float(i) * TAU / 3.0 + 0.52;
-    vec2 lc = 0.58 * vec2(cos(a), sin(a));
-    float d = length(iq - lc);
-    outerLobes = max(outerLobes, ss(0.29, 0.24, d));
-    innerHoles = max(innerHoles, ss(0.16, 0.11, d));
-    float da = wrapAngle(phi - a);
-    float u = clamp(da / 1.15, 0.0, 1.0);
-    float tailW = 0.11 * (1.0 - 0.45 * u);
-    float tail = ss(tailW + 0.02, tailW - 0.02, abs(ri - 0.56)) * ss(-0.02, 0.04, da) * ss(1.18, 1.05, da);
-    outerLobes = max(outerLobes, tail);
+    float a = rot + PI * 0.5 + float(i) * (TAU / 3.0);
+    float d = length(iq - 0.625 * vec2(cos(a), sin(a)));
+    lobes = max(lobes, ss(0.245, 0.210, d));
+    holes = max(holes, ss(0.155, 0.125, d));
   }
-  float pattern = clamp(max(max(outerLobes, linkRing), max(hubRing, outerRim)) * (1.0 - innerHoles), 0.0, 1.0);
-  c += uHot * 0.38 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
+  float pattern = clamp(max(max(lobes, linkRing), max(pupil, outerRim)) * (1.0 - holes), 0.0, 1.0);
+  c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
   c = mix(c, vec3(0.0), pattern);
-  c = mix(c, mix(uMain, uHot, 0.45) * 1.4, max(ss(0.14, 0.09, ri), innerHoles * 0.85));
   return c;
 }
 #elif EYE_ID == 7
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   float rot = -uSpin * 0.90;
-  vec3 c = sharinganBase(iq, ri, phi, 1.24);
+  vec2 cs = vec2(cos(phi), sin(phi));
+  float f1 = noise(cs * 28.0 + vec2(ri * 2.4, 0.0));
+  float f2 = noise(cs * 64.0 + vec2(0.0, ri * 3.5) + 7.3);
+  vec3 c = mix(mix(uMain, uHot, 0.05) * 1.14, uMain * 0.96, ss(0.36, 0.86, ri));
+  c *= 0.89 + 0.13 * f1 + 0.07 * f2;
   float barMask = 0.0;
   for(int i = 0; i < 3; i++){
-    vec2 q = rot2(iq, rot + float(i) * TAU / 3.0);
-    barMask = max(barMask, ss(0.095, 0.065, abs(q.y)) * ss(-0.02, 0.04, q.x) * ss(0.95, 0.89, q.x));
+    vec2 q = rot2(iq, -(rot + float(i) * (TAU / 3.0)));
+    barMask = max(barMask, ss(0.105, 0.072, abs(q.y)) * ss(-0.02, 0.04, q.x) * ss(0.95, 0.89, q.x));
   }
-  float pattern = clamp(max(max(barMask, ss(0.31, 0.26, ri)), ss(0.88, 0.95, ri)), 0.0, 1.0);
-  c += uHot * 0.40 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
+  float pattern = clamp(max(max(barMask, ss(0.31, 0.26, ri)), ss(0.90, 0.95, ri)), 0.0, 1.0);
+  c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
   c = mix(c, vec3(0.0), pattern);
-  c = mix(c, mix(uMain, uHot, 0.5) * 1.4, ss(0.15, 0.10, ri));
+  c = mix(c, mix(uMain, uHot, 0.08) * 1.15, ss(0.15, 0.10, ri));
   return c;
 }
 #elif EYE_ID == 8
@@ -762,27 +766,35 @@ vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
 #elif EYE_ID == 9
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   float rot = -uSpin * 1.65;
-  vec3 c = sharinganBase(iq, ri, phi, 1.26);
+  vec2 cs = vec2(cos(phi), sin(phi));
+  float f1 = noise(cs * 28.0 + vec2(ri * 2.4, 0.0));
+  float f2 = noise(cs * 64.0 + vec2(0.0, ri * 3.5) + 7.3);
+  vec3 c = mix(mix(uMain, uHot, 0.05) * 1.14, uMain * 0.96, ss(0.36, 0.86, ri));
+  c *= 0.89 + 0.13 * f1 + 0.07 * f2;
   float sp = fract(ri * 2.55 - (phi - rot) / TAU);
   float spiralBand = ss(0.26, 0.15, abs(sp - 0.5)) * ss(0.16, 0.24, ri) * ss(0.96, 0.89, ri);
   float pattern = clamp(max(max(spiralBand, ss(0.21, 0.16, ri)), ss(0.90, 0.96, ri)), 0.0, 1.0);
-  c += uHot * 0.35 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
+  c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
   c = mix(c, vec3(0.0), pattern);
   return c;
 }
 #elif EYE_ID == 10
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   float rot = -uSpin * 0.85;
-  vec3 c = sharinganBase(iq, ri, phi, 1.28);
-  c += uHot * 0.30 * ringf(ri, 0.52, 0.22);
+  vec2 cs = vec2(cos(phi), sin(phi));
+  float f1 = noise(cs * 28.0 + vec2(ri * 2.4, 0.0));
+  float f2 = noise(cs * 64.0 + vec2(0.0, ri * 3.5) + 7.3);
+  vec3 c = mix(mix(uMain, uHot, 0.05) * 1.14, uMain * 0.96, ss(0.36, 0.86, ri));
+  c *= 0.89 + 0.13 * f1 + 0.07 * f2;
+  c *= 0.96 + 0.04 * sin(ri * 10.0 - uTime * 2.4);
+  float pupil = ss(0.205, 0.175, ri);
   float sector = abs(mod(phi - rot + PI / 8.0, TAU / 8.0) - PI / 8.0);
-  float u = clamp((ri - 0.22) / 0.72, 0.0, 1.0);
-  float rayW = 0.24 * pow(max(1.0 - u, 0.0), 0.92);
-  float rays = ss(0.018, -0.018, (sector - rayW) * max(ri, 0.22)) * ss(0.96, 0.90, ri);
-  float pattern = clamp(max(max(rays, ss(0.32, 0.25, ri)), ss(0.90, 0.96, ri)), 0.0, 1.0);
-  c += uHot * 0.45 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
+  float u = clamp((ri - 0.515) / 0.395, 0.0, 1.0);
+  float rayW = 0.315 * max(1.0 - u, 0.0);
+  float rays = ss(0.018, -0.018, (sector - rayW) * max(ri, 0.50)) * ss(0.50, 0.525, ri) * ss(0.93, 0.90, ri);
+  float pattern = clamp(max(max(pupil, rays), ss(0.915, 0.955, ri)), 0.0, 1.0);
+  c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
   c = mix(c, vec3(0.0), pattern);
-  c = mix(c, mix(uHot, vec3(1.0, 0.95, 0.9), 0.3) * 1.45, ss(0.14, 0.08, ri));
   return c;
 }
 #elif EYE_ID == 11
@@ -820,27 +832,27 @@ vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
 #elif EYE_ID == 12
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   float rot = -uSpin * 1.10;
-  vec3 c = sharinganBase(iq, ri, phi, 1.30);
-  c += uHot * 0.28 * ringf(ri, 0.54, 0.22);
-  float linkRing = ringf(ri, 0.55, 0.050);
-  float hub = ss(0.27, 0.21, ri);
-  float outerRim = ss(0.89, 0.96, ri);
+  vec2 cs = vec2(cos(phi), sin(phi));
+  float f1 = noise(cs * 28.0 + vec2(ri * 2.4, 0.0));
+  float f2 = noise(cs * 64.0 + vec2(0.0, ri * 3.5) + 7.3);
+  vec3 c = mix(mix(uMain, uHot, 0.05) * 1.15, uMain * 0.96, ss(0.36, 0.86, ri));
+  c *= 0.89 + 0.13 * f1 + 0.07 * f2;
+  c *= 0.96 + 0.04 * sin(ri * 10.0 - uTime * 2.4);
+  float linkRing = ss(0.082, 0.054, abs(ri - 0.695));
+  float pupil = ss(0.195, 0.165, ri);
+  float outerRim = ss(0.91, 0.95, ri);
   float lobes = 0.0, holes = 0.0, bars = 0.0;
   for(int i = 0; i < 3; i++){
-    float a = rot + float(i) * TAU / 3.0;
-    vec2 qb = rot2(iq, a);
-    bars = max(bars, ss(0.088, 0.058, abs(qb.y)) * ss(-0.02, 0.04, qb.x) * ss(0.95, 0.89, qb.x));
-    float al = a + PI / 3.0;
-    vec2 lc = 0.56 * vec2(cos(al), sin(al));
-    float d = length(iq - lc);
-    lobes = max(lobes, ss(0.27, 0.22, d));
-    holes = max(holes, ss(0.145, 0.10, d));
+    float a = rot + PI * 0.5 + float(i) * (TAU / 3.0);
+    float d = length(iq - 0.625 * vec2(cos(a), sin(a)));
+    lobes = max(lobes, ss(0.245, 0.210, d));
+    holes = max(holes, ss(0.155, 0.125, d));
+    vec2 qb = rot2(iq, -(rot + PI / 6.0 + float(i) * (TAU / 3.0)));
+    bars = max(bars, ss(0.180, 0.148, abs(qb.y)) * ss(0.66, 0.70, qb.x) * ss(0.97, 0.93, qb.x));
   }
-  float pattern = clamp(max(max(lobes, bars), max(linkRing, max(hub, outerRim))) * (1.0 - holes), 0.0, 1.0);
-  c += uHot * 0.44 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
+  float pattern = clamp(max(max(lobes, bars), max(linkRing, max(pupil, outerRim))) * (1.0 - holes), 0.0, 1.0);
+  c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
   c = mix(c, vec3(0.0), pattern);
-  c += mix(uMain, uHot, 0.35) * 0.88 * ringf(ri, 0.96, 0.028);
-  c = mix(c, mix(uHot, vec3(1.0, 0.95, 0.9), 0.35) * 1.45, max(ss(0.13, 0.08, ri), holes * 0.85));
   return c;
 }
 #elif EYE_ID == 13 || EYE_ID == 14 || EYE_ID == 15
@@ -884,38 +896,46 @@ vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
 #elif EYE_ID == 16
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   float rot = -uSpin * 1.25;
-  vec3 c = sharinganBase(iq, ri, phi, 1.26);
-  c += uHot * 0.25 * ringf(ri, 0.56, 0.20);
-  float u = clamp((ri - 0.18) / 0.76, 0.0, 1.0);
-  float spine = rot + 1.15 * pow(u, 1.15);
+  vec2 cs = vec2(cos(phi), sin(phi));
+  float f1 = noise(cs * 28.0 + vec2(ri * 2.4, 0.0));
+  float f2 = noise(cs * 64.0 + vec2(0.0, ri * 3.5) + 7.3);
+  vec3 c = mix(mix(uMain, uHot, 0.05) * 1.14, uMain * 0.96, ss(0.36, 0.86, ri));
+  c *= 0.89 + 0.13 * f1 + 0.07 * f2;
+  c *= 0.96 + 0.04 * sin(ri * 10.0 - uTime * 2.4);
+  float pupil = ss(0.175, 0.148, ri);
+  float midRing = ss(0.038, 0.016, abs(ri - 0.34));
+  float u = clamp((ri - 0.34) / 0.59, 0.0, 1.0);
+  float spine = rot - 0.05 + 0.54 * pow(u, 1.12);
   float sector = mod(phi - spine + PI / 3.0, TAU / 3.0) - PI / 3.0;
-  float wPos = 0.28 * pow(max(1.0 - u, 0.0), 0.78);
-  float wNeg = 0.12 * pow(max(1.0 - u, 0.0), 0.85);
-  float blades = ss(0.020, -0.020, (abs(sector) - (sector >= 0.0 ? wPos : wNeg)) * max(ri, 0.20)) * ss(0.18, 0.24, ri) * ss(0.95, 0.89, ri);
+  float wArm = 0.140 * pow(max(1.0 - u, 0.0), 0.75) + 0.018;
+  float arms = ss(0.018, -0.018, (abs(sector) - wArm) * max(ri, 0.30)) * ss(0.30, 0.35, ri) * ss(0.95, 0.91, ri);
   float orbs = 0.0;
   for(int i = 0; i < 3; i++){
-    float a = rot + float(i) * TAU / 3.0 + 1.15;
-    vec2 oc = 0.64 * vec2(cos(a), sin(a));
-    orbs = max(orbs, ss(0.145, 0.105, length(iq - oc)));
+    float a = rot + float(i) * (TAU / 3.0) + 0.7156;
+    orbs = max(orbs, ss(0.128, 0.098, length(iq - 0.555 * vec2(cos(a), sin(a)))));
   }
-  float pattern = clamp(max(max(blades, orbs), max(ss(0.27, 0.21, ri), ss(0.89, 0.95, ri))), 0.0, 1.0);
-  c += uHot * 0.42 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
+  float pattern = clamp(max(max(max(pupil, midRing), max(arms, orbs)), ss(0.915, 0.955, ri)), 0.0, 1.0);
+  c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
   c = mix(c, vec3(0.0), pattern);
-  c = mix(c, mix(uMain, uHot, 0.55) * 1.4, ss(0.12, 0.07, ri));
   return c;
 }
 #elif EYE_ID == 17
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   float rot = -uSpin * 0.95;
-  vec3 c = sharinganBase(iq, ri, phi, 1.26);
+  vec2 cs = vec2(cos(phi), sin(phi));
+  float f1 = noise(cs * 28.0 + vec2(ri * 2.4, 0.0));
+  float f2 = noise(cs * 64.0 + vec2(0.0, ri * 3.5) + 7.3);
+  vec3 c = mix(mix(uMain, uHot, 0.05) * 1.14, uMain * 0.96, ss(0.36, 0.86, ri));
+  c *= 0.89 + 0.13 * f1 + 0.07 * f2;
   float tris = 0.0;
   for(int i = 0; i < 3; i++){
-    vec2 q = rot2(iq, rot + float(i) * TAU / 3.0);
-    float halfW = max(0.0, (0.93 - q.x) * 0.66);
-    tris = max(tris, ss(halfW + 0.025, halfW - 0.02, abs(q.y)) * ss(0.38, 0.43, q.x) * ss(0.95, 0.90, q.x));
+    vec2 q = rot2(iq, -(rot + PI * 0.5 + float(i) * (TAU / 3.0)));
+    float halfW = max(0.0, (0.88 - q.x) * 0.56);
+    tris = max(tris, ss(halfW + 0.020, halfW - 0.018, abs(q.y)) * ss(0.45, 0.49, q.x) * ss(0.89, 0.86, q.x));
   }
-  float pattern = clamp(max(max(ss(0.46, 0.40, ri), tris), ss(0.89, 0.96, ri)), 0.0, 1.0);
-  c += uHot * 0.42 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
+  float thinRing = ss(0.024, 0.008, abs(ri - 0.715)) * 0.72;
+  float pattern = clamp(max(max(ss(0.565, 0.535, ri), tris), max(thinRing, ss(0.915, 0.955, ri))), 0.0, 1.0);
+  c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
   c = mix(c, vec3(0.0), pattern);
   return c;
 }
@@ -995,13 +1015,17 @@ vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
 }
 #elif EYE_ID == 26
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
-  vec3 c = sharinganBase(iq, ri, phi, 1.24);
-  c += uHot * 0.35 * ringf(ri, 0.50, 0.22);
+  vec2 cs = vec2(cos(phi), sin(phi));
+  float f1 = noise(cs * 28.0 + vec2(ri * 2.4, 0.0));
+  float f2 = noise(cs * 64.0 + vec2(0.0, ri * 3.5) + 7.3);
+  vec3 c = mix(mix(uMain, uHot, 0.08) * 1.14, uMain * 0.94, ss(0.32, 0.86, ri));
+  c *= 0.88 + 0.14 * f1 + 0.08 * f2;
+  c = mix(c, uDeep * 0.12, ss(0.86, 0.98, ri) * 0.94);
   float hSlit = mix(0.22, 0.14, clamp((0.16 - uSlit) * 6.0, 0.0, 1.0));
   float d = length(vec2(iq.x / 0.74, iq.y / hSlit));
   float pm = ss(1.05, 0.88, d);
+  c += mix(uMain, uHot, 0.25) * 0.35 * ringf(d, 1.06, 0.16) * (1.0 - pm);
   c = mix(c, vec3(0.0), pm);
-  c += uHot * 0.85 * ringf(d, 1.06, 0.16) * (1.0 - pm);
   return c;
 }
 #elif EYE_ID == 27
@@ -1064,39 +1088,51 @@ vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
 #elif EYE_ID == 31
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   float rot = -uSpin * 1.00;
-  vec3 c = sharinganBase(iq, ri, phi, 1.26);
+  vec2 cs = vec2(cos(phi), sin(phi));
+  float f1 = noise(cs * 28.0 + vec2(ri * 2.4, 0.0));
+  float f2 = noise(cs * 64.0 + vec2(0.0, ri * 3.5) + 7.3);
+  vec3 c = mix(mix(uMain, uHot, 0.05) * 1.14, uMain * 0.96, ss(0.36, 0.86, ri));
+  c *= 0.89 + 0.13 * f1 + 0.07 * f2;
   float sec = abs(mod(phi - rot + PI / 4.0, TAU / 4.0) - PI / 4.0);
   float u = clamp((ri - 0.20) / 0.74, 0.0, 1.0);
   float arms = ss(0.020, -0.020, (sec - 0.24 * pow(max(1.0 - u, 0.0), 0.72)) * max(ri, 0.20)) * ss(0.95, 0.89, ri);
-  float pattern = clamp(max(max(arms, ringf(ri, 0.50, 0.048)), max(ss(0.26, 0.20, ri), ss(0.89, 0.96, ri))), 0.0, 1.0);
-  c += uHot * 0.42 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
+  float pattern = clamp(max(max(arms, ringf(ri, 0.50, 0.048)), max(ss(0.26, 0.20, ri), ss(0.90, 0.955, ri))), 0.0, 1.0);
+  c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
   c = mix(c, vec3(0.0), pattern);
-  c = mix(c, mix(uMain, uHot, 0.55) * 1.42, ss(0.12, 0.07, ri));
+  c = mix(c, mix(uMain, uHot, 0.08) * 1.15, ss(0.12, 0.07, ri));
   return c;
 }
 #elif EYE_ID == 32
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   float rot = -uSpin * 1.05;
-  vec3 c = sharinganBase(iq, ri, phi, 1.26);
+  vec2 cs = vec2(cos(phi), sin(phi));
+  float f1 = noise(cs * 28.0 + vec2(ri * 2.4, 0.0));
+  float f2 = noise(cs * 64.0 + vec2(0.0, ri * 3.5) + 7.3);
+  vec3 c = mix(mix(uMain, uHot, 0.05) * 1.14, uMain * 0.96, ss(0.36, 0.86, ri));
+  c *= 0.89 + 0.13 * f1 + 0.07 * f2;
   float sec = abs(mod(phi - rot + PI / 3.0, TAU / 3.0) - PI / 3.0);
   float arcs = ss(0.58, 0.50, sec) * ss(0.46, 0.52, ri) * ss(0.82, 0.76, ri);
-  float pattern = clamp(max(max(arcs, ss(0.38, 0.32, ri)), ss(0.89, 0.96, ri)), 0.0, 1.0);
-  c += uHot * 0.40 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
+  float pattern = clamp(max(max(arcs, ss(0.38, 0.32, ri)), ss(0.90, 0.955, ri)), 0.0, 1.0);
+  c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
   c = mix(c, vec3(0.0), pattern);
-  c = mix(c, mix(uMain, uHot, 0.55) * 1.4, ss(0.14, 0.08, ri));
+  c = mix(c, mix(uMain, uHot, 0.08) * 1.15, ss(0.14, 0.08, ri));
   return c;
 }
 #elif EYE_ID == 33
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   float rot = -uSpin * 1.15;
-  vec3 c = sharinganBase(iq, ri, phi, 1.30);
+  vec2 cs = vec2(cos(phi), sin(phi));
+  float f1 = noise(cs * 28.0 + vec2(ri * 2.4, 0.0));
+  float f2 = noise(cs * 64.0 + vec2(0.0, ri * 3.5) + 7.3);
+  vec3 c = mix(mix(uMain, uHot, 0.05) * 1.14, uMain * 0.96, ss(0.36, 0.86, ri));
+  c *= 0.89 + 0.13 * f1 + 0.07 * f2;
   float sec = abs(mod(phi - rot + PI / 3.0, TAU / 3.0) - PI / 3.0);
   float slitGap = 0.085 / max(ri, 0.22);
   float fans = ss(slitGap, slitGap + 0.055, sec) * ss(0.22, 0.28, ri) * ss(0.92, 0.85, ri);
-  float pattern = clamp(max(fans, ss(0.90, 0.96, ri)), 0.0, 1.0);
-  c += uHot * 0.45 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
+  float pattern = clamp(max(fans, ss(0.90, 0.955, ri)), 0.0, 1.0);
+  c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
   c = mix(c, vec3(0.0), pattern);
-  c = mix(c, mix(uMain, uHot, 0.55) * 1.45, ss(0.15, 0.09, ri));
+  c = mix(c, mix(uMain, uHot, 0.08) * 1.15, ss(0.15, 0.09, ri));
   return c;
 }
 #elif EYE_ID == 34
@@ -1189,19 +1225,28 @@ vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
 }
 #elif EYE_ID == 44
 // 44: Lelouch, Geass (Code Geass): violet iris with the red winged Geass sigil
+float geassSeg(vec2 p, vec2 a, vec2 b, float w0, float w1){
+  vec2 ab = b - a;
+  float t = clamp(dot(p - a, ab) / (dot(ab, ab) + 1e-6), 0.0, 1.0);
+  return length(p - (a + ab * t)) - mix(w0, w1, t);
+}
 vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   vec2 cs = vec2(cos(phi), sin(phi));
-  vec3 base = mix(vec3(0.55, 0.22, 0.95) * 1.05, vec3(0.20, 0.06, 0.42), ss(0.20, 0.92, ri)) * (0.84 + 0.22 * noise(cs * 28.0));
-  base = mix(base, vec3(0.03, 0.0, 0.08), ss(0.25, 0.16, ri));
-  // Geass sigil: symmetric V-shaped body with upturned wings
-  vec2 q = vec2(abs(iq.x), iq.y);
-  float vBody = abs(q.x * 1.35 - (q.y + 0.56)) * step(-0.58, q.y) * step(q.y, 0.08) + (1.0 - step(-0.58, q.y) * step(q.y, 0.08));
-  float wingY = 0.05 + 0.48 * pow(clamp((q.x - 0.12) / 0.68, 0.0, 1.0), 1.35) - 0.16 * sin(clamp(q.x / 0.78, 0.0, 1.0) * PI);
-  float wing = (abs(q.y - wingY) / 0.075) + max(q.x - 0.78, 0.0) * 10.0 + max(0.08 - q.x, 0.0) * 10.0;
-  float crown = length((q - vec2(0.0, 0.24)) * vec2(1.4, 2.2));
-  float sig = max(max(ss(0.11, 0.04, vBody), ss(1.15, 0.35, wing)), ss(0.22, 0.10, crown) * step(0.14, q.y));
-  vec3 geassRed = vec3(1.0, 0.06, 0.14) * (1.55 + 0.35 * sin(uTime * 4.0));
-  vec3 c = mix(base, geassRed, sig);
+  vec3 base = mix(vec3(0.46, 0.16, 0.82) * 0.92, vec3(0.16, 0.04, 0.34), ss(0.20, 0.92, ri)) * (0.86 + 0.18 * noise(cs * 28.0));
+  base = mix(base, vec3(0.03, 0.0, 0.08), ss(0.24, 0.15, ri));
+  vec2 q = vec2(abs(iq.x), iq.y) / 0.86;
+  float d = geassSeg(q, vec2(0.00, -0.42), vec2(0.25, -0.25), 0.130, 0.115);
+  d = min(d, geassSeg(q, vec2(0.25, -0.25), vec2(0.33,  0.14), 0.115, 0.095));
+  d = min(d, geassSeg(q, vec2(0.33,  0.14), vec2(0.54,  0.34), 0.095, 0.072));
+  d = min(d, geassSeg(q, vec2(0.54,  0.34), vec2(0.92,  0.54), 0.072, 0.012));
+  d = min(d, geassSeg(q, vec2(0.00, -0.58), vec2(0.09, -0.40), 0.014, 0.105));
+  float uHole = length(vec2(q.x, (q.y - 0.16) * 0.66)) - 0.235;
+  d = max(d, -uHole);
+  float sig = ss(0.028, -0.022, d);
+  float glow = exp(-max(d, 0.0) * 8.5) * 0.35;
+  vec3 geassRed = vec3(1.16, 0.10, 0.22) * (1.02 + 0.10 * sin(uTime * 4.0));
+  vec3 c = base + geassRed * glow;
+  c = mix(c, geassRed, sig);
   c *= mix(1.0, 0.08, ss(0.90, 0.99, ri));
   return c;
 }
@@ -8250,7 +8295,7 @@ const EYES = [
   {id:'hagoromo-ms',        shader:34, cat:'Mangekyo Sharingan',  title:'MANGEKYO',         name:'Hagoromo',             sub:'HAGOROMO · SAGE MANGEKYO',       theme:'crimson',   pupil:0.20, stress:0.75, aura:0.85, drip:0.0,  void:0,   sing:0.30, crack:0.35, temple:0,   open:1.04},
   // Eternal Mangekyo Sharingan (2)
   {id:'sasuke-ems',         shader:11, cat:'Eternal Mangekyo',    title:'ETERNAL MANGEKYO', name:'Sasuke EMS',           sub:'SASUKE · ETERNAL MANGEKYO',      theme:'crimson',   pupil:0.22, stress:1.00, aura:1.00, drip:0.60, void:0,   sing:0.55, crack:0.30, temple:0,   open:1.08},
-  {id:'madara-ems',         shader:12, cat:'Eternal Mangekyo',    title:'ETERNAL MANGEKYO', name:'Madara EMS',           sub:'MADARA · ETERNAL MANGEKYO',      theme:'crimson',   pupil:0.22, stress:1.00, aura:1.00, drip:0.0,  void:1,   sing:0.45, crack:0.35, temple:0,   open:1.08},
+  {id:'madara-ems',         shader:12, cat:'Eternal Mangekyo',    title:'ETERNAL MANGEKYO', name:'Madara EMS',           sub:'MADARA · ETERNAL MANGEKYO',      theme:'crimson',   pupil:0.22, stress:1.00, aura:1.00, drip:0.0,  void:0,   sing:0.45, crack:0.35, temple:0,   open:1.08},
   // Rinnegan & Variants (6)
   {id:'rinnegan',           shader:13, cat:'Rinnegan',            title:'RINNEGAN',         name:'Rinnegan',             sub:'SAMSARA · SIX PATHS',            theme:'rinnegan',  pupil:0.15, stress:0.30, aura:0.85, drip:0.0,  void:0,   sing:0.30, crack:0.0,  temple:0,   open:1.04},
   {id:'sasuke-rinnegan',    shader:14, cat:'Rinnegan',            title:'RINNEGAN',         name:'Sasuke 6-Tomoe',       sub:'SASUKE · SIX-TOMOE RINNEGAN',    theme:'rinnegan',  pupil:0.15, stress:0.45, aura:0.95, drip:0.0,  void:0,   sing:0.45, crack:0.0,  temple:0,   open:1.06},

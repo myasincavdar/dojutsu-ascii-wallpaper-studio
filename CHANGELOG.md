@@ -1,5 +1,27 @@
 # Changelog
 
+## v11.3
+
+### Eyes
+
+- Thirteen eyes are drawn again with shapes closer to the anime.
+  - Obito / Kakashi: three blades that bend into hooks along the outer ring.
+  - Madara: three rings joined by a circle.
+  - Madara's Eternal Mangekyo: Madara's rings with three short bars out to the rim.
+  - Izuna: three straight bars out from the pupil.
+  - Fugaku: three curved arms from a ring around the pupil, each with a dot beside it.
+  - Shin: three triangle points around a large black center.
+  - Sarada: eight points on the outer half of the iris around the pupil.
+  - Indra, Naka, Baru and Rai keep their patterns.
+  - Ketsuryugan: the glow around the slit pupil is softer and the edge of the iris is darker.
+  - Geass: the red bird-shaped sigil.
+- The iris of these Mangekyo is a deeper red with a dimmer center, like Itachi's since v11.1.
+- Madara's Eternal Mangekyo has a white sclera instead of a black one, like Sasuke's.
+
+### Previews
+
+- The Geass image in the README shows the new sigil.
+
 ## v11.2
 
 ### Studio
