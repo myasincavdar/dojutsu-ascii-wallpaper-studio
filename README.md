@@ -94,8 +94,9 @@ Every eye is listed in [The eyes](#the-eyes). You can try all of them in the [we
   - a desktop clock (24-hour or 12-hour), the playing track and album-art colors (Lively), a day eye and a night eye,
     a sleep mode that drops to 12 FPS while the mouse is idle, and an OLED care mode that moves the picture a few
     pixels over time and dims the title and clock
-  - reaction to system audio (Wallpaper Engine, the Lively Reactive edition or the browser microphone) and to CPU / GPU
-    load (Lively Reactive edition), both in beta, and synthesized sound effects
+  - reaction to system audio (Wallpaper Engine, the Lively Reactive edition or the browser microphone): bass drives the
+    spin, the glow and shock waves, voices and melody the flames, at any volume and with a sensitivity setting
+  - reaction to CPU / GPU load above the usual level (Lively Reactive edition), and synthesized sound effects
   - RGB keyboard and LED sync through a local bridge (OpenRGB, Razer Chroma, SteelSeries GG, WLED), with the left and
     right eye on the two halves of the keyboard (beta)
   - character sets (ASCII, katakana, Braille, binary) and a high-contrast manga filter

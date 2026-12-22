@@ -34,10 +34,38 @@ Dual-eye mode is no longer marked as beta.
   changed.
 - Scripting: `castJutsu('left')` and `castJutsu('right')`; the `jutsuCast` event has a `side`.
 
+### Audio reaction
+
+Audio reaction is no longer marked as beta.
+
+- It works at any volume. Levels are measured against the loudest ones of the last seconds. Before, a fixed limit was
+  used: quiet music gave no beats, and in Wallpaper Engine even loud music gave few.
+- A beat is a quick rise of the bass. A steady loud bass no longer gives a beat three times a second, and voices give
+  none.
+- Voices and melody drive the flames, bass the spin, the glow and the shock waves.
+- New option *Audio sensitivity* (25 to 200 %) in the Studio, Wallpaper Engine and the Lively Reactive edition.
+- The Studio shows below this option whether sound arrives, with one bar for the bass and one for voices and melody.
+- The levels rise and fall smoothly at every frame rate, also when the option is turned off.
+- The effect ends when the sound ends, also when the host keeps sending its last reading.
+- The shock waves of beats are at least 0.7 s apart and no longer cut off the wave of a click. With reduced motion or
+  while the eye sleeps there are none.
+- Browser microphone: speech filters are off, so music comes through, and a microphone that is unplugged turns itself
+  off. In a browser, a message says that the microphone has to be turned on too.
+
+### CPU / GPU reaction
+
+CPU / GPU reaction is no longer marked as beta.
+
+- The effect rises and falls slowly. Before, it jumped with every reading, and Lively sends one only every few seconds.
+- Only load above the usual level counts, for the CPU and the GPU separately, because drawing the wallpaper is part of the
+  GPU load. A single busy reading does not count.
+- The effect ends when the readings stop. A broken reading is ignored; before, it could stop the pattern until a restart.
+
 ### Clicks and jutsu
 
-- Fast clicks no longer stop the picture when the shader of the next eye is not ready yet: the eye on screen stays until
-  it is.
+- Fast clicks no longer stop the picture while the shader of the next eye is compiled: the eye on screen stays until it is
+  ready. The first time an eye or a jutsu is shown on a computer, the graphics driver can still pause the picture for 0.1
+  to 0.3 s.
 - *Random* click mode always shows another eye. Before, a click sometimes changed nothing when the playlist was short.
 - Jutsu that follow the gaze, such as Amaterasu, keep their place when the size of the screen changes and in the 4K
   desktop PNG.

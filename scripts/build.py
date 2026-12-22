@@ -51,7 +51,7 @@ LIVELY_TYPE_WEB = 1
 LIVELY_TYPE_WEBAUDIO = 2
 LIVELY_ARGUMENTS = "--system-nowplaying --pause-event true"
 LIVELY_REACTIVE_ARGUMENTS = "--system-information --system-nowplaying --pause-event true"
-LIVELY_REACTIVE_ONLY_PROPS = ("audioReactive", "systemStress")
+LIVELY_REACTIVE_ONLY_PROPS = ("audioReactive", "audioSens", "systemStress")
 LIVELY_ZIP = "DOJUTSU-STUDIO-Lively.zip"
 LIVELY_REACTIVE_ZIP = "DOJUTSU-STUDIO-Lively-Reactive.zip"
 WE_ZIP = "DOJUTSU-STUDIO-WallpaperEngine.zip"
@@ -97,6 +97,7 @@ WE_CONDITIONS = {
     "dayStartHour": "dayNightMode.value == true",
     "nightStartHour": "dayNightMode.value == true",
     "sleepSeconds": "sleepMode.value == true",
+    "audioSens": "audioReactive.value == true",
 }
 
 # Wallpaper Engine shows no help text, so a label says what it needs to: its own FPS setting is the upper limit
@@ -482,6 +483,7 @@ def build_config_json(data: dict) -> dict:
             "nightStartHour": "0..23 hour when Night eye activates (when dayNightMode is true)",
             "clock12h": "true = 12-hour clock (9:41:05 PM), false = 24-hour clock (21:41:05)",
             "eyeGap": "25..75 spacing (%) between the eyes in dualEye mode (48 = default; higher for ultrawide/dual monitor)",
+            "audioSens": "25..200 sensitivity (%) of the audio reaction (100 = default); the volume does not matter",
             "sleepMode": "Auto-close eye and drop to 12 FPS after sleepSeconds of mouse inactivity",
             "availableEyes": [e["id"] for e in data["eyes"]],
             "availableThemes": [t["id"] for t in data["themes"]],
@@ -508,11 +510,11 @@ def store_description(host: str, reactive: bool = False) -> str:
     panel = "Lively's Customise panel" if lively else "Wallpaper Engine's properties"
     extras = "a desktop clock, the playing track, a day eye and a night eye" if lively else         "a desktop clock, a day eye and a night eye"
     if reactive:
-        audio = "reaction to system audio and CPU / GPU load (beta)"
+        audio = "reaction to system audio and CPU / GPU load"
     elif lively:
-        audio = "in the Reactive edition, reaction to system audio and CPU / GPU load (beta)"
+        audio = "in the Reactive edition, reaction to system audio and CPU / GPU load"
     else:
-        audio = "reaction to the audio playing on the PC (beta)"
+        audio = "reaction to the audio playing on the PC"
     paras.append("\n".join([
         "- Click to switch to the next eye, with a short morph between the two.",
         "- Hold the left mouse button for half a second to cast the eye's jutsu: Amaterasu, Tsukuyomi, Susanoo, Kamui, "
@@ -806,14 +808,15 @@ def build_lively_properties(data: dict) -> dict:
         "sleepSeconds": {"type": "slider", "text": "Sleep idle delay (sec)", "help": "Seconds without mouse movement before the eye closes", "value": 45, "min": 15, "max": 300, "step": 5},
         "audioReactive": {
             "type": "checkbox",
-            "text": "Audio reactive mode (beta)",
-            "help": "Spin, flames and shock waves follow the system audio (off by default). Beta: it works and is still being improved.",
+            "text": "Audio reactive mode",
+            "help": "The eyes follow the system audio at any volume: bass drives spin, glow and shock waves, voices and melody the flames (off by default)",
             "value": False,
         },
+        "audioSens": {"type": "slider", "text": "Audio sensitivity (%)", "help": "How strongly the eyes follow the sound and how easily a beat counts. The volume does not matter", "value": 100, "min": 25, "max": 200, "step": 5},
         "systemStress": {
             "type": "checkbox",
-            "text": "System CPU/GPU stress reactive (beta)",
-            "help": "More veins, flames and spin when the PC is busy (Lively, off by default). Beta: it works and is still being improved.",
+            "text": "System CPU/GPU stress reactive",
+            "help": "More veins, flames and spin when the PC is busier than usual (Lively, off by default)",
             "value": False,
         },
         "soundFx": {

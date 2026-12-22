@@ -268,8 +268,8 @@ def run_static_checks() -> list[str]:
     second_eyes = BUILD.parse_index_html()["lively_second_eyes"]
     assert second_eyes[0] == "mirror" and len(second_eyes) == len(set(second_eyes)) == EXPECTED_EYES + 1, \
         "LIVELY_SECOND_EYES must list 'mirror' and every eye once"
-    assert set(r_props) - set(lprops) == {"audioReactive", "systemStress"} and set(lprops) <= set(r_props), \
-        "Reactive edition must offer exactly the standard controls + audioReactive + systemStress"
+    assert set(r_props) - set(lprops) == {"audioReactive", "audioSens", "systemStress"} and set(lprops) <= set(r_props), \
+        "Reactive edition must offer exactly the standard controls + audioReactive + audioSens + systemStress"
     assert list(r_props)[-1] == list(lprops)[-1] == "resetDefaults", "Lively Reset button must stay last"
     assert we_proj["preview"] == "preview.gif" and we_proj["general"].get("supportsaudioprocessing") is True
     for k, spec in we_props.items():
@@ -285,8 +285,8 @@ def run_static_checks() -> list[str]:
     assert "innerHTML" not in gallery_html, "Unexpected innerHTML usage in gallery.html"
     assert len(cfg["playlist"]) == EXPECTED_EYES, f"Expected {EXPECTED_EYES} eyes in config.json playlist, got {len(cfg['playlist'])}"
     assert len(cfg["_help"]["availableEyes"]) == EXPECTED_EYES
-    assert len(lprops) == 47 and len(r_props) == 49, f"Expected 47 (+2 Reactive) Lively props, got {len(lprops)} / {len(r_props)}"
-    assert len(we_props) == 46, f"Expected 46 WE props, got {len(we_props)}"
+    assert len(lprops) == 47 and len(r_props) == 50, f"Expected 47 (+3 Reactive) Lively props, got {len(lprops)} / {len(r_props)}"
+    assert len(we_props) == 47, f"Expected 47 WE props, got {len(we_props)}"
     assert len(lprops["singleEye"]["items"]) == EXPECTED_EYES + 1, "singleEye must have Auto + every eye"
     assert len(we_props["singleEye"]["options"]) == EXPECTED_EYES + 1
 
@@ -370,7 +370,7 @@ def run_static_checks() -> list[str]:
 
     notes.append(f"STATIC OK: {len(required)} required files | SHA-256 synced (studio <-> WE <-> 3 ZIPs) | no file > 100 MB")
     notes.append("COMPLIANCE OK: CSP active | 0 innerHTML | 0 prompt() | LICENSE+NOTICE shipped in every package")
-    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 47 (+2 Reactive) Lively & 46 WE props wired | {len(OPTIONAL_BOOLS)} optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
+    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 47 (+3 Reactive) Lively & 47 WE props wired | {len(OPTIONAL_BOOLS)} optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
     return notes
 
 
@@ -1073,7 +1073,8 @@ def run_runtime_checks() -> list[str]:
                 dualPreset: { value: 1 },
                 singleEye: { value: 0 },
                 jutsuOverride: { value: 1 },
-                audioReactive: { value: true }
+                audioReactive: { value: true },
+                audioSens: { value: 100 }
               });
               await new Promise(r => setTimeout(r, 150));
               const batchDualOk = window.DOJUTSU.cfg.dualEye === true && window.DOJUTSU.cfg.secondEye === 'sasuke-rinnegan';
@@ -1093,17 +1094,19 @@ def run_runtime_checks() -> list[str]:
               const livelyResumed = window.DOJUTSU._stats().running === true && window.DOJUTSU._stats().paused === false;
 
               // 4) WE stereo audio (128 floats: 0..63 left = 0, 64..127 right = 0.9) must raise audioBass
+              for (let i = 0; i < 80; i++) window.DOJUTSU.step(0.1);   // the flat noise of Test E no longer counts as the loudest level
               window.DOJUTSU.state.audioBass = 0;
               const stereo = new Array(128).fill(0);
               for (let i = 64; i < 73; i++) stereo[i] = 0.9;
               window.DOJUTSU._audio(stereo, true);
+              window.DOJUTSU.step(0.05);
               const stereoOk = window.DOJUTSU.state.audioBass > 0.3;
 
               window.DOJUTSU.resetDefaults();
               return { batchDualOk, batchGlowOk, batchJutsuOk, wePaused, weResumed, livelyPaused, livelyResumed, stereoOk };
             }""")
             assert all(host_res.values()), f"Lively/WE deep integration check failed: {host_res}"
-            notes.append("HOOKS OK: 49 Lively + 46 WE props | batch precedence | WE & Lively pause/resume stops the loop | WE stereo audio")
+            notes.append("HOOKS OK: 50 Lively + 47 WE props | batch precedence | WE & Lively pause/resume stops the loop | WE stereo audio")
 
             # ---- Test E3: 4K desktop and mobile PNG export, canvas restored afterwards ----
             export_res = page.evaluate("""() => {
@@ -1264,7 +1267,7 @@ def run_runtime_checks() -> list[str]:
               D.prop('audioReactive', true); D.state.audioBass = 0;
               const loud = new Array(128).fill(0); for (let i = 0; i < 9; i++){ loud[i] = 3.0; loud[i + 64] = 3.0; }
               D._audio(loud, 'we'); // WE values can be above 1.0 and must not be taken for 0..255 bytes
-              out.loudAudio = D.state.audioBass > 1.0;
+              D.step(0.05); out.loudAudio = D.state.audioBass > 0.3;
               D.setPlaylist(['one-tomoe', 'two-tomoe', 'three-tomoe', 'itachi-ms']);
               D.setEye('three-tomoe', true);
               D.openConfig(true);
@@ -1700,9 +1703,10 @@ def run_runtime_checks() -> list[str]:
             jp.evaluate("() => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig({jutsuOn: false}); for(let k = 0; k < 400; k++) D.step(1 / 30); }")
             jp.keyboard.press("j")
             off_all = jp.evaluate("() => window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting")
-            jp.evaluate("() => window.DOJUTSU.applyConfig({jutsuOn: true})")
+            # Reading a pixel waits until the GPU has drawn the thousands of frames of this test; before that the browser shows no new ones
+            jp.evaluate("() => { window.DOJUTSU.applyConfig({jutsuOn: true}); const gl = document.querySelector('canvas').getContext('webgl2'); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }")
             jp.keyboard.press("c")
-            # wait until the panel has slid fully in (a busy GPU can stretch the transition)
+            # wait until the panel has slid fully in
             jp.wait_for_function("() => { const r = document.getElementById('panel').getBoundingClientRect(); return Math.abs(r.right - innerWidth) < 1.5; }", timeout=4000 * SLOW)
             spot = jp.evaluate("""() => { const b = document.querySelector('#panel .p-body');
               const t = [...b.querySelectorAll('.sec-title')].map(e => e.getBoundingClientRect()).find(r => r.top > 200 && r.bottom < 340);
@@ -1998,6 +2002,125 @@ def run_runtime_checks() -> list[str]:
             assert not k2_failed, f"Dual-eye mode: {k2_failed}\n{k2}\n{moved} {in_png} {tall} {live}"
             assert not kerrors, "Errors in dual-eye mode:\n" + "\n".join(kerrors[:10])
             notes.append(f"DUAL-EYE EDGE CASES OK: {len(k2_checks)} checks | " + " | ".join(k2_checks))
+
+            # ---- Test L: audio and CPU / GPU reaction (any volume, steady sounds, silence, stalled feeds) ----
+            kctx, kp = k_page(640, 360)
+            kp.evaluate("""() => { const D = DOJUTSU, S = D.state;
+              // The levels a host sends, src: 'lively' (raw FFT amplitudes, 20 per second) or 'we' (levels per channel, 30 per second)
+              window.bins = (src, bass, mid) => { const a = new Array(128).fill(0), j = () => 1 + (Math.random() - 0.5) * 1e-3;   // no two readings of real sound are equal
+                if(src === 'we') for(const c of [0, 64]){ for(let i = 0; i < 6; i++) a[c + i] = bass * j(); for(let i = 9; i < 37; i++) a[c + i] = mid * j(); }
+                else { for(let i = 1; i < 7; i++) a[i] = bass * j(); for(let i = 10; i < 61; i++) a[i] = mid * j(); }
+                return a; };
+              window.kick = (t, period) => Math.max(0, 1 - (t % period) / 0.2);
+              // Plays sound(t) -> [bass, mid] for sec seconds; returns the beats, the largest and the last level
+              window.play = (src, sec, sound, fps = 60) => { const rate = src === 'we' ? 30 : 20, r = {beats: [], waves: [], bass: [], mid: [], steps: []}; let n = 0, last = S.lastBeat, spin = S.spin;
+                for(let k = 0; k < sec * fps; k++){ const t = k / fps, w = new Set(S.shocks);
+                  for(; n / rate <= t; n++){ const v = sound(n / rate); if(v) D._audio(Array.isArray(v[0]) ? v[0] : bins(src, v[0], v[1]), src); }
+                  D.step(1 / fps); if(S.lastBeat !== last){ last = S.lastBeat; r.beats.push(+t.toFixed(2)); }
+                  for(const s of S.shocks) if(!w.has(s)) r.waves.push(+t.toFixed(2));
+                  r.bass.push(S.audioBass); r.mid.push(S.audioMid); }
+                return r; };
+              window.fresh = (cfg) => { D.resetDefaults(); D.applyConfig(Object.assign({audioReactive: true, clickMode: 'single'}, cfg)); D.step(0.05); for(let i = 0; i < 60; i++) D.step(0.1); };
+              window.max = (a) => Math.max(...a); window.tail = (a, n) => a.slice(-n);
+            }""")
+            snd = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, out = {beats: {}, levels: {}}, song = (v) => (t) => [v * kick(t, 0.5), v * 0.07];
+              for(const src of ['lively', 'we']) for(const v of [6, 1, 0.1, 0.03]){ fresh(); const r = play(src, 8, song(v)); out.beats[src + ' ' + v] = r.beats.length; out.levels[src + ' ' + v] = max(r.bass); }
+              fresh(); out.bassUnderKick = play('lively', 8, t => [0.6 + 0.8 * kick(t, 0.5), 0.07]).beats.length;
+              fresh(); out.fast = play('lively', 8, t => [0.2 + kick(t, 60 / 174), 0.07]).beats.length;
+              fresh(); out.fps15 = play('lively', 8, song(1), 15).beats.length;
+              fresh(); let r = play('lively', 8, t => [2, 0.2]); out.steady = [r.beats.length, max(tail(r.bass, 60)) - Math.min(...tail(r.bass, 60)), tail(r.bass, 1)[0]];
+              fresh(); r = play('we', 5, t => [0, 0]); out.silence = [r.beats.length, max(r.bass), max(r.mid)];
+              fresh(); r = play('we', 5, t => [5e-5 * Math.random(), 5e-5 * Math.random()]); out.hiss = [r.beats.length, max(r.bass)];
+              fresh(); r = play('lively', 8, t => [0.02 * Math.random(), 0.5 * Math.random()]); out.voice = [r.beats.length, max(tail(r.mid, 120)), max(tail(r.bass, 120))];
+              fresh(); r = play('lively', 8, t => [kick(t, 0.5), 0.005]); out.drums = max(tail(r.mid, 120));
+              fresh(); out.weTone = max(tail(play('we', 8, t => [1, 0.115 + Math.random() * 1e-4]).mid, 60)); // a pure bass tone, as measured in Wallpaper Engine
+              fresh(); play('lively', 6, song(2)); r = play('lively', 12, song(0.2)); out.quieter = r.beats.filter(t => t >= 6).length;
+              // The sound stops: Lively sends its last reading again and again, or the feed ends
+              fresh(); play('lively', 4, song(1)); const held = bins('lively', 1, 0.3); r = play('lively', 2, () => [held]); out.held = tail(r.bass.concat(r.mid), 1)[0] + tail(r.bass, 1)[0];
+              fresh(); play('lively', 4, song(1)); r = play('lively', 2, () => null); out.stopped = tail(r.bass, 1)[0] + tail(r.mid, 1)[0];
+              // Broken readings
+              fresh(); for(const a of [[NaN, 1, 'x', null, undefined, -5, Infinity], [], null, new Array(128).fill(NaN), new Float32Array(4)]){ D._audio(a, 'lively'); D._audio(a, 'we'); D.step(0.05); } out.broken = [S.audioBass, S.audioMid, S.spin].every(Number.isFinite);
+              fresh(); D._audio(bins('lively', 1e30, 1e30), 'lively'); D.step(0.05); out.absurd = play('lively', 40, song(1)).beats.filter(t => t > 30).length;
+              const lev = (audioSens) => { fresh({audioSens}); return max(tail(play('lively', 6, song(1)).bass, 60)); }; out.sens = [lev(50), lev(100), lev(200)]; D.applyConfig({audioSens: 9999}); out.sensRange = [D.cfg.audioSens]; D.applyConfig({audioSens: 1}); out.sensRange.push(D.cfg.audioSens);
+              // Turned off in the middle of a loud beat: the level goes down, it does not jump
+              fresh(); play('lively', 4.02, song(1)); const before = S.audioBass; D.applyConfig({audioReactive: false}); D.step(1 / 60); out.off = [before, S.audioBass]; for(let i = 0; i < 90; i++) D.step(1 / 60); out.off.push(S.audioBass);
+              // Beat waves leave room for the wave of a click, which stays until it has faded
+              fresh(); D.click(100, 100); D.step(1 / 60); const mine = S.shocks[S.shocks.length - 1]; r = play('lively', 1.9, t => [kick(t, 0.3), 0.2]); out.clickWave = S.shocks.includes(mine);
+              fresh(); r = play('lively', 8, song(1)); out.waveGap = Math.min(...r.waves.slice(1).map((t, i) => t - r.waves[i])); out.waves = r.waves.length;
+              // Nothing is left over from the time the wallpaper was paused
+              fresh(); window.livelyWallpaperPlaybackChanged({IsPaused: true}); D._audio(bins('lively', 5, 5), 'lively'); window.livelyWallpaperPlaybackChanged({IsPaused: false}); D.step(1 / 60); out.paused = S.audioBass;
+              return out; }""")
+            good = {
+                "every beat at every volume": all(14 <= n <= 17 for n in snd["beats"].values()),
+                "same strength at every volume": min(snd["levels"].values()) > 0.7 and max(snd["levels"].values()) - min(snd["levels"].values()) < 0.25,
+                "beats over a steady bass": 14 <= snd["bassUnderKick"] <= 17,
+                "fast music": 19 <= snd["fast"] <= 24,
+                "same beats at 15 FPS": 14 <= snd["fps15"] <= 17,
+                "steady bass is no beat": snd["steady"][0] <= 1 and snd["steady"][1] < 0.02 and 0.2 < snd["steady"][2] < 0.8,
+                "silence": max(snd["silence"]) < 1e-6 and snd["hiss"][0] == 0 and snd["hiss"][1] < 0.1,
+                "voices move the mid level only": snd["voice"][0] == 0 and snd["voice"][1] > 0.4 and snd["voice"][2] < 0.25 and snd["drums"] < 0.25 and snd["weTone"] < 0.55,
+                "a quieter song": snd["quieter"] >= 10,
+                "sound that stopped": snd["held"] < 0.02 and snd["stopped"] < 0.02,
+                "broken readings": snd["broken"] and snd["absurd"] >= 18,
+                "sensitivity": snd["sens"][0] < snd["sens"][1] * 0.8 and snd["sens"][2] > snd["sens"][1] * 1.2 and snd["sensRange"] == [200, 25],
+                "turning it off is smooth": snd["off"][0] > 0.4 and snd["off"][1] > snd["off"][0] * 0.7 and snd["off"][2] < 0.01,
+                "beat waves": snd["clickWave"] and snd["waves"] >= 6 and snd["waveGap"] >= 0.7,
+                "pause": snd["paused"] < 1e-6,
+            }
+            load = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, out = {};
+              // One reading every 2 s (Lively needs 4 to 6 s); returns the load as it is applied, 20 values per second
+              const run = (list) => { const r = []; for(const v of list){ if(v !== null) window.livelySystemInformation(typeof v === 'number' ? {CurrentCpu: v, CurrentGpu3D: 0} : v); for(let i = 0; i < 40; i++){ D.step(0.05); r.push(S.sysLoad); } } return r; };
+              const n = (v, k) => new Array(k).fill(v), start = () => { D.resetDefaults(); D.step(0.05); D.applyConfig({systemStress: true}); for(let i = 0; i < 80; i++) D.step(0.1); run(n(5, 3)); }, jump = (r) => Math.max(...r.slice(1).map((v, i) => Math.abs(v - r[i])));
+              start(); let r = run(n(100, 10)); out.rise = [r[1], r[r.length - 1], jump(r)]; r = run(n(5, 15)); out.fall = [r[1], r[r.length - 1], jump(r)];
+              start(); out.spike = Math.max(...run([5, 100, 5, 5, 5]));
+              D.resetDefaults(); D.step(0.05); D.applyConfig({systemStress: true}); r = run(n(48, 10)); out.constant = r[r.length - 1]; r = run(n(95, 10)); out.onTop = r[r.length - 1];
+              // A weak graphics card is always busy with the wallpaper; a CPU at work for minutes stays visible
+              const long = (v) => { start(); const r = run(n(v, 150)); return [Math.max(...r), r[r.length - 1]]; }; out.weakGpu = long({CurrentCpu: 5, CurrentGpu3D: 85}); out.longCpu = long(100);
+              // The first reading comes seconds after the option is on, readings can pause, and a sleeping wallpaper uses the GPU less
+              const busy = {CurrentCpu: 20, CurrentGpu3D: 89}; D.resetDefaults(); D.step(0.05); D.applyConfig({systemStress: true}); for(let i = 0; i < 100; i++) D.step(0.1);
+              out.usual = [Math.max(...run(n(busy, 15)))]; run(n(null, 15)); out.usual.push(Math.max(...run(n(busy, 15))));
+              for(let k = 0; k < 60; k++){ window.livelySystemInformation({CurrentCpu: 10, CurrentGpu3D: 55}); for(let i = 0; i < 20; i++){ S.asleep = true; D.step(0.1); } } out.usual.push(Math.max(...run(n(busy, 15))));
+              start(); run(n(100, 8)); r = run(n(null, 20)); out.stopped = r[r.length - 1];
+              start(); run(n(100, 8)); D.applyConfig({systemStress: false}); D.step(0.05); out.off = [S.sysLoad]; for(let i = 0; i < 300; i++) D.step(0.05); out.off.push(S.sysLoad); D.applyConfig({systemStress: true}); D.step(0.05); out.off.push(S.sysLoad);
+              start(); r = run(n('{"CurrentCpu": 3.5, "CurrentGpu3D": 180}', 10)); out.gpuText = r[r.length - 1];
+              start(); r = run([{CurrentCpu: 'NaN', CurrentGpu3D: 'NaN'}, {CurrentCpu: null}, {}, 'no json', '', null, [], {CurrentCpu: -40}, {CurrentCpu: Infinity}]); out.broken = [S.sysLoad, S.spin, S.aura].every(Number.isFinite) && Math.max(...r) < 0.05;
+              start(); r = run([...n(100, 8), ...n({CurrentCpu: 'NaN', CurrentGpu3D: 100}, 4)]); out.oneBroken = r[r.length - 1];
+              D.resetDefaults(); D.step(0.05); return out; }""")
+            good.update({
+                "load rises and falls slowly": load["rise"][0] < 0.1 and load["rise"][1] > 0.85 and load["rise"][2] < 0.05 and load["fall"][0] > 0.8 and load["fall"][1] < 0.05 and load["fall"][2] < 0.05,
+                "one busy reading": load["spike"] < 0.05,
+                "constant load, such as the wallpaper itself": load["constant"] < 0.05 and load["onTop"] > 0.8,
+                "a graphics card that is always busy, a CPU busy for minutes": load["weakGpu"][1] < 0.05 and load["longCpu"][1] > 0.8,
+                "usual load: late first reading, after a pause of the readings, after sleep": max(load["usual"]) < 0.1,
+                "load feed that stopped": load["stopped"] < 0.05,
+                "turning load off and on": load["off"][0] > 0.8 and load["off"][1] < 0.01 and load["off"][2] < 0.05,
+                "GPU load as text, above 100": load["gpuText"] > 0.85,
+                "broken load readings": load["broken"] and load["oneBroken"] > 0.8,
+            })
+            kctx.close()
+            kctx, kp = k_page(640, 360)
+            kp.emulate_media(reduced_motion="reduce")
+            calm = kp.evaluate("""() => { const D = DOJUTSU, S = D.state; D.applyConfig({audioReactive: true, clickMode: 'single'}); D.step(0.05); for(let i = 0; i < 30; i++) D.step(0.1);
+              let waves = 0, boost = 0; for(let k = 0; k < 240; k++){ if(k % 3 === 0){ const a = new Array(128).fill(0); for(let i = 1; i < 9; i++) a[i] = Math.max(0, 1 - (k / 60 % 0.5) / 0.2) + Math.random() * 1e-3; D._audio(a, 'lively'); } D.step(1 / 60); waves += S.shocks.length; boost = Math.max(boost, S.spinBoost); }
+              return [waves, boost]; }""")
+            hint = kp.evaluate("""() => { const D = DOJUTSU, box = document.getElementById('chk-audio'), text = () => document.getElementById('toast').textContent; D.openConfig(true);
+              const set = (on) => { document.getElementById('toast').textContent = ''; box.checked = on; box.onchange({target: box}); return text(); };
+              const r = [set(true), set(false)]; window.livelyAudioListener(new Array(128).fill(0)); r.push(set(true)); return r; }""")
+            meter = kp.evaluate("""() => { const D = DOJUTSU, row = document.getElementById('sound-row'), out = {}; if(!row) return null;
+              const read = () => [document.getElementById('v-sound').textContent, ...['m-bass', 'm-mid'].map(id => +(document.getElementById(id).style.transform.match(/[0-9.]+/) || [0])[0])];
+              const play = (sec, f) => { for(let k = 0; k < sec * 60; k++){ if(k % 3 === 0 && f){ const [b, m] = f(k / 60), a = new Array(128).fill(0), j = () => 1 + Math.random() * 1e-3; for(let i = 1; i < 7; i++) a[i] = b * j(); for(let i = 10; i < 61; i++) a[i] = m * j(); D._audio(a, 'lively'); } D.step(1 / 60); } return read(); };
+              D.resetDefaults(); D.openConfig(true); D.step(0.05); out.off = row.offsetHeight; D.applyConfig({audioReactive: true}); out.none = play(3, null); out.shown = row.offsetHeight;
+              out.silent = play(2, () => [0, 0]); out.melody = play(3, () => [0, 0.3]); out.bass = play(6, () => [0.5, 0.005]); out.ended = play(3, null);
+              D.openConfig(false); play(2, () => [0, 0.3]); out.closed = read(); return out; }""")
+            good["sound meter in the Studio"] = bool(meter) and meter["off"] == 0 and meter["shown"] > 0 and meter["none"] == ["no signal", 0, 0] \
+                and meter["silent"] == ["silent", 0, 0] and meter["melody"][0] == "playing" and meter["melody"][1] < 0.1 and meter["melody"][2] > 0.5 \
+                and meter["bass"][0] == "playing" and meter["bass"][1] > 0.3 and meter["bass"][2] < 0.1 and meter["ended"] == ["no signal", 0, 0] and meter["closed"] == meter["ended"]
+            good["hint in a browser without a microphone"] = "MIC" in hint[0] and hint[1:] == ["", ""]
+            good["reduced motion: no waves or spin kicks"] = calm[0] == 0 and calm[1] < 0.05
+            assert all(good.values()), f"Audio / load reaction: {[k for k, v in good.items() if not v]}\n{snd}\n{load}\n{calm}\n{meter}"
+            assert not kerrors, "Runtime errors in the audio / load test:\n" + "\n".join(kerrors)
+            notes.append(f"AUDIO OK: {len(good)} checks | same beats from x0.03 to x6 volume | steady bass, silence, hiss, stalled and broken feeds | load smoothed, constant load ignored")
+            kctx.close()
 
             # ---- Test F: gallery.html ----
             gctx = browser.new_context(viewport={"width": 1280, "height": 800})

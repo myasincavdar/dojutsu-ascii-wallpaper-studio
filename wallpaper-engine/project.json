@@ -2,7 +2,7 @@
   "contentrating": "Everyone",
   "ratingsex": "none",
   "ratingviolence": "none",
-  "description": "Animated anime eyes drawn live in ASCII characters with WebGL2: the Sharingan, Mangekyo, Rinnegan, Byakugan and other dojutsu from Naruto and Boruto, plus eyes from Jujutsu Kaisen, Bleach, Code Geass, Hunter x Hunter, Tokyo Ghoul, Chainsaw Man and Attack on Titan. Each eye has its own pattern, colors and movement: it looks around, blinks, and its pattern turns.\n\n- Click to switch to the next eye, with a short morph between the two.\n- Hold the left mouse button for half a second to cast the eye's jutsu: Amaterasu, Tsukuyomi, Susanoo, Kamui, Shinra Tensei, Unlimited Void, Malevolent Shrine and others. Each eye casts its own techniques in turn.\n- Choose the eyes, colors, background, eye movement and character set in Wallpaper Engine's properties, or in the Studio panel inside the wallpaper, which adds playlists, favorites and saved scenes.\n- Optional, off by default: two different eyes side by side, a desktop clock, a day eye and a night eye, a sleep mode, OLED care (a slow pixel shift) and reaction to the audio playing on the PC (beta).\n- 60 FPS by default; it runs on integrated graphics.\n\nWallpaper Engine passes only the mouse to wallpapers: hold the left button for a jutsu, and open the Studio with CONFIG in the top-right corner. Mouse input for wallpapers must be on in Wallpaper Engine's settings.\n\nRGB keyboard sync (beta) needs the small RGB bridge program from GitHub. The Lively, browser and screen saver versions and the source code are there too: https://github.com/myasincavdar/dojutsu-ascii-wallpaper-studio\n\nNothing is sent over the network. This is an unofficial fan project; names and characters belong to their rights holders.",
+  "description": "Animated anime eyes drawn live in ASCII characters with WebGL2: the Sharingan, Mangekyo, Rinnegan, Byakugan and other dojutsu from Naruto and Boruto, plus eyes from Jujutsu Kaisen, Bleach, Code Geass, Hunter x Hunter, Tokyo Ghoul, Chainsaw Man and Attack on Titan. Each eye has its own pattern, colors and movement: it looks around, blinks, and its pattern turns.\n\n- Click to switch to the next eye, with a short morph between the two.\n- Hold the left mouse button for half a second to cast the eye's jutsu: Amaterasu, Tsukuyomi, Susanoo, Kamui, Shinra Tensei, Unlimited Void, Malevolent Shrine and others. Each eye casts its own techniques in turn.\n- Choose the eyes, colors, background, eye movement and character set in Wallpaper Engine's properties, or in the Studio panel inside the wallpaper, which adds playlists, favorites and saved scenes.\n- Optional, off by default: two different eyes side by side, a desktop clock, a day eye and a night eye, a sleep mode, OLED care (a slow pixel shift) and reaction to the audio playing on the PC.\n- 60 FPS by default; it runs on integrated graphics.\n\nWallpaper Engine passes only the mouse to wallpapers: hold the left button for a jutsu, and open the Studio with CONFIG in the top-right corner. Mouse input for wallpapers must be on in Wallpaper Engine's settings.\n\nRGB keyboard sync (beta) needs the small RGB bridge program from GitHub. The Lively, browser and screen saver versions and the source code are there too: https://github.com/myasincavdar/dojutsu-ascii-wallpaper-studio\n\nNothing is sent over the network. This is an unofficial fan project; names and characters belong to their rights holders.",
   "file": "index.html",
   "general": {
     "properties": {
@@ -1068,24 +1068,36 @@
       },
       "audioReactive": {
         "order": 133,
-        "text": "Audio reactive mode (beta)",
+        "text": "Audio reactive mode",
         "type": "bool",
         "value": false
       },
-      "soundFx": {
+      "audioSens": {
         "order": 134,
+        "text": "Audio sensitivity (%)",
+        "type": "slider",
+        "value": 100,
+        "min": 25,
+        "max": 200,
+        "step": 5,
+        "fraction": false,
+        "editable": true,
+        "condition": "audioReactive.value == true"
+      },
+      "soundFx": {
+        "order": 135,
         "text": "Synthesized chakra sound FX",
         "type": "bool",
         "value": false
       },
       "rgbSync": {
-        "order": 135,
+        "order": 136,
         "text": "RGB keyboard / LED sync (Local Bridge, beta)",
         "type": "bool",
         "value": false
       },
       "density": {
-        "order": 136,
+        "order": 137,
         "text": "Character size",
         "type": "slider",
         "value": 12,
@@ -1096,7 +1108,7 @@
         "editable": true
       },
       "fps": {
-        "order": 137,
+        "order": 138,
         "text": "FPS limit (up to Wallpaper Engine's FPS)",
         "type": "slider",
         "value": 60,
@@ -1107,7 +1119,7 @@
         "editable": true
       },
       "glow": {
-        "order": 138,
+        "order": 139,
         "text": "Glow",
         "type": "slider",
         "value": 65,
@@ -1118,7 +1130,7 @@
         "editable": true
       },
       "spinSpeed": {
-        "order": 139,
+        "order": 140,
         "text": "Spin speed %",
         "type": "slider",
         "value": 100,
@@ -1129,19 +1141,19 @@
         "editable": true
       },
       "autoEvolve": {
-        "order": 140,
+        "order": 141,
         "text": "Auto-evolve when idle",
         "type": "bool",
         "value": false
       },
       "showHud": {
-        "order": 141,
+        "order": 142,
         "text": "Show title",
         "type": "bool",
         "value": true
       },
       "hudPos": {
-        "order": 142,
+        "order": 143,
         "text": "Title position",
         "type": "combo",
         "value": 0,
@@ -1174,7 +1186,7 @@
         "condition": "showHud.value == true"
       },
       "cfgOpacity": {
-        "order": 143,
+        "order": 144,
         "text": "CONFIG button opacity",
         "type": "slider",
         "value": 38,
@@ -1185,7 +1197,7 @@
         "editable": true
       },
       "background": {
-        "order": 144,
+        "order": 145,
         "text": "Background rain & dust",
         "type": "bool",
         "value": true

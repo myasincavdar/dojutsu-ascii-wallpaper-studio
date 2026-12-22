@@ -146,6 +146,11 @@
            border:1px solid color-mix(in srgb,var(--c) 35%,#2e2e38);background:#0e0e12}
   .ctrl input[type=color]::-webkit-color-swatch-wrapper{padding:0}
   .ctrl input[type=color]::-webkit-color-swatch{border:none;border-radius:2px}
+  /* Sound meter: upper bar bass, lower bar voices and melody */
+  .sound-row[hidden]{display:none}
+  .meter{width:150px;display:grid;gap:3px;flex-shrink:0}
+  .meter i{height:4px;border-radius:2px;background:#24242c;overflow:hidden}
+  .meter s{display:block;height:100%;background:var(--c);transform:scaleX(0);transform-origin:left}
   .p-foot{padding:10px 16px;border-bottom:1px solid #222;display:flex;flex-wrap:wrap;gap:6px;background:rgba(5,5,8,.95)} /* top: never under the taskbar */
   .hint{font-size:9px;color:#8a8a94;letter-spacing:.08em;line-height:1.45}
   .sec-hint{color:#8a8a94;font-size:9px;text-align:right}
@@ -382,7 +387,9 @@
       </div>
       </div>
       <label class="ctrl"><span>Manga high-contrast filter</span><input type="checkbox" id="chk-manga"></label>
-      <label class="ctrl" title="Uses Wallpaper Engine's audio, the Lively Reactive edition, or, in a browser, the microphone"><span>Audio reactive mode<span class="beta-tag" title="Works, and is still being improved">BETA</span></span><input type="checkbox" id="chk-audio"></label>
+      <label class="ctrl" title="Uses Wallpaper Engine's audio, the Lively Reactive edition, or, in a browser, the microphone"><span>Audio reactive mode</span><input type="checkbox" id="chk-audio"></label>
+      <label class="ctrl" title="How strongly the eyes follow the sound and how easily a beat counts. The volume does not matter."><span>Audio sensitivity <b id="v-asens">100%</b></span><input type="range" id="rng-asens" min="25" max="200" step="5"></label>
+      <div class="ctrl sound-row" id="sound-row" title="Upper bar: bass (spin, glow, shock waves). Lower bar: voices and melody (flames). No signal: nothing sends sound to the wallpaper." hidden><span>Sound <b id="v-sound">no signal</b></span><div class="meter" aria-hidden="true"><i><s id="m-bass"></s></i><i><s id="m-mid"></s></i></div></div>
       <div class="btn-row host-hide" style="margin-bottom:8px"><button class="btn" id="btn-mic">Enable Browser Mic Input</button></div>
       <label class="ctrl"><span>Show ASCII clock</span><input type="checkbox" id="chk-clock"></label>
       <label class="ctrl"><span>12-hour clock (AM/PM)</span><input type="checkbox" id="chk-clock12"></label>
@@ -404,7 +411,7 @@
       <label class="ctrl" title="Moves the picture a few pixels over time and dims the title and clock. A black background helps too."><span>OLED care (pixel shift, dimmer text)</span><input type="checkbox" id="chk-oled"></label>
       <label class="ctrl"><span>Smart sleep / power saver</span><input type="checkbox" id="chk-sleep"></label>
       <label class="ctrl"><span>Sleep idle delay <b id="v-sleep">45s</b></span><input type="range" id="rng-sleep" min="15" max="300" step="5"></label>
-      <label class="ctrl lively-only" title="Lively Reactive edition only"><span>System CPU/GPU stress reactive<span class="beta-tag" title="Works, and is still being improved">BETA</span></span><input type="checkbox" id="chk-sys"></label>
+      <label class="ctrl lively-only" title="Lively Reactive edition only"><span>System CPU/GPU stress reactive</span><input type="checkbox" id="chk-sys"></label>
       <label class="ctrl"><span>Synthesized chakra sound FX</span><input type="checkbox" id="chk-sfx"></label>
       <label class="ctrl"><span>RGB keyboard / LED sync (Local Bridge)<span class="beta-tag" title="Works, and is still being improved">BETA</span></span><input type="checkbox" id="chk-rgb"></label>
     </div>
@@ -8439,6 +8446,7 @@ const DEFAULT_CONFIG = {
   jutsuEnabled: false,
   jutsuOverride: 0,
   audioReactive: false,
+  audioSens: 100,
   charset: 'ascii',
   mangaFilter: false,
   showClock: false,
@@ -8567,6 +8575,7 @@ const CFG = {
   jutsuEnabled: false,
   jutsuOverride: 0,
   audioReactive: false,
+  audioSens: 100,
   charset: 'ascii',
   mangaFilter: false,
   showClock: false,
@@ -8739,6 +8748,7 @@ function exportConfigObject(){
     jutsuEnabled: CFG.jutsuEnabled,
     jutsuOverride: CFG.jutsuOverride,
     audioReactive: CFG.audioReactive,
+    audioSens: CFG.audioSens,
     charset: CFG.charset,
     mangaFilter: CFG.mangaFilter,
     showClock: CFG.showClock,
@@ -8826,6 +8836,7 @@ function applyConfig(raw, resetIdx){
   if(raw.jutsuEnabled !== undefined) CFG.jutsuEnabled = toBool(raw.jutsuEnabled, CFG.jutsuEnabled);
   if(raw.jutsuOverride !== undefined){ const jo = Math.round(safeNum(raw.jutsuOverride, 0, 0, 99)); CFG.jutsuOverride = (jo === 6 || !JUTSU[jo]) ? 0 : jo; }
   if(raw.audioReactive !== undefined){ CFG.audioReactive = toBool(raw.audioReactive, CFG.audioReactive); if(!CFG.audioReactive) stopBrowserMic(); }
+  if(raw.audioSens !== undefined) CFG.audioSens = Math.round(safeNum(raw.audioSens, 100, 25, 200));
   if(raw.charset !== undefined && CHARSETS[raw.charset]) CFG.charset = raw.charset;
   if(raw.mangaFilter !== undefined) CFG.mangaFilter = toBool(raw.mangaFilter, CFG.mangaFilter);
   if(raw.showClock !== undefined) CFG.showClock = toBool(raw.showClock, CFG.showClock);
@@ -10298,20 +10309,21 @@ async function enableBrowserMic(){
   const mb = document.getElementById('btn-mic');
   if(mb) mb.textContent = 'Requesting Mic...';
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+    const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}}); // these are made for speech and flatten music
     if(myGen !== micReqGen || isDisposed){
       // Audio was turned off while the permission prompt was open: release the stream at once
       try { stream.getTracks().forEach(t => t.stop()); } catch(e){}
       return;
     }
     micStream = stream;
+    for(const tr of stream.getAudioTracks()) tr.onended = () => { if(micStream === stream){ stopBrowserMic(); toast('MICROPHONE DISCONNECTED'); } };
     micPending = false;
     if(!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
     if(actx.state === 'suspended') actx.resume();
     micSrcNode = actx.createMediaStreamSource(micStream);
-    micAnalyser = actx.createAnalyser(); micAnalyser.fftSize = 256;
+    micAnalyser = actx.createAnalyser(); micAnalyser.fftSize = 2048; micAnalyser.smoothingTimeConstant = 0.3;
     micSrcNode.connect(micAnalyser);
-    micData = new Uint8Array(micAnalyser.frequencyBinCount);
+    micData = new Float32Array(micAnalyser.frequencyBinCount);
     CFG.audioReactive = true;
     if(mb) mb.textContent = 'Stop Browser Mic Input';
     if(uiReady && panelOpen) renderPanel();
@@ -10327,43 +10339,118 @@ async function enableBrowserMic(){
   }
 }
 
-// source: 'we' (Wallpaper Engine, 128 floats: 0..63 L / 64..127 R), 'lively' (128 floats ~0..1) or 'mic' (Uint8Array 0..255).
-// The scale is fixed per source (never guessed from the data), so loud peaks above 1.0 can't be mistaken for 0..255 bytes.
+/* ---------------- Audio and CPU / GPU reaction ---------------- */
+// The levels have no fixed range: Lively sends raw FFT amplitudes (often far above 1), Wallpaper Engine linear levels that
+// depend on the volume. So a sound is measured against its own loudest level of the last seconds.
+// bass, mid: first and last band; floor: the level that counts as silence; voice: how much stronger than the mid range the
+// bass has to be to count fully, so that the low end of a voice is no beat; leak: the part of a pure bass sound that shows
+// up in the mid range (measured in both hosts), which is no melody.
+const AUDIO_SOURCES = {
+  we:     {bass: [0, 5], mid: [9, 36],  floor: 0.001, voice: 4, leak: 0.1}, // 64 bands per channel (0..63 left, 64..127 right), the lower ones 25 Hz each
+  lively: {bass: [1, 5], mid: [10, 60], floor: 0.004, voice: 7, leak: 0.08},  // 128 bands of 20 Hz; band 0 is the constant part
+  mic:    {bass: [2, 5], mid: [9, 80],  floor: 0.0008, voice: 5, leak: 0.08}, // about 23 Hz each, in dB
+};
+const AU = {
+  inBass: 0, inMid: 0, fresh: false, src: AUDIO_SOURCES.lively, // the loudest reading since the last frame
+  lastBass: -1, lastMid: -1, same: 0,               // to notice a reading that is repeated
+  bass: 0, mid: 0, age: 9, peakBass: 0, peakMid: 0, // the reading in use, its age (s), the loudest recent levels
+  avg: 0, low: 0, beatAt: -9, waveAt: -9,           // relative bass: its average and recent low; time of the last beat and wave
+};
+// Called by the hosts 20 to 30 times per second and every frame for the microphone; updateAudio() uses the values
 function feedAudioBins(arr, source){
-  if(!CFG.audioReactive || !arr || !arr.length) return;
+  if(!CFG.audioReactive || !arr || !arr.length || hostPaused || document.hidden) return;
   if(source === true) source = 'we';
-  else if(source === false || source === undefined) source = (arr instanceof Uint8Array) ? 'mic' : 'lively';
-  const val = (i) => { const v = +arr[i]; return Number.isFinite(v) && v > 0 ? v : 0; };
-  let bass = 0, mid = 0;
-  if(source === 'we' && arr.length >= 128){
-    for(let i = 0; i < 9; i++) bass += 0.5 * (val(i) + val(i + 64));
-    for(let i = 9; i < 32; i++) mid += 0.5 * (val(i) + val(i + 64));
-    bass /= 9; mid /= 23;
-  } else {
-    const bEnd = Math.min(10, arr.length), mEnd = Math.min(42, arr.length);
-    for(let i = 0; i < bEnd; i++) bass += val(i);
-    for(let i = bEnd; i < mEnd; i++) mid += val(i);
-    bass /= Math.max(1, bEnd);
-    mid /= Math.max(1, mEnd - bEnd);
-  }
-  if(source === 'mic'){ bass /= 255; mid /= 255; }
-  S.audioBass = Math.max(S.audioBass * 0.65, clamp(bass * 1.8, 0, 1.5));
-  S.audioMid  = Math.max(S.audioMid  * 0.65, clamp(mid  * 1.6, 0, 1.5));
-  if(bass > 0.58 && (S.t - (S.lastBeat || -9)) > 0.32){
-    S.lastBeat = S.t;
-    shockEyes(clamp(bass * 0.9, 0.3, 1.0));
-    S.spinBoost = Math.min(8.0, S.spinBoost + bass * 3.5);
+  const src = AUDIO_SOURCES[source] || AUDIO_SOURCES.lively, stereo = source === 'we' && arr.length >= 128;
+  const val = (i) => {
+    if(source === 'mic') return i < arr.length && arr[i] > -120 ? Math.pow(10, Math.min(0, arr[i]) / 20) : 0;
+    const v = +arr[i]; return Number.isFinite(v) && v > 0 ? Math.min(v, 100) : 0;   // real readings stay below 70
+  };
+  const mean = (band) => {
+    let sum = 0;
+    for(let i = band[0]; i <= band[1]; i++) sum += stereo ? 0.5 * (val(i) + val(i + 64)) : val(i);
+    return sum / (band[1] - band[0] + 1);
+  };
+  let bass = mean(src.bass), mid = mean(src.mid);
+  // When the sound stops, Lively sends its last reading again and again. Two readings of a real sound are never equal.
+  AU.same = bass === AU.lastBass && mid === AU.lastMid ? AU.same + 1 : 0;
+  AU.lastBass = bass; AU.lastMid = mid;
+  if(AU.same >= 2) bass = mid = 0;
+  AU.inBass = AU.fresh ? Math.max(AU.inBass, bass) : bass;
+  AU.inMid = AU.fresh ? Math.max(AU.inMid, mid) : mid;
+  AU.src = src; AU.fresh = true;
+}
+// Once per frame: S.audioBass and S.audioMid (0 to about 1.2 at 100 % sensitivity) and the beats
+function updateAudio(dt){
+  if(AU.fresh){ AU.bass = AU.inBass; AU.mid = AU.inMid; AU.fresh = false; AU.age = 0; } else AU.age += dt;
+  const on = CFG.audioReactive && AU.age < 0.5, src = AU.src, bass = on ? AU.bass : 0, mid = on ? Math.max(0, AU.mid - bass * src.leak) : 0;
+  // The loudest level fades, so a quieter song reaches the full range after some seconds, and soon after a pause
+  const fade = Math.exp(-dt / (bass + mid > 0 ? 2.5 : 1));
+  AU.peakBass = Math.max(bass, AU.peakBass * fade); AU.peakMid = Math.max(mid, AU.peakMid * fade);
+  const b = bass / Math.max(AU.peakBass, AU.peakMid * src.voice, src.floor), m = mid / Math.max(AU.peakMid, AU.peakBass * src.leak * 0.5, src.floor * 0.5);
+  AU.avg = approach(AU.avg, b, 1.6, dt);
+  AU.low = Math.min(b, AU.low + dt * 0.9);
+  const sens = CFG.audioSens / 100, over = Math.max(0, b - AU.avg);
+  // A steady bass gives a moderate level, a change a high one
+  const bassTo = Math.min(1.5, (b * 0.55 + over * 0.9) * sens), midTo = Math.min(1.5, m * 0.9 * sens);
+  S.audioBass = approach(S.audioBass, bassTo, bassTo > S.audioBass ? 28 : 7, dt);
+  S.audioMid = approach(S.audioMid, midTo, midTo > S.audioMid ? 14 : 4, dt);
+  // A beat is a quick rise of the bass, however loud the sound is. Shortly after a beat it takes a larger rise, so that the
+  // end of a long drum sound is not counted again.
+  const since = S.t - AU.beatAt, rise = clamp(0.3 / Math.sqrt(sens), 0.2, 0.55) * (1 + clamp((0.44 - since) / 0.2, 0, 1));
+  if(b - AU.low > rise && over > 0.08 && since > 0.24){
+    AU.beatAt = S.lastBeat = S.t; AU.low = b;
+    if(reduceMotion() || S.asleep) return;
+    const k = clamp((0.35 + over * 0.6) * Math.sqrt(sens), 0.3, 1);
+    S.spinBoost = Math.min(8, S.spinBoost + k * 2.4);
+    // Waves at least 0.7 s apart: up to four fit on screen, and one of them stays free for a click
+    if(S.t - AU.waveAt > 0.7){ AU.waveAt = S.t; shockEyes(k); }
   }
 }
 
+// The meter in the Studio shows whether sound arrives and what the eyes make of it
+let soundHeard = -9;
+function updateSoundMeter(){
+  const row = document.getElementById('sound-row'), on = CFG.audioReactive;
+  if(row.hidden === on) row.hidden = !on;
+  if(!on) return;
+  if(AU.age < 0.5 && (AU.bass > AU.src.floor || AU.mid > AU.src.floor * 0.5)) soundHeard = S.t;
+  const text = S.t - soundHeard < 1 ? 'playing' : (AU.age < 1 ? 'silent' : 'no signal'), label = document.getElementById('v-sound');
+  if(label.textContent !== text) label.textContent = text;
+  const bar = (id, v) => { document.getElementById(id).style.transform = 'scaleX(' + clamp(v, 0, 1).toFixed(2) + ')'; };
+  bar('m-bass', S.audioBass / 1.2); bar('m-mid', S.audioMid / 0.9);
+}
+
+// Load of the PC. Lively sends a reading every 4 to 6 s. A single busy one does not count, and without a new one for 15 s
+// the load is 0. Only the load above the usual one (base) counts. Drawing this wallpaper is part of the GPU load, so on a
+// weak graphics card the usual load may be high (cap); a CPU that works for minutes stays visible.
+const sysPart = (cap) => ({raw: 0, last: 0, age: 99, load: 0, base: -1, cap});
+const SYS = {cpu: sysPart(0.6), gpu: sysPart(0.9)};
 function feedSystemInfo(data){
   if(!CFG.systemStress || !data) return;
-  try {
-    const obj = typeof data === 'string' ? JSON.parse(data) : data;
-    const cpu = (+(obj.CurrentCpu ?? obj.currentCpu ?? 0)) / 100;
-    const gpu = (+(obj.CurrentGpu3D ?? obj.CurrentGpu3d ?? obj.currentGpu3D ?? 0)) / 100;
-    S.sysLoad = clamp(Math.max(cpu, gpu), 0, 1);
-  } catch(e){}
+  let obj = data;
+  if(typeof data === 'string'){ try { obj = JSON.parse(data); } catch(e){ return; } }
+  if(!obj || typeof obj !== 'object') return;
+  const read = (p, v) => {
+    const n = v === null || v === undefined || v === '' ? NaN : +v;
+    if(!Number.isFinite(n)) return;
+    const load = clamp(n / 100, 0, 1);
+    if(p.base < 0){ p.base = p.load = Math.min(load, p.cap); p.last = load; }
+    p.raw = Math.min(load, p.last); p.last = load; p.age = 0;
+  };
+  read(SYS.cpu, obj.CurrentCpu ?? obj.currentCpu);
+  read(SYS.gpu, obj.CurrentGpu3D ?? obj.CurrentGpu3d ?? obj.currentGpu3D);
+}
+function updateSysLoad(dt){
+  let x = 0;
+  for(const p of [SYS.cpu, SYS.gpu]){
+    p.age = CFG.systemStress ? p.age + dt : 99;
+    if(p.age > 15){ p.base = -1; p.load = 0; continue; } // no readings: the next one is the usual load
+    p.load = approach(p.load, p.raw, p.raw > p.load ? 0.45 : 0.3, dt);
+    // The usual load follows slowly, and not while the eye sleeps, because a sleeping wallpaper draws less
+    if(!S.asleep) p.base = clamp(p.load, p.base - dt * 0.01, Math.min(p.cap, p.base + dt * 0.003));
+    x = Math.max(x, clamp((p.load - p.base - 0.1) / Math.max(0.1, 0.85 - p.base), 0, 1));
+  }
+  S.sysLoad = approach(S.sysLoad, x * x * (3 - 2 * x), CFG.systemStress ? 4 : 2, dt);
 }
 
 function clearIzanagi(){ S.izanagiT = 0; S.izanagi = 0; S.izanagiClose = 0; S.izanagiSide = 2; }
@@ -10882,6 +10969,7 @@ function renderPanel(){
   document.getElementById('sel-jutsu-type').value = String(CFG.jutsuOverride || 0);
   document.getElementById('chk-manga').checked = CFG.mangaFilter;
   document.getElementById('chk-audio').checked = CFG.audioReactive;
+  document.getElementById('rng-asens').value = CFG.audioSens; document.getElementById('v-asens').textContent = CFG.audioSens + '%';
   document.getElementById('chk-clock').checked = CFG.showClock;
   document.getElementById('chk-clock12').checked = CFG.clock12h;
   document.getElementById('chk-media').checked = CFG.showMedia;
@@ -11146,7 +11234,13 @@ function setupUI(){
   document.getElementById('sel-jutsu-type').onchange = (e) => { CFG.jutsuOverride = +e.target.value; if(CFG.jutsuOverride > 0){ CFG.jutsuEnabled = true; document.getElementById('chk-jutsu').checked = true; } saveLocal(); };
   document.getElementById('btn-cast-jutsu').onclick = () => castJutsu(true); // casts once, like J
   document.getElementById('chk-manga').onchange = (e) => { CFG.mangaFilter = e.target.checked; saveLocal(); };
-  document.getElementById('chk-audio').onchange = (e) => { CFG.audioReactive = e.target.checked; if(!CFG.audioReactive) stopBrowserMic(); saveLocal(); updateHostNote(); };
+  document.getElementById('chk-audio').onchange = (e) => {
+    CFG.audioReactive = e.target.checked;
+    if(!CFG.audioReactive) stopBrowserMic();
+    else if(!HOST_KIND && !HOST_AUDIO_SEEN && !micStream) toast('IN A BROWSER, ALSO CLICK ENABLE BROWSER MIC INPUT');
+    saveLocal(); updateHostNote();
+  };
+  document.getElementById('rng-asens').oninput = (e) => { CFG.audioSens = clamp(+e.target.value || 100, 25, 200); document.getElementById('v-asens').textContent = CFG.audioSens + '%'; saveLocal(); };
   document.getElementById('btn-mic').onclick = () => enableBrowserMic();
   document.getElementById('chk-clock').onchange = (e) => { CFG.showClock = e.target.checked; updateClockVisibility(); updatePositions(); saveLocal(); };
   document.getElementById('chk-clock12').onchange = (e) => { CFG.clock12h = e.target.checked; tickClock(); updateHourLabels(); saveLocal(); };
@@ -11443,8 +11537,8 @@ function updateMorphs(dt, dual){
 function updateView(dt){
   if(S.dual === CFG.dualEye){ S.viewClose = Math.max(0, S.viewClose - dt / 0.26); S.viewWait = 0; return; }
   if(S.dual !== null && !isDeterministic){
-    S.viewClose = Math.min(1, S.viewClose + dt / 0.14);
-    if(S.viewClose < 1) return;
+    // The layout changes only after a frame with closed lids was on screen, also at a low frame rate
+    if(S.viewClose < 1){ S.viewClose = Math.min(1, S.viewClose + dt / 0.14); return; }
     S.viewWait += dt;
     if(rightIsOwn() && S.viewWait < 4 && !getEyeProgram(findEye(CFG.secondEye).shader, false)) return;
   }
@@ -11506,17 +11600,15 @@ function update(dt){
   const th = resolveTheme(entry);
 
   // Poll optional browser microphone if enabled
-  if(CFG.audioReactive && micAnalyser && micData){ micAnalyser.getByteFrequencyData(micData); feedAudioBins(micData, 'mic'); }
-  S.audioBass = approach(S.audioBass, 0, 5, dt);
-  S.audioMid  = approach(S.audioMid,  0, 5, dt);
-  const aBoost = CFG.audioReactive ? S.audioBass : 0;
-  const sysBoost = CFG.systemStress ? S.sysLoad : 0;
+  if(CFG.audioReactive && micAnalyser && micData){ micAnalyser.getFloatFrequencyData(micData); feedAudioBins(micData, 'mic'); }
+  updateAudio(dt); updateSysLoad(dt);
+  if(panelOpen) updateSoundMeter();
 
   S.spinBoost = approach(S.spinBoost, 0, 2.8, dt);
   const izSpin = S.izanagi > 0.05 ? Math.max(0.1, 1 - S.izanagi * 0.85) : 1.0;
   const ownRight = dual && hasOwnRight();
   // Radians to turn in this frame before each eye's own factors; a mirrored right eye turns with the left one
-  const turn = dt * CFG.spinSpeed * spinBeh, spinBase = 0.75 + S.spinBoost + aBoost * 2.6 + sysBoost * 1.8;
+  const turn = dt * CFG.spinSpeed * spinBeh, spinBase = 0.75 + S.spinBoost + S.audioBass * 2.6 + S.sysLoad * 1.8;
   const proxL = dual && !ownRight ? Math.max(S.prox, SR.prox) : S.prox;
   S.spin = (S.spin + turn * (spinBase + proxL * 1.4) * sp.spinMult * (S.izanagiSide !== 1 ? izSpin : 1)) % 6283.1853;
   if(ownRight) SR.spin = (SR.spin + turn * (spinBase + SR.prox * 1.4) * getRightEyeCached().params.spinMult * (S.izanagiSide !== 0 ? izSpin : 1)) % 6283.1853;
@@ -11644,8 +11736,6 @@ function specularScale(){
 function drawOneEye(prog, T, st, side, cx, cy, shx, shy, sc, flipX, g){
   gl.useProgram(prog.p); const u = prog.u;
   gl.uniform1f(u.uSpec, specularScale());
-  const aB = CFG.audioReactive ? S.audioBass : 0;
-  const sysB = CFG.systemStress ? S.sysLoad : 0;
   const beh = CFG.behavior || 'normal';
   const openUMod = beh === 'itachi' ? 0.72 : (beh === 'hypnotic' ? 1.09 : (beh === 'predator' ? 0.88 : 1.0));
   const openLMod = beh === 'itachi' ? 0.94 : (beh === 'hypnotic' ? 1.07 : 1.0);
@@ -11665,12 +11755,12 @@ function drawOneEye(prog, T, st, side, cx, cy, shx, shy, sc, flipX, g){
   gl.uniform1f(u.uOpenU, st.open * openUMod * (1 - proxSquint * st.prox));
   gl.uniform1f(u.uOpenL, st.open * openLMod * (1 - 0.22 * st.prox));
   gl.uniform1f(u.uBlink, Math.max(S.blink, izanagiOn(side) ? S.izanagiClose : 0, S.sleepClose, S.viewClose * S.viewClose * (3 - 2 * S.viewClose)));
-  gl.uniform1f(u.uPupil, st.pupil); gl.uniform1f(u.uSlit, st.slit);
+  gl.uniform1f(u.uPupil, st.pupil * (1 + S.audioMid * 0.12)); gl.uniform1f(u.uSlit, st.slit);
   gl.uniform1f(u.uTemple, st.temple); gl.uniform1f(u.uFlipX, flipX);
   gl.uniform4fv(u.uShock, shockBuf);
   gl.uniform1f(u.uGlitch, g); gl.uniform1f(u.uFlash, reduceMotion() ? S.flash * 0.3 : S.flash);
-  gl.uniform1f(u.uStress, clamp(st.stress + sysB * 0.85, 0, 1.5));
-  gl.uniform1f(u.uAura, clamp(st.aura + aB * 0.7 + sysB * 0.5, 0, 1.6));
+  gl.uniform1f(u.uStress, clamp(st.stress + S.sysLoad * 0.85, 0, 1.5));
+  gl.uniform1f(u.uAura, clamp(st.aura + S.audioBass * 0.3 + S.audioMid * 0.55 + S.sysLoad * 0.5, 0, 1.6));
   gl.uniform1f(u.uDrip, st.drip); gl.uniform1f(u.uVoid, st.void);
   gl.uniform1f(u.uSing, st.sing); gl.uniform1f(u.uCrack, st.crack);
   gl.uniform1f(u.uBg, (CFG.bg && (CFG.atmosphere || 'rain') === 'rain') ? 1 : 0);
@@ -11749,7 +11839,7 @@ function render(){
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, doMorph ? sceneTexA : sceneTexB); gl.uniform1i(v.uSceneA, 2);
   gl.uniform2f(v.uRes, Wd, Hd); gl.uniform2f(v.uCell, cw, ch); gl.uniform2f(v.uGrid, cols, rows);
   gl.uniform1f(v.uN, glyphN); gl.uniform1f(v.uTime, T); gl.uniform1f(v.uGlitch, g);
-  gl.uniform1f(v.uGlow, CFG.glow + (CFG.audioReactive ? S.audioBass * 0.45 : 0));
+  gl.uniform1f(v.uGlow, CFG.glow + S.audioBass * 0.45);
   gl.uniform2f(v.uSplit, dual ? PAIR.splitCol : cols, dual ? PAIR.splitRow : rows);
   gl.uniform2f(v.uMorph, passMix[0], passMix[1]);
   gl.uniform4f(v.uMorphL, irisX(S, lx, sc), irisY(S, ly, sc), rad, morphRadius(S));
@@ -12137,6 +12227,7 @@ function applyProp(name, val){
       case 'jutsuEnabled': CFG.jutsuEnabled = toBool(val, false); if(!CFG.jutsuEnabled) stopJutsu(); break;
       case 'jutsuOverride': CFG.jutsuOverride = LIVELY_JUTSU_OVERRIDES[val | 0] || 0; break;
       case 'audioReactive': CFG.audioReactive = toBool(val, false); if(!CFG.audioReactive) stopBrowserMic(); break;
+      case 'audioSens': CFG.audioSens = Math.round(safeNum(val, 100, 25, 200)); break;
       case 'mangaFilter': CFG.mangaFilter = toBool(val, false); break;
       case 'showClock': CFG.showClock = toBool(val, false); updateClockVisibility(); updatePositions(); break;
       case 'clockPos': CFG.clockPos = LIVELY_POSITIONS[val | 0] || 'bottom-center'; updatePositions(); break;
