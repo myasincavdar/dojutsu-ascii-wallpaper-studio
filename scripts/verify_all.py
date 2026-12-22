@@ -26,6 +26,7 @@ import http.server
 import importlib.util
 import io
 import json
+import math
 import os
 import re
 import socket
@@ -254,6 +255,10 @@ def run_static_checks() -> list[str]:
         assert flag in (info.get("Arguments") or ""), f"LivelyInfo.json Arguments missing {flag}"
     for flag in ("--system-information", "--system-nowplaying", "--pause-event true"):
         assert flag in (r_info.get("Arguments") or ""), f"Reactive LivelyInfo.json Arguments missing {flag}"
+    # The "Right eye" list offers the mirror and every eye
+    second_eyes = BUILD.parse_index_html()["lively_second_eyes"]
+    assert second_eyes[0] == "mirror" and len(second_eyes) == len(set(second_eyes)) == EXPECTED_EYES + 1, \
+        "LIVELY_SECOND_EYES must list 'mirror' and every eye once"
     assert set(r_props) - set(lprops) == {"audioReactive", "systemStress"} and set(lprops) <= set(r_props), \
         "Reactive edition must offer exactly the standard controls + audioReactive + systemStress"
     assert list(r_props)[-1] == list(lprops)[-1] == "resetDefaults", "Lively Reset button must stay last"
@@ -1711,6 +1716,104 @@ def run_runtime_checks() -> list[str]:
             assert cycle == [2, 3, 12, 2], f"Itachi should cycle Tsukuyomi, Amaterasu, Susanoo: {cycle}"
             assert not jerrors, "Errors or warnings while casting jutsu:\n" + "\n".join(jerrors[:10])
             notes.append(f"JUTSU OK: {len(jutsu_ids)} jutsu compile, show on screen and end cleanly | per-eye cycling | J always, long press by default, right-click only with its option, short click switches the eye | panel tabs, page buttons, playlist rail and drag scroll | [C] only with keys | Jutsu switch | downloads and mic hidden in hosts")
+
+            # ---- Test K: dual-eye mode (click waves, morph and jutsu of each eye, portrait layout) ----
+            kerrors: list[str] = []
+            # Records what the page hands to the eye shader for each eye it draws: center (px), scale and shock waves
+            draw_spy = """(() => {
+              const P = WebGL2RenderingContext.prototype, names = new WeakMap(), cur = {};
+              window.__eyes = [];
+              const loc = P.getUniformLocation;
+              P.getUniformLocation = function(p, n){ const l = loc.call(this, p, n); if(l) names.set(l, n.replace('[0]', '')); return l; };
+              for(const fn of ['uniform1f', 'uniform2f', 'uniform4fv']){
+                const orig = P[fn];
+                P[fn] = function(l, ...a){ if(l) cur[names.get(l)] = fn === 'uniform4fv' ? Array.from(a[0]) : a; return orig.call(this, l, ...a); };
+              }
+              const draw = P.drawArrays;
+              P.drawArrays = function(...a){
+                if(cur.uShock){ window.__eyes.push({eye: cur.uEye, scale: cur.uScale[0], flip: cur.uFlipX[0], shock: cur.uShock}); delete cur.uShock; }
+                return draw.apply(this, a);
+              };
+            })()"""
+
+            def k_page(w, h):
+                c = browser.new_context(viewport={"width": w, "height": h})
+                c.add_init_script(draw_spy)
+                p = open_page(c, f"{studio_url}?manual=1", lambda p_: (
+                    p_.on("pageerror", lambda e: kerrors.append(f"pageerror: {e}")),
+                    p_.on("console", lambda m: kerrors.append(m.text) if m.type in ("error", "warning") else None)))
+                p.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                p.evaluate("""() => { window.dual = (left, right, extra) => {
+                  const D = window.DOJUTSU; D.resetDefaults();
+                  D.applyConfig(Object.assign({dualEye: true, secondEye: right, atmosphere: 'none', clickMode: 'single'}, extra));
+                  D.setEye(left, true); window.go(60); D.state.shocks.length = 0; D.state.shake = 0;
+                }; window.go = (n) => { for(let i = 0; i < n; i++) window.DOJUTSU.step(1 / 60); };
+                // The two eyes of the next frame, in px of the page; wave = where the newest shock wave starts in each eye
+                window.frame = () => { window.DOJUTSU.state.shake = 0; window.__eyes.length = 0; window.go(1); const k = 1 / devicePixelRatio;
+                  return window.__eyes.slice(-2).map(e => ({x: e.eye[0] * k, y: e.eye[1] * k, scale: e.scale * k, flip: e.flip,
+                    wave: e.shock[3] ? [(e.eye[0] + e.shock[0] * e.scale) * k, (e.eye[1] - e.shock[1] * e.scale) * k] : null})); }; }""")
+                return c, p
+
+            kctx, kp = k_page(1280, 720)
+            # 1) A click's wave starts under the pointer in both halves
+            waves = kp.evaluate("""() => [[333, 360], [947, 360], [640, 200], [1100, 500]].map(([x, y]) => {
+              dual('sasuke-ems', 'sasuke-rinnegan'); DOJUTSU.click(x, y); return {x, y, eyes: frame().map(e => e.wave)}; })""")
+            for w in waves:
+                assert len(w["eyes"]) == 2 and all(e and math.hypot(e[0] - w["x"], e[1] - w["y"]) < 2 for e in w["eyes"]), \
+                    f"Dual-eye mode: the wave of a click does not start at the click: {w}"
+            # 2) The right eye changes with its own morph; the left one is not touched; a mirrored eye morphs with the left one
+            morph = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, out = {};
+              dual('sasuke-ems', 'sasuke-rinnegan', {clickMode: 'sequence', dualClickSplit: true});
+              const ids = D.cfg.playlist.map(e => e.eye.id);
+              D.click(947, 360); go(20);
+              out.right = [S.right.morph, S.morph, S.curEntry.eye.id]; out.next = D.cfg.secondEye === ids[ids.indexOf('sasuke-rinnegan') + 1];
+              go(60); out.done = S.right.morph;
+              D.applyConfig({clickMode: 'single'}); const kept = D.cfg.secondEye; go(30); D.click(947, 360); out.single = D.cfg.secondEye === kept;
+              dual('sasuke-ems', 'mirror', {clickMode: 'sequence'}); D.click(333, 360); go(20); out.mirror = [S.morph, S.right.morph];
+              return out; }""")
+            assert 0.2 < morph["right"][0] < 0.6 and morph["right"][1] == 1 and morph["right"][2] == "sasuke-ems", f"Right eye morph: {morph}"
+            assert morph["done"] == 1 and morph["next"] and morph["single"], f"Right eye click order / single mode: {morph}"
+            assert 0.2 < morph["mirror"][0] < 0.6 and abs(morph["mirror"][0] - morph["mirror"][1]) < 1e-6, f"Mirrored eye morph: {morph}"
+            # 3) The eye that is pressed casts its own jutsu in its own color; J lets the eyes take turns
+            casts = kp.evaluate("""() => { const D = DOJUTSU, seen = []; const off = D.on('jutsuCast', e => seen.push([e.eye, e.side]));
+              dual('gojo-six-eyes', 'sukuna');
+              D.castJutsu('right'); D.castJutsu('left'); D.castJutsu(); D.castJutsu();
+              off(); return seen; }""")
+            assert casts == [["sukuna", "right"], ["gojo-six-eyes", "left"], ["sukuna", "right"], ["gojo-six-eyes", "left"]], f"Dual-eye casting: {casts}"
+            held = []
+            for x in (947, 333):
+                kp.evaluate("""() => { dual('gojo-six-eyes', 'sukuna'); window.cast = null; DOJUTSU.on('jutsuCast', e => window.cast = [e.eye, e.side]); }""")
+                kp.mouse.move(x, 360); kp.mouse.down()
+                kp.wait_for_function("() => window.cast", timeout=5000 * SLOW)
+                held.append(kp.evaluate("() => window.cast")); kp.mouse.up()
+            assert held == [["sukuna", "right"], ["gojo-six-eyes", "left"]], f"Holding the button on an eye: {held}"
+            # Izanagi closes only the eye that casts it
+            izanagi = kp.evaluate("""() => { dual('gojo-six-eyes', 'naka-ms'); const D = DOJUTSU;
+              for(let i = 0; i < 3 && !D.state.izanagiT; i++) D.castJutsu('right');
+              go(6); const side = D.state.izanagiSide; D.setEye('sukuna'); go(6); return [side, D.state.izanagiT > 0]; }""")
+            assert izanagi == [1, True], f"Izanagi of the right eye (side, still running after the left eye changed): {izanagi}"
+            wide = kp.evaluate("() => { dual('sasuke-ems', 'sasuke-rinnegan'); return frame(); }")
+            kctx.close()
+            # 4) Portrait screens: one eye above the other, larger, on the screen and apart at every spacing; clicks by half
+            kctx, kp = k_page(720, 1280)
+            tall = kp.evaluate("""() => { const D = DOJUTSU, out = {};
+              dual('sasuke-ems', 'sasuke-rinnegan', {clickMode: 'sequence', dualClickSplit: true}); out.eyes = frame();
+              D.click(360, 900); out.lower = [D.state.curEntry.eye.id, D.cfg.secondEye !== 'sasuke-rinnegan', frame().map(e => e.wave)];
+              out.gaps = [25, 75].map(eyeGap => { D.applyConfig({eyeGap}); return frame(); });
+              D.applyConfig({jutsuOverride: 5, eyeGap: 48}); D.castJutsu('right'); go(60); out.jutsu = [D.state.jutsuSide, D._stats().jutsu.running];
+              return out; }""")
+            a, b = tall["eyes"]
+            assert abs(a["x"] - 360) < 1 and abs(b["x"] - 360) < 1 and a["y"] < 640 < b["y"] and a["scale"] > 1.5 * wide[0]["scale"] * 720 / 1280, \
+                f"Portrait dual-eye layout: {tall['eyes']}"
+            assert tall["lower"][0] == "sasuke-ems" and tall["lower"][1] and all(math.hypot(w[0] - 360, w[1] - 900) < 2 for w in tall["lower"][2]), \
+                f"Click on the lower eye: {tall['lower']}"
+            for a, b in tall["gaps"]:
+                half = 0.55 * a["scale"]
+                assert a["y"] - half > 0 and b["y"] + half < 1280 and b["y"] - a["y"] > 2 * half, f"Portrait spacing: {a} {b}"
+            assert tall["jutsu"] == [1, True], f"Jutsu of the lower eye: {tall['jutsu']}"
+            kctx.close()
+            assert not kerrors, "Errors in dual-eye mode:\n" + "\n".join(kerrors[:10])
+            notes.append("DUAL-EYE OK: click waves start at the pointer | right eye and mirrored eye morph | each eye casts its own jutsu (press, turns) | Izanagi per eye | portrait layout, spacing and clicks")
 
             # ---- Test F: gallery.html ----
             gctx = browser.new_context(viewport={"width": 1280, "height": 800})

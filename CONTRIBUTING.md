@@ -63,8 +63,9 @@ Wallpaper Engine editor. The screen saver is built with `windows-standalone\buil
 
 1. Write its fragment shader as a new `#elif EYE_ID == <n>` block in the scene shader (`<script id="fs-scene">`).
 2. Add an entry to `const EYES = [...]` with a unique `id`, the `shader` number, category, titles and theme.
-3. Add the `id` to `LIVELY_EYE_ORDER` (the order of the "Lock a single eye" list in Lively and Wallpaper Engine) and,
-   if it fits, to a preset in `DEFAULT_PRESETS`.
+3. Add the `id` to the end of `LIVELY_EYE_ORDER` and `LIVELY_SECOND_EYES` (the "Lock a single eye" and "Right eye" lists
+   in Lively and Wallpaper Engine, which store the position in the list) and, if it fits, to a preset in
+   `DEFAULT_PRESETS`.
 4. Optionally give it a shorter dropdown label in `EYE_DROPDOWN_LABELS` in `scripts/build.py`.
 5. Run the build and the full test suite: every eye must compile and render without errors.
 

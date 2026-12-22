@@ -316,7 +316,7 @@
     "dayStartHour": "0..23 hour when Day eye activates (when dayNightMode is true)",
     "nightStartHour": "0..23 hour when Night eye activates (when dayNightMode is true)",
     "clock12h": "true = 12-hour clock (9:41:05 PM), false = 24-hour clock (21:41:05)",
-    "eyeGap": "25..75 horizontal spacing (%) between eyes in dualEye mode (48 = default; higher for ultrawide/dual monitor)",
+    "eyeGap": "25..75 spacing (%) between the eyes in dualEye mode (48 = default; higher for ultrawide/dual monitor)",
     "sleepMode": "Auto-close eye and drop to 12 FPS after sleepSeconds of mouse inactivity",
     "availableEyes": [
       "one-tomoe",

@@ -88,7 +88,8 @@ Every eye is listed in [The eyes](#the-eyes). You can try all of them in the [we
   export of `config.json`. The main options are also in the Lively and Wallpaper Engine panels.
 - Each eye's own colors, a color theme, or two colors of your choice.
 - Optional, all off by default:
-  - two different eyes side by side, with combo presets and separate clicks for each side (beta)
+  - two different eyes side by side (one above the other on a portrait screen), with combo presets, separate clicks
+    for each side, and jutsu cast by the eye you press
   - backgrounds (rain and dust, Amegakure lightning, Tsukuyomi moon, embers, black) and eye movement styles
   - a desktop clock (24-hour or 12-hour), the playing track and album-art colors (Lively), a day eye and a night eye,
     a sleep mode that drops to 12 FPS while the mouse is idle, and an OLED care mode that moves the picture a few
@@ -156,6 +157,9 @@ Studio stores (playlist, favorites, scenes and Studio changes); use the host's o
 With *Dual-eye mode* on, a *Dual-eye combo preset* sets both eyes. Otherwise *Lock single eye* sets the left eye and
 *Right eye* the right one; when neither is set, the click playlist decides. This works the same way while the wallpaper
 runs and after a restart.
+
+On a portrait screen the left eye is the upper one and the right eye the lower one. Holding the left button on an eye
+casts that eye's jutsu; J and *Cast Jutsu* in the Studio let the two eyes take turns.
 
 ### Windows screen saver and standalone window
 
@@ -328,7 +332,7 @@ Methods that change settings save them, like the Studio panel does.
 | `prop(name, value)` | Set one option the way Lively and Wallpaper Engine do (dropdowns take the option's index) |
 | `setTheme(idOrIndex)` | Use one of the color themes |
 | `applyScene(name)` | Load a built-in or saved scene |
-| `castJutsu()` | Cast the current eye's jutsu once |
+| `castJutsu(side)` | Cast the current eye's jutsu once; in dual-eye mode `side` is `'left'` or `'right'`, and without it the eyes take turns |
 | `capture4K(download, mobile)` | Render a 4K PNG; returns a data URL |
 | `exportAscii(format, download, opts)` | The frame on screen as text: `'txt'`, `'html'` (colored) or `'ansi'` (24-bit color codes); returns the text and downloads it if `download` is `true`. `opts.cols` sets the characters per line (20 to 400); `opts.shape` is `'screen'` or, cropped close on the eye, `'16:9'`, `'3:1'` or `'1:1'` |
 | `openConfig(open)` | Open or close the Studio panel |

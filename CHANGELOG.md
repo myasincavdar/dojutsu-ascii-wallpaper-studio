@@ -1,5 +1,24 @@
 # Changelog
 
+## v11.4
+
+### Dual-eye mode
+
+Dual-eye mode is no longer marked as beta.
+
+- The right eye changes with the same morph as the left one. Before, it switched at once, and in mirror mode the new
+  pattern appeared at the end of the left eye's morph.
+- The wave of a click starts where you click. Before, it started beside the eyes.
+- The right eye casts its own jutsu, in its own colors: hold the left button on the eye that should cast. J and *Cast
+  Jutsu* let the two eyes take turns. Izanagi and Izanami blind only the eye that casts them.
+- On a portrait screen the two eyes are one above the other and almost twice as large.
+- *Right eye* in the Lively and Wallpaper Engine panels lists every eye.
+- Each eye narrows when the pointer comes close to it, turns at its own speed and follows the pointer smoothly.
+- With *Dual-eye independent click*, the right eye continues from its place in the playlist, and *Single* click mode
+  keeps it as it is.
+- Kotoamatsukami and Izanami are centered on the two eyes. The dark halo of the red moon follows each eye.
+- Scripting: `castJutsu('left')` and `castJutsu('right')`; the `jutsuCast` event has a `side`.
+
 ## v11.3
 
 ### Eyes

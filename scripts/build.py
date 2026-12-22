@@ -478,7 +478,7 @@ def build_config_json(data: dict) -> dict:
             "dayStartHour": "0..23 hour when Day eye activates (when dayNightMode is true)",
             "nightStartHour": "0..23 hour when Night eye activates (when dayNightMode is true)",
             "clock12h": "true = 12-hour clock (9:41:05 PM), false = 24-hour clock (21:41:05)",
-            "eyeGap": "25..75 horizontal spacing (%) between eyes in dualEye mode (48 = default; higher for ultrawide/dual monitor)",
+            "eyeGap": "25..75 spacing (%) between the eyes in dualEye mode (48 = default; higher for ultrawide/dual monitor)",
             "sleepMode": "Auto-close eye and drop to 12 FPS after sleepSeconds of mouse inactivity",
             "availableEyes": [e["id"] for e in data["eyes"]],
             "availableThemes": [t["id"] for t in data["themes"]],
@@ -516,7 +516,7 @@ def store_description(host: str, reactive: bool = False) -> str:
         "Shinra Tensei, Unlimited Void, Malevolent Shrine and others. Each eye casts its own techniques in turn.",
         f"- Choose the eyes, colors, background, eye movement and character set in {panel}, or in the Studio panel "
         "inside the wallpaper, which adds playlists, favorites and saved scenes.",
-        f"- Optional, off by default: two different eyes side by side (beta), {extras}, a sleep mode, OLED care (a slow "
+        f"- Optional, off by default: two different eyes side by side, {extras}, a sleep mode, OLED care (a slow "
         f"pixel shift) and{',' if lively and not reactive else ''} {audio}.",
         "- 60 FPS by default; it runs on integrated graphics.",
     ]))
@@ -686,8 +686,8 @@ def build_lively_properties(data: dict) -> dict:
         },
         "dualEye": {
             "type": "checkbox",
-            "text": "Dual-eye mode (Heterochromia, beta)",
-            "help": "Show a left and a right eye side by side (off by default). Beta: it works and is still being improved.",
+            "text": "Dual-eye mode (Heterochromia)",
+            "help": "Show a left and a right eye side by side, or one above the other on a portrait screen (off by default)",
             "value": False,
         },
         "dualPreset": {
@@ -708,7 +708,7 @@ def build_lively_properties(data: dict) -> dict:
         "dualClickSplit": {
             "type": "checkbox",
             "text": "Dual-eye independent click",
-            "help": "Click the left half to change the left eye and the right half to change the right eye (off by default)",
+            "help": "Click the left half to change the left eye and the right half to change the right eye; on a portrait screen the upper and the lower half (off by default)",
             "value": False,
         },
         "charset": {

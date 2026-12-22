@@ -192,8 +192,8 @@
   },
   "dualEye": {
     "type": "checkbox",
-    "text": "Dual-eye mode (Heterochromia, beta)",
-    "help": "Show a left and a right eye side by side (off by default). Beta: it works and is still being improved.",
+    "text": "Dual-eye mode (Heterochromia)",
+    "help": "Show a left and a right eye side by side, or one above the other on a portrait screen (off by default)",
     "value": false
   },
   "dualPreset": {
@@ -234,7 +234,47 @@
       "Ryomen Sukuna",
       "Lelouch - Geass",
       "Ken Kaneki - Kakugan",
-      "Makima - Control Devil"
+      "Makima - Control Devil",
+      "One Tomoe",
+      "Two Tomoe",
+      "Three Tomoe",
+      "Sasuke - Mangekyo",
+      "Madara - Mangekyo",
+      "Izuna - Mangekyo",
+      "Shisui - Kotoamatsukami",
+      "Fugaku - Mangekyo",
+      "Shin - Mangekyo",
+      "Indra - Spiral Mangekyo",
+      "Sarada - Sun Mangekyo",
+      "Naori - Izanami Mangekyo",
+      "Naka - Mangekyo",
+      "Baru - Mangekyo",
+      "Rai - Mangekyo",
+      "Hagoromo - Mangekyo",
+      "Sasuke - Eternal Mangekyo",
+      "Madara - Eternal Mangekyo",
+      "Momoshiki - Golden Rinnegan",
+      "Momoshiki - Red Rinnegan",
+      "Urashiki - Blue 6-Tomoe Rinnegan",
+      "Byakugan - Hyuga (Lavender)",
+      "Byakugan - Golden (Momoshiki)",
+      "Senrigan - Eida",
+      "Ketsuryugan - Chinoike",
+      "Sage Mode - Toad",
+      "Snake Sage - Kabuto / Mitsuki",
+      "Orochimaru - Serpent",
+      "Kurama - Nine-Tails",
+      "Six Paths - Sage + Kurama",
+      "Ranmaru - Crimson Mist",
+      "Shion - Prophecy Eye",
+      "Kogan - Golden Clairvoyance",
+      "Kurapika - Scarlet Eyes (HxH)",
+      "Yhwach - The Almighty (Bleach)",
+      "Eren - Founding Titan (AoT)",
+      "Ichigo - Hollowfied / Vasto Lorde (Bleach)",
+      "Soul King Adnyeus - 4-Pupil Almighty (Bleach)",
+      "Ulquiorra - Segunda Etapa (Bleach)",
+      "Rukia - Hakka no Togame Bankai (Bleach)"
     ]
   },
   "eyeGap": {
@@ -249,7 +289,7 @@
   "dualClickSplit": {
     "type": "checkbox",
     "text": "Dual-eye independent click",
-    "help": "Click the left half to change the left eye and the right half to change the right eye (off by default)",
+    "help": "Click the left half to change the left eye and the right half to change the right eye; on a portrait screen the upper and the lower half (off by default)",
     "value": false
   },
   "charset": {

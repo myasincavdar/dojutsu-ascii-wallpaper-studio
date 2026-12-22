@@ -2,7 +2,7 @@
   "contentrating": "Everyone",
   "ratingsex": "none",
   "ratingviolence": "none",
-  "description": "Animated anime eyes drawn live in ASCII characters with WebGL2: the Sharingan, Mangekyo, Rinnegan, Byakugan and other dojutsu from Naruto and Boruto, plus eyes from Jujutsu Kaisen, Bleach, Code Geass, Hunter x Hunter, Tokyo Ghoul, Chainsaw Man and Attack on Titan. Each eye has its own pattern, colors and movement: it looks around, blinks, and its pattern turns.\n\n- Click to switch to the next eye, with a short morph between the two.\n- Hold the left mouse button for half a second to cast the eye's jutsu: Amaterasu, Tsukuyomi, Susanoo, Kamui, Shinra Tensei, Unlimited Void, Malevolent Shrine and others. Each eye casts its own techniques in turn.\n- Choose the eyes, colors, background, eye movement and character set in Wallpaper Engine's properties, or in the Studio panel inside the wallpaper, which adds playlists, favorites and saved scenes.\n- Optional, off by default: two different eyes side by side (beta), a desktop clock, a day eye and a night eye, a sleep mode, OLED care (a slow pixel shift) and reaction to the audio playing on the PC (beta).\n- 60 FPS by default; it runs on integrated graphics.\n\nWallpaper Engine passes only the mouse to wallpapers: hold the left button for a jutsu, and open the Studio with CONFIG in the top-right corner. Mouse input for wallpapers must be on in Wallpaper Engine's settings.\n\nRGB keyboard sync (beta) needs the small RGB bridge program from GitHub. The Lively, browser and screen saver versions and the source code are there too: https://github.com/myasincavdar/dojutsu-ascii-wallpaper-studio\n\nNothing is sent over the network. This is an unofficial fan project; names and characters belong to their rights holders.",
+  "description": "Animated anime eyes drawn live in ASCII characters with WebGL2: the Sharingan, Mangekyo, Rinnegan, Byakugan and other dojutsu from Naruto and Boruto, plus eyes from Jujutsu Kaisen, Bleach, Code Geass, Hunter x Hunter, Tokyo Ghoul, Chainsaw Man and Attack on Titan. Each eye has its own pattern, colors and movement: it looks around, blinks, and its pattern turns.\n\n- Click to switch to the next eye, with a short morph between the two.\n- Hold the left mouse button for half a second to cast the eye's jutsu: Amaterasu, Tsukuyomi, Susanoo, Kamui, Shinra Tensei, Unlimited Void, Malevolent Shrine and others. Each eye casts its own techniques in turn.\n- Choose the eyes, colors, background, eye movement and character set in Wallpaper Engine's properties, or in the Studio panel inside the wallpaper, which adds playlists, favorites and saved scenes.\n- Optional, off by default: two different eyes side by side, a desktop clock, a day eye and a night eye, a sleep mode, OLED care (a slow pixel shift) and reaction to the audio playing on the PC (beta).\n- 60 FPS by default; it runs on integrated graphics.\n\nWallpaper Engine passes only the mouse to wallpapers: hold the left button for a jutsu, and open the Studio with CONFIG in the top-right corner. Mouse input for wallpapers must be on in Wallpaper Engine's settings.\n\nRGB keyboard sync (beta) needs the small RGB bridge program from GitHub. The Lively, browser and screen saver versions and the source code are there too: https://github.com/myasincavdar/dojutsu-ascii-wallpaper-studio\n\nNothing is sent over the network. This is an unofficial fan project; names and characters belong to their rights holders.",
   "file": "index.html",
   "general": {
     "properties": {
@@ -490,7 +490,7 @@
       },
       "dualEye": {
         "order": 113,
-        "text": "Dual-eye mode (Heterochromia, beta)",
+        "text": "Dual-eye mode (Heterochromia)",
         "type": "bool",
         "value": false
       },
@@ -608,6 +608,166 @@
           {
             "label": "Makima - Control Devil",
             "value": 14
+          },
+          {
+            "label": "One Tomoe",
+            "value": 15
+          },
+          {
+            "label": "Two Tomoe",
+            "value": 16
+          },
+          {
+            "label": "Three Tomoe",
+            "value": 17
+          },
+          {
+            "label": "Sasuke - Mangekyo",
+            "value": 18
+          },
+          {
+            "label": "Madara - Mangekyo",
+            "value": 19
+          },
+          {
+            "label": "Izuna - Mangekyo",
+            "value": 20
+          },
+          {
+            "label": "Shisui - Kotoamatsukami",
+            "value": 21
+          },
+          {
+            "label": "Fugaku - Mangekyo",
+            "value": 22
+          },
+          {
+            "label": "Shin - Mangekyo",
+            "value": 23
+          },
+          {
+            "label": "Indra - Spiral Mangekyo",
+            "value": 24
+          },
+          {
+            "label": "Sarada - Sun Mangekyo",
+            "value": 25
+          },
+          {
+            "label": "Naori - Izanami Mangekyo",
+            "value": 26
+          },
+          {
+            "label": "Naka - Mangekyo",
+            "value": 27
+          },
+          {
+            "label": "Baru - Mangekyo",
+            "value": 28
+          },
+          {
+            "label": "Rai - Mangekyo",
+            "value": 29
+          },
+          {
+            "label": "Hagoromo - Mangekyo",
+            "value": 30
+          },
+          {
+            "label": "Sasuke - Eternal Mangekyo",
+            "value": 31
+          },
+          {
+            "label": "Madara - Eternal Mangekyo",
+            "value": 32
+          },
+          {
+            "label": "Momoshiki - Golden Rinnegan",
+            "value": 33
+          },
+          {
+            "label": "Momoshiki - Red Rinnegan",
+            "value": 34
+          },
+          {
+            "label": "Urashiki - Blue 6-Tomoe Rinnegan",
+            "value": 35
+          },
+          {
+            "label": "Byakugan - Hyuga (Lavender)",
+            "value": 36
+          },
+          {
+            "label": "Byakugan - Golden (Momoshiki)",
+            "value": 37
+          },
+          {
+            "label": "Senrigan - Eida",
+            "value": 38
+          },
+          {
+            "label": "Ketsuryugan - Chinoike",
+            "value": 39
+          },
+          {
+            "label": "Sage Mode - Toad",
+            "value": 40
+          },
+          {
+            "label": "Snake Sage - Kabuto / Mitsuki",
+            "value": 41
+          },
+          {
+            "label": "Orochimaru - Serpent",
+            "value": 42
+          },
+          {
+            "label": "Kurama - Nine-Tails",
+            "value": 43
+          },
+          {
+            "label": "Six Paths - Sage + Kurama",
+            "value": 44
+          },
+          {
+            "label": "Ranmaru - Crimson Mist",
+            "value": 45
+          },
+          {
+            "label": "Shion - Prophecy Eye",
+            "value": 46
+          },
+          {
+            "label": "Kogan - Golden Clairvoyance",
+            "value": 47
+          },
+          {
+            "label": "Kurapika - Scarlet Eyes (HxH)",
+            "value": 48
+          },
+          {
+            "label": "Yhwach - The Almighty (Bleach)",
+            "value": 49
+          },
+          {
+            "label": "Eren - Founding Titan (AoT)",
+            "value": 50
+          },
+          {
+            "label": "Ichigo - Hollowfied / Vasto Lorde (Bleach)",
+            "value": 51
+          },
+          {
+            "label": "Soul King Adnyeus - 4-Pupil Almighty (Bleach)",
+            "value": 52
+          },
+          {
+            "label": "Ulquiorra - Segunda Etapa (Bleach)",
+            "value": 53
+          },
+          {
+            "label": "Rukia - Hakka no Togame Bankai (Bleach)",
+            "value": 54
           }
         ],
         "condition": "dualEye.value == true"

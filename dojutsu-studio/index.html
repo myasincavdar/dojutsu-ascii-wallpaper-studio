@@ -317,7 +317,7 @@
 
     <div>
       <div class="sec-title" data-nav="MODES"><span>OPTIONAL MODES</span><span class="sec-hint">ALL OFF EXCEPT LONG-PRESS JUTSU</span></div>
-      <label class="ctrl"><span>Dual-eye mode (Heterochromia)<span class="beta-tag" title="Works, and is still being improved">BETA</span></span><input type="checkbox" id="chk-dual"></label>
+      <label class="ctrl"><span>Dual-eye mode (Heterochromia)</span><input type="checkbox" id="chk-dual"></label>
       <div id="dual-opts">
       <label class="ctrl"><span>Right eye (Dual-eye mode)</span><select id="sel-second"></select></label>
       <div class="btn-row" style="margin-bottom:9px" id="dual-presets" role="group" aria-label="Dual-eye combos">
@@ -1775,14 +1775,24 @@ __COMP_DEFINES__
 precision highp float;
 float sq(float x){ return x * x; } // GLSL ES pow() is undefined for negative bases, so square explicitly
 uniform sampler2D uScene, uSceneA, uAtlas;
-uniform vec2 uRes, uCell, uGrid, uIrisPos, uJutsuPos, uEyePos;
-uniform float uN, uTime, uGlitch, uGlow, uMorph, uMorphMaxR, uIrisRad, uJutsu, uManga;
+uniform vec2 uRes, uCell, uGrid, uIrisPos, uEyePos;
+uniform float uN, uTime, uGlitch, uGlow, uIrisRad, uJutsu, uManga;
+// Each eye changes on its own in dual-eye mode. Cells from column uSplit.x or row uSplit.y on belong to the right eye
+// (single eye: both are past the grid). uMorph = progress of the left and right eye; uMorphL / uMorphR = iris center
+// (px), iris radius (px) and how far the change spreads (iris radii)
+uniform vec2 uSplit, uMorph;
+uniform vec4 uMorphL, uMorphR;
 // Jutsu timeline: seconds since the cast, total length, a random number per cast, where it happens, its color
-uniform float uJutsuT, uJutsuDur, uJutsuSeed, uDual; // uDual: 1 in dual-eye mode (uIrisPos is then the left eye)
+// uDual: 1 with two eyes side by side. uIrisPos is then the casting eye and the other one is its mirror image. With one
+// eye above the other uDual is 0 and the jutsu belongs to the casting eye alone, like in single-eye mode
+uniform float uJutsuT, uJutsuDur, uJutsuSeed, uDual;
 uniform vec2 uJutsuTarget;
 uniform vec3 uJutsuCol;
-uniform float uEyeScale, uAtmo, uLightning, uIzanagi;
-uniform vec3 uHot, uMain;
+uniform float uEyeScale, uAtmo, uLightning;
+uniform vec4 uAtmoEyes;       // centers of the two eyes (single eye: the same point twice)
+uniform float uAtmoEyeScale;
+uniform vec2 uIzanagi;        // left and right eye
+uniform vec3 uHot, uHotR, uMain; // uHot / uHotR: left and right eye; uMain: the casting eye
 out vec4 o;
 // This hash function only: "Hash without Sine" by David Hoskins, MIT License (see NOTICE.md)
 float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -1813,16 +1823,20 @@ vec4 fetchTex(sampler2D tex, vec2 cell){
   vec2 c = clamp(cell, vec2(0.0), uGrid - 1.0);
   return texelFetch(tex, ivec2(int(c.x), int(uGrid.y - 1.0 - c.y)), 0);
 }
+bool isRight(vec2 cell){ return cell.x >= uSplit.x || cell.y >= uSplit.y; }
 vec4 fetch(vec2 cell){
   vec4 sB = fetchTex(uScene, cell);
-  if(uMorph >= 0.999) return sB;
+  bool right = isRight(cell);
+  float mo = right ? uMorph.y : uMorph.x;
+  if(mo >= 0.999) return sB;
   vec4 sA = fetchTex(uSceneA, cell);
+  vec4 me = right ? uMorphR : uMorphL;
   vec2 cpx = (cell + 0.5) * uCell;
-  float ri = length(cpx - uIrisPos) / max(uIrisRad, 1.0);
-  float front = uMorph * uMorphMaxR;
+  float ri = length(cpx - me.xy) / max(me.z, 1.0);
+  float front = mo * me.w;
   float blend = smoothstep(ri - 0.22, ri, front);
   vec3 cA = sA.rgb * (sA.a * 1.6), cB = sB.rgb * (sB.a * 1.6);
-  vec3 col = mix(cA, cB, blend) + uHot * 1.35 * ringf(ri, front - 0.1, 0.065) * (1.0 - uMorph);
+  vec3 col = mix(cA, cB, blend) + (right ? uHotR : uHot) * 1.35 * ringf(ri, front - 0.1, 0.065) * (1.0 - mo);
   float m = max(col.r, max(col.g, col.b));
   return vec4(m > 1e-4 ? col / m : vec3(0.0), clamp(m / 1.6, 0.0, 1.0));
 }
@@ -1870,9 +1884,11 @@ void main(){
   vec2 uv = vec2(cf.x / uGrid.x, 1.0 - cf.y / uGrid.y);
   vec4 b1 = textureLod(uScene, uv, 2.0), b2 = textureLod(uScene, uv, 4.0);
   vec3 bloom = b1.rgb * b1.a * 0.45 + b2.rgb * b2.a * 0.7;
-  if(uMorph < 0.999){
+  bool rightHere = isRight(floor(cf));
+  float moHere = rightHere ? uMorph.y : uMorph.x;
+  if(moHere < 0.999){
     vec4 a1 = textureLod(uSceneA, uv, 2.0), a2 = textureLod(uSceneA, uv, 4.0);
-    bloom = mix(a1.rgb * a1.a * 0.45 + a2.rgb * a2.a * 0.7, bloom, uMorph);
+    bloom = mix(a1.rgb * a1.a * 0.45 + a2.rgb * a2.a * 0.7, bloom, moHere);
   }
   col += bloom * uGlow * 0.42;
 
@@ -1904,7 +1920,7 @@ void main(){
     } else if(uAtmo < 2.5){
       // 2: red Tsukuyomi moon behind the eye (noise is only computed where it is visible)
       if(bgMask > 0.0){
-      vec2 md = (px - uEyePos) / uRes.y;
+      vec2 md = (px - 0.5 * (uAtmoEyes.xy + uAtmoEyes.zw)) / uRes.y;
       float mr = length(md);
       float moonR = 0.46;
       float disc = 1.0 - smoothstep(moonR - 0.012, moonR + 0.012, mr);
@@ -1916,8 +1932,8 @@ void main(){
       }
       float rim = ringf(mr, moonR, 0.018) + exp(-max(mr - moonR, 0.0) * 7.5) * 0.38;
       // Dark halo around the eye so a red Mangekyo stays readable against the moon
-      vec2 em = (px - uEyePos) / max(uEyeScale, 1.0);
-      float eyeCushion = smoothstep(0.42, 1.08, length(em * vec2(0.85, 1.35)));
+      float em = min(length((px - uAtmoEyes.xy) * vec2(0.85, 1.35)), length((px - uAtmoEyes.zw) * vec2(0.85, 1.35)));
+      float eyeCushion = smoothstep(0.42, 1.08, em / max(uAtmoEyeScale, 1.0));
       float mG = glyph(vec4(1.0, 1.0, 1.0, clamp(disc * lunar * 0.34 + rim * 0.42, 0.0, 0.65)), cell, lp, 0.06);
       vec3 moonCol = mix(vec3(0.28, 0.01, 0.02), vec3(0.78, 0.07, 0.08), lunar);
       col += (moonCol * disc * (0.14 + 0.52 * mG) * mix(0.22, 1.0, eyeCushion) + vec3(0.95, 0.08, 0.12) * rim * (0.28 + 0.72 * mG)) * bgMask;
@@ -1946,11 +1962,12 @@ void main(){
   }
 
   // Izanagi blindness (the jutsu of the Izanagi Mangekyo eyes)
-  if(uIzanagi > 0.001){
+  float blind = rightHere ? uIzanagi.y : uIzanagi.x;
+  if(blind > 0.001){
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
     vec3 blindCol = vec3(0.88, 0.92, 1.0) * (0.38 + 0.95 * pow(clamp(lum * 1.25, 0.0, 1.0), 0.72));
     float eyeMask = smoothstep(0.04, 0.28, s.a);
-    col = mix(col, blindCol, uIzanagi * eyeMask * 0.95);
+    col = mix(col, blindCol, blind * eyeMask * 0.95);
   }
 
   #ifdef JUTSU_ID
@@ -3573,7 +3590,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
         // Inside the iris, wide dark blades (Itachi's pattern) are wider than six cells: probe again at 0.3, 0.55
         // and 0.8 iris radii, with the same rule (eye on both sides), so the whole pattern turns pale
         vec2 ip = uIrisPos;
-        if(uDual > 0.5 && px.x > uEyePos.x) ip.x = 2.0 * uEyePos.x - uIrisPos.x;
+        if(uDual > 0.5 && (px.x - uEyePos.x) * (uIrisPos.x - uEyePos.x) < 0.0) ip.x = 2.0 * uEyePos.x - uIrisPos.x;
         float irR = max(uIrisRad, 1.0);
         if(ea < 0.24 && length(px - ip) < irR){
           vec2 d1 = max(floor(0.30 * irR / uCell + 0.5), vec2(1.0));
@@ -3690,7 +3707,7 @@ void jutsuWarp(inout vec2 cell, vec2 px, inout vec3 jTint){
   float echo = smoothstep(0.0,  0.12,  t) * (1.0 - smoothstep(0.2,  0.7,  t));
   if(echo > 0.0){
     vec2 ip = uIrisPos;
-    if(uDual > 0.5 && px.x > uEyePos.x) ip.x = 2.0 * uEyePos.x - uIrisPos.x;
+    if(uDual > 0.5 && (px.x - uEyePos.x) * (uIrisPos.x - uEyePos.x) < 0.0) ip.x = 2.0 * uEyePos.x - uIrisPos.x;
     vec2 e = (pc - ip) / max(uIrisRad, 1.0);
     float er = length(e);
     if(er < 1.0){
@@ -7646,6 +7663,8 @@ const float KOT_PULSE = 2.45;     // silent command pulse and willpower rewrite 
 const float KOT_ENDP  = 3.55;     // pinwheel mandala begins dissolving into embers
 
 // Explicit-LOD atlas lookups so ANGLE on D3D11 keeps conditional branches active
+// Distance of each eye from the middle in dual-eye mode (h units)
+float kotSide(){ return abs(uIrisPos.x - uJutsuTarget.x) / uRes.y; }
 float kotInkIdx(float idx, vec2 lp){ return textureLod(uAtlas, vec2((idx + lp.x) / uN, lp.y), 0.0).r; }
 float kotInk(vec2 cell, vec2 lp, float d){
   float dd = pow(min(clamp(d, 0.0, 1.0) * 1.6, 1.0), 0.72);
@@ -7694,7 +7713,7 @@ void jutsuWarp(inout vec2 cell, vec2 px, inout vec3 jTint){
   float t = uJutsuT;
   vec2 u = (px - uJutsuTarget) / uRes.y;
   // In dual-eye mode, refract outward from the nearer eye center so ripples emanate from both eyes
-  vec2 src = uDual > 0.5 ? (u.x < 0.0 ? vec2(-0.345, 0.0) : vec2(0.345, 0.0)) : vec2(0.0);
+  vec2 src = uDual > 0.5 ? vec2(u.x < 0.0 ? -kotSide() : kotSide(), 0.0) : vec2(0.0);
   vec2 du = u - src;
   float r = length(du);
   vec2 dir = r > 1e-4 ? du / r : vec2(0.0);
@@ -7726,7 +7745,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   float r = length(u);
   float ang = atan(u.y, u.x);
   // Distance from nearest eye center (equals r in single-eye mode, twin-centered in dual mode)
-  float rEye = uDual < 0.5 ? r : min(length(u - vec2(-0.345, 0.0)), length(u - vec2(0.345, 0.0)));
+  float rEye = uDual < 0.5 ? r : length(vec2(abs(u.x) - kotSide(), u.y));
 
   // Palette: Shisui's crimson, emerald chakra and a pale jade highlight
   vec3 crim = vec3(1.0, 0.09, 0.16);
@@ -7777,7 +7796,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
       mDens = max(max(pw.y, pw.z), max(pw.w, max(innerRing, extArc)));
     } else {
       // Dual-eye mode: twin synchronized four-bladed pinwheels framing both eyes + enclosing elliptical aura
-      float dx = 0.345;
+      float dx = kotSide();
       vec2 pL = u - vec2(-dx, 0.0);
       vec2 pR = u - vec2(dx, 0.0);
       float rL = length(pL), rR = length(pR);
@@ -7789,7 +7808,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
       float innerRing = max(exp(-sq((rL - rIn) / (0.0062 + 0.0028 * pulse))),
                             exp(-sq((rR - rIn) / (0.0062 + 0.0028 * pulse)))) * smoothstep(0.14, 0.48, t);
       // Outer ellipse around both pinwheels, kept inside the viewport
-      vec2 eR = vec2(0.755, 0.435);
+      vec2 eR = vec2(min(2.19 * dx, 0.5 * uRes.x / uRes.y - 0.02), 0.435);
       float dE = kotEllDist(u, eR);
       float eAng = atan(u.y / eR.y, u.x / eR.x);
       float extArc = exp(-sq(dE / 0.0066)) * smoothstep(0.05, 0.50, sin((eAng + rot * 0.55) * 6.0)) * smoothstep(0.55, 1.20, t);
@@ -7849,7 +7868,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
     vec3 gCol = mix(crim, jadeHot, 0.32 + 0.55 * pulse);
     col += gCol * (rimGlow * 0.90 + innerPulse * 0.92) * irisGlow * (0.22 + 0.85 * kotInk(cell, lp, 0.68));
     if(openGlint > 0.02 && eyeM < 0.85){
-      vec2 gP = uDual < 0.5 ? u : (u.x < 0.0 ? u - vec2(-0.345, 0.0) : u - vec2(0.345, 0.0));
+      vec2 gP = uDual < 0.5 ? u : u - vec2(u.x < 0.0 ? -kotSide() : kotSide(), 0.0);
       float hRay = exp(-abs(gP.y) / 0.008) * exp(-abs(gP.x) / 0.42) * smoothstep(0.10, 0.22, abs(gP.x));
       col += mix(crim, jadeHot, 0.55) * hRay * openGlint * (0.25 + 0.90 * kotInk(cell, lp, 0.70)) * (1.0 - eyeM);
     }
@@ -7862,7 +7881,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   if(tw > 0.0 && tw < 1.80){
     float dWave = uDual < 0.5
       ? length(u * vec2(0.82, 1.0))
-      : min(length((u - vec2(-0.345, 0.0)) * vec2(0.85, 1.0)), length((u - vec2(0.345, 0.0)) * vec2(0.85, 1.0)));
+      : length(vec2((abs(u.x) - kotSide()) * 0.85, u.y));
     float rowLag = h12(vec2(cell.y, floor(uJutsuSeed * 50.0) + 1.3)) * 0.11;
     float behind = tw * 0.98 - rowLag - dWave;
     if(behind > 0.0 && behind < 0.25){
@@ -7905,7 +7924,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
 // across both eyes in dual mode). Three repeating temporal cycles play out (1.48-3.55 s): photographic memory echoes
 // of the eye peel outward as the time-cursor races along the loop, then a cold monochrome rewind tear snaps reality
 // back to Anchor A. Once sealed, the rings dissolve into pale drifting embers and the casting Sharingan pays the
-// forbidden price: milky-grey blindness creeps across the iris (left eye only in dual mode) from 3.45 s.
+// forbidden price: milky-grey blindness creeps across the iris (in dual-eye mode only of the eye that casts) from 3.45 s.
 
 const float IZM_LOCK = 1.48;   // A and A' snap together, sealing the eternal loop
 const float IZM_ENDL = 3.55;   // loop dissolves, forbidden blindness takes hold
@@ -8086,9 +8105,11 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
       pAnchor = u - vec2(0.0, -R0);
     } else {
       // Dual-eye mode: interlocking figure-8 infinity loop wrapping both eyes and locking at center (0, 0)
-      float dx = 0.345;                        // steady socket half-spacing (independent of pupil gaze)
-      vec2 pL = u - vec2(-dx, 0.0);
-      vec2 pR = u - vec2(dx, 0.0);
+      float dx = 0.345;                        // radius of the loops
+      float side = abs(uIrisPos.x - uJutsuTarget.x) / uRes.y; // distance of each eye from the middle (h units)
+      vec2 uw = vec2(u.x * dx / side, u.y);    // stretched sideways so each loop goes around its eye
+      vec2 pL = uw - vec2(-dx, 0.0);
+      vec2 pR = uw - vec2(dx, 0.0);
       float rL = length(pL), rR = length(pR);
       float dL = abs(rL - dx), dR = abs(rR - dx);
       float aL = atan(pL.y, pL.x), aR = atan(pR.y, pR.x);
@@ -8114,7 +8135,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
                         exp(-sq(abs(rR - R2) / 0.0052)) * (0.40 + 0.60 * smoothstep(0.1, 0.85, sin((aR - t * 0.9) * 4.0)))) * sealed * 0.82;
 
       // Outer ellipse (time dial) around both eyes, kept inside the viewport
-      vec2 eR = vec2(0.755, 0.435);
+      vec2 eR = vec2(min(2.19 * side, 0.5 * uRes.x / uRes.y - 0.02), 0.435);
       float dE = izmEllDist(u, eR);
       float eAng = atan(u.y / eR.y, u.x / eR.x);
       float tickE = smoothstep(0.56, 0.90, cos((eAng + rot1) * 32.0));
@@ -8192,7 +8213,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
     }
   }
 
-  // 6. The Forbidden Price of Izanami: the casting Sharingan (left eye in dual mode, as with Itachi) loses its
+  // 6. The Forbidden Price of Izanami: the casting Sharingan (in dual-eye mode only that eye, as with Itachi) loses its
   // crimson light and turns cloudy milky-grey blind, masked to the eyelid opening, then recovers at end.
   float bl = jIn(3.45, 3.92) * smoothstep(0.0, 0.75, uJutsu);
   if(bl > 0.005){
@@ -8986,11 +9007,19 @@ function getEyeProgram(shaderId, sync){
 // the whole playlist cost ~15 CPU-seconds at every start (each start in Lively / Wallpaper Engine is a fresh WebGL
 // context) for eyes that may never be shown; any other eye compiles in the background when it is chosen.
 const PREWARM_AHEAD = 3;
-function pickRandomIdx(){
+function pickRandomIdx(current = S.plIdx){
   const n = CFG.playlist.length;
-  let next = S.plIdx;
-  for(let k = 0; k < 5 && next === S.plIdx; k++) next = Math.floor(Math.random() * n);
+  let next = current;
+  for(let k = 0; k < 5 && next === current; k++) next = Math.floor(Math.random() * n);
   return next;
+}
+// Playlist position of the right eye, which may also have been chosen from a list or a combo since the last click
+function rightPlaylistIdx(){
+  if(!rightIsOwn()) return S.plIdx; // the mirrored left eye
+  const cur = CFG.playlist[S.rPlIdx];
+  if(cur && cur.eye.id === CFG.secondEye) return S.rPlIdx;
+  const found = CFG.playlist.findIndex(x => x.eye.id === CFG.secondEye);
+  return found >= 0 ? found : S.rPlIdx;
 }
 function schedulePrewarm(delaySec){
   if(isDeterministic || !gl || !P2) return;
@@ -9005,9 +9034,9 @@ function schedulePrewarm(delaySec){
     refs.push(CFG.playlist[(S.plIdx - 1 + n) % n].eye.id);
     if(CFG.dualEye && CFG.dualClickSplit){
       if(CFG.clickMode === 'random'){
-        if(!(S.nextRandR >= 0 && S.nextRandR < n)) S.nextRandR = Math.floor(Math.random() * n);
+        if(!(S.nextRandR >= 0 && S.nextRandR < n) || S.nextRandR === rightPlaylistIdx()) S.nextRandR = pickRandomIdx(rightPlaylistIdx());
         refs.push(CFG.playlist[S.nextRandR].eye.id);
-      } else refs.push(CFG.playlist[((S.rPlIdx + 1) % n + n) % n].eye.id);
+      } else refs.push(CFG.playlist[((rightPlaylistIdx() + 1) % n + n) % n].eye.id);
     }
   }
   if(CFG.dualEye && CFG.secondEye && CFG.secondEye !== 'mirror') refs.push(CFG.secondEye);
@@ -9176,6 +9205,36 @@ function updateEyeMetrics(){
   eye.scale = baseScale * ((CFG.eyeScale || 100) / 100);
 }
 
+// Dual-eye layout: side by side, or one above the other on portrait screens, where two eyes in a row would be small.
+// Index 0 is the left (upper) eye and 1 the right (lower) eye. Positions and scale in px; the split in cells.
+const PAIR = {stacked: false, x: [0, 0], y: [0, 0], scale: 1, splitCol: 1, splitRow: 1};
+function updatePairLayout(){
+  const gap = clamp(CFG.eyeGap || 48, 25, 75) / 200, k = (CFG.eyeScale || 100) / 100;
+  PAIR.stacked = Hd > Wd * 1.15;
+  if(PAIR.stacked){
+    PAIR.scale = Math.min(Wd * 0.47 / 0.98, Hd * 0.23) * k;
+    const lid = 0.6 * PAIR.scale / Hd; // half the height of an eye: the spacing keeps both on the screen and apart
+    const gapV = Math.max(Math.min(gap, 0.5 - lid), lid);
+    PAIR.x[0] = PAIR.x[1] = eye.x;
+    PAIR.y[0] = eye.y - Hd * gapV; PAIR.y[1] = eye.y + Hd * gapV;
+    PAIR.splitCol = cols;
+    PAIR.splitRow = clamp(Math.floor(rows * (0.5 + (CFG.offsetY || 0) / 100)), 1, Math.max(1, rows - 1));
+  } else {
+    PAIR.scale = Math.min(Wd * 0.212 / 0.98, Hd * 0.40) * k;
+    PAIR.x[0] = eye.x - Wd * gap; PAIR.x[1] = eye.x + Wd * gap;
+    PAIR.y[0] = PAIR.y[1] = eye.y;
+    PAIR.splitCol = clamp(Math.floor(cols * (0.5 + (CFG.offsetX || 0) / 100)), 1, Math.max(1, cols - 1));
+    PAIR.splitRow = rows;
+  }
+}
+// The eye whose half contains a point (px): 0 = left (upper), 1 = right (lower)
+function eyeSideAt(xd, yd){
+  updatePairLayout();
+  return (PAIR.stacked ? yd > eye.y : xd > eye.x) ? 1 : 0;
+}
+// True while the right eye is an eye of its own, not the mirrored left eye
+const rightIsOwn = () => !!(CFG.dualEye && CFG.secondEye && CFG.secondEye !== 'mirror');
+
 function resize(customW, customH, customDpr){
   dpr = customDpr !== undefined ? customDpr : Math.min(window.devicePixelRatio || 1, 2);
   Wd = customW !== undefined ? customW : Math.max(1, Math.round(innerWidth * dpr));
@@ -9208,14 +9267,22 @@ const S = {
   blink:0, blinkT:-1, nextBlink:2.5, dbl:false,
   prox:0, pupil:0.2, slit:0.13, stress:0, aura:0, drip:0, void:0, sing:0, crack:0, temple:0, open:1,
   deep:[0.34,0,0.02], main:[1,0.06,0.08], hot:[1,0.72,0.55],
-  rDeep:[0.34,0,0.02], rMain:[1,0.06,0.08], rHot:[1,0.72,0.55],
-  jutsu:0, jutsuType:0, jutsuUntil:-1, jutsuStart:-1, jutsuDur:3, jutsuSeed:0, jutsuWait:0, jutsuUsed:false, jutsuTarget:[0, 0], jutsuCol:[1, 0.2, 0.2], audioBass:0, audioMid:0, sysLoad:0,
-  izanagi:0, izanagiT:0, izanagiClose:0, izanagiReborn:false,
+  // The right eye of dual-eye mode: its own pattern change, gaze, parameters and colors, with the same names as above.
+  // id = the eye it shows; null = show the right eye without a transition (the mode was just turned on)
+  right: {
+    id: null, shaderA: 0, shaderB: 0, morph: 1, yaw: 0, pitch: 0, spin: 0,
+    prox: 0, pupil: 0.2, slit: 0.13, stress: 0, aura: 0, drip: 0, void: 0, sing: 0, crack: 0, temple: 0, open: 1,
+    deep: [0.34, 0, 0.02], main: [1, 0.06, 0.08], hot: [1, 0.72, 0.55],
+  },
+  jutsu:0, jutsuType:0, jutsuUntil:-1, jutsuStart:-1, jutsuDur:3, jutsuSeed:0, jutsuWait:0, jutsuUsed:false, jutsuTarget:[0, 0], jutsuCol:[1, 0.2, 0.2], jutsuSide:0, castSide:0, audioBass:0, audioMid:0, sysLoad:0,
+  izanagi:0, izanagiT:0, izanagiClose:0, izanagiReborn:false, izanagiSide:2, // 0 = left eye, 1 = right eye, 2 = both
   sleepClose:0, asleep:false, sleepRefT:0, rPlIdx:1,
   lightning:0, nextLightning:2.5,
   mediaTitle:'', mediaArtist:'', mediaRgb:null,
   shocks:[], clicks:[], glitchUntil:-1, glitchPeak:0, nextMicroGlitch:8, flash:0, shake:0, autoT:0,
 };
+
+const SR = S.right;
 
 const approach = (v, t, rate, dt) => v + (t - v) * (1 - Math.exp(-rate * dt));
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -9515,8 +9582,9 @@ function updateDayNightTimer(){
 }
 
 // Izanagi jutsu (only on the Izanagi Mangekyo eyes: Naka, Baru, Rai)
-function triggerIzanagi(){
+function triggerIzanagi(side){
   S.izanagiT = 0.001;
+  S.izanagiSide = side;
   S.izanagiReborn = false;
   S.spinBoost = 4.5;
   playSfx('jutsu');
@@ -9987,18 +10055,34 @@ const jutsusForEye = (eyeObj) => EYE_JUTSUS[eyeObj.id] || [29];
 const IZANAGI_EYES = new Set(['naka-ms', 'baru-ms', 'rai-ms']);
 const jutsuTurn = dict(); // per eye: how many jutsu it has cast, to take the next one from its list
 
-function jutsuTarget(at){
-  if(at !== 'gaze') return [eye.x, eye.y];
+// Center of a jutsu: the eye, the point between two eyes side by side, or the casting eye when one is above the other
+function jutsuCenter(side){
+  if(!CFG.dualEye) return [eye.x, eye.y];
+  updatePairLayout();
+  return PAIR.stacked ? [PAIR.x[side], PAIR.y[side]] : [eye.x, eye.y];
+}
+function jutsuTarget(at, side){
+  const [cx, cy] = jutsuCenter(side);
+  if(at !== 'gaze') return [cx, cy];
   // Where the eye looks: the mouse pointer if it moved recently, otherwise a point beside the eye
   if(M.has && S.t - M.last < 8) return [M.x, M.y];
-  const side = S.yaw < -0.02 ? -1 : (S.yaw > 0.02 ? 1 : (Math.random() < 0.5 ? -1 : 1));
-  return [clamp(eye.x + side * eye.scale * 1.85, Wd * 0.12, Wd * 0.88), clamp(eye.y + eye.scale * 0.45, Hd * 0.25, Hd * 0.82)];
+  const yaw = side ? SR.yaw : S.yaw, sc = CFG.dualEye && PAIR.stacked ? PAIR.scale : eye.scale;
+  const dir = yaw < -0.02 ? -1 : (yaw > 0.02 ? 1 : (Math.random() < 0.5 ? -1 : 1));
+  return [clamp(cx + dir * sc * 1.85, Wd * 0.12, Wd * 0.88), clamp(cy + sc * 0.45, Hd * 0.25, Hd * 0.82)];
 }
 
-function castJutsu(force){
+// side: which eye casts in dual-eye mode, 0 = left (upper), 1 = right (lower). A press casts with the eye it is on;
+// without a side (J, the Studio button, the API) the two eyes take turns.
+function castJutsu(force, side){
   if(!CFG.jutsuOn) return;                 // the Jutsu switch turns every way of casting off
   if(!CFG.jutsuEnabled && !force) return;
-  const entry = S.curEntry || activeEntry();
+  if(!CFG.dualEye) side = 0;
+  else {
+    if(side !== 0 && side !== 1) side = S.castSide;
+    S.castSide = 1 - side;
+  }
+  const fromRight = side === 1 && rightIsOwn();
+  const entry = fromRight ? getRightEyeCached().entry : (S.curEntry || activeEntry());
   const list = jutsusForEye(entry.eye);
   let id;
   if(CFG.jutsuOverride > 0 && JUTSU[CFG.jutsuOverride]){
@@ -10009,8 +10093,8 @@ function castJutsu(force){
     jutsuTurn[entry.eye.id] = turn + 1;
   }
   if(id === 6){
-    if(IZANAGI_EYES.has(entry.eye.id)) triggerIzanagi();
-    emitEvent('jutsuCast', {eye: entry.eye.id, type: 6, label: JUTSU[6].label});
+    if(IZANAGI_EYES.has(entry.eye.id)) triggerIzanagi(rightIsOwn() ? side : 2);
+    emitEvent('jutsuCast', {eye: entry.eye.id, type: 6, label: JUTSU[6].label, side: side ? 'right' : 'left'});
     if(!isDeterministic) toast('JUTSU · IZANAGI');
     return;
   }
@@ -10019,18 +10103,22 @@ function castJutsu(force){
   S.jutsuType = id;
   S.jutsuDur = J.dur;
   S.jutsuSeed = Math.random();
-  S.jutsuTarget = jutsuTarget(J.at);
-  S.jutsuCol = JUTSU_COLORS[entry.eye.id] ? JUTSU_COLORS[entry.eye.id].slice() : S.main.slice();
+  S.jutsuSide = side;
+  S.jutsuTarget = jutsuTarget(J.at, side);
+  S.jutsuCol = JUTSU_COLORS[entry.eye.id] ? JUTSU_COLORS[entry.eye.id].slice() : (fromRight ? SR : S).main.slice();
   // The effect starts when its shader is ready (normally prepared in the background already)
   S.jutsuWait = getJutsuProgram(id, isDeterministic) ? 0 : 0.0001;
   if(!S.jutsuWait) startJutsuTimeline();
   S.spinBoost = 9.5;
   S.flash = Math.max(S.flash, J.flash);
   S.shake = Math.max(S.shake, J.shake);
-  if(J.drip) S.drip = Math.max(S.drip, J.drip);
-  if(J.at === 'eye' && J.shake > 0.3) shock(eye.x, eye.y, 1.0 + J.shake * 0.35);
+  if(J.drip){
+    if(!fromRight) S.drip = Math.max(S.drip, J.drip);
+    if(fromRight || !rightIsOwn()) SR.drip = Math.max(SR.drip, J.drip);
+  }
+  if(J.at === 'eye' && J.shake > 0.3) shock(...jutsuCenter(side), 1.0 + J.shake * 0.35);
   playSfx('jutsu');
-  emitEvent('jutsuCast', {eye: entry.eye.id, type: id, label: J.label});
+  emitEvent('jutsuCast', {eye: entry.eye.id, type: id, label: J.label, side: side ? 'right' : 'left'});
   pushRgbSync(true);
   if(!isDeterministic) toast(`JUTSU · ${J.label}`);
 }
@@ -10042,7 +10130,9 @@ function startJutsuTimeline(){
 }
 function jutsuWarmList(){
   if(CFG.jutsuOverride > 0 && JUTSU[CFG.jutsuOverride]) return [CFG.jutsuOverride];
-  return jutsusForEye((S.curEntry || activeEntry()).eye).filter(id => id !== 6);
+  const list = jutsusForEye((S.curEntry || activeEntry()).eye).filter(id => id !== 6);
+  if(rightIsOwn()) for(const id of jutsusForEye(getRightEyeCached().entry.eye)) if(id !== 6 && !list.includes(id)) list.push(id);
+  return list;
 }
 function stopJutsu(){ S.jutsuWait = 0; S.jutsuUntil = -1; S.jutsu = 0; }
 
@@ -10062,7 +10152,7 @@ function emitEvent(ev, payload){
 const rgb255 = (v) => [Math.round(clamp(v[0], 0, 1) * 255), Math.round(clamp(v[1], 0, 1) * 255), Math.round(clamp(v[2], 0, 1) * 255)];
 function buildRgbPacket(){
   const entry = S.curEntry || activeEntry();
-  const isDualSplit = !!(CFG.dualEye && CFG.secondEye && CFG.secondEye !== 'mirror');
+  const isDualSplit = rightIsOwn();
   return {
     eye: entry.eye.id,
     name: entry.eye.name,
@@ -10070,8 +10160,8 @@ function buildRgbPacket(){
     hot: rgb255(S.hot),
     deep: rgb255(S.deep),
     dual: !!CFG.dualEye,
-    rightMain: isDualSplit ? rgb255(S.rMain) : rgb255(S.main),
-    rightHot: isDualSplit ? rgb255(S.rHot) : rgb255(S.hot),
+    rightMain: isDualSplit ? rgb255(SR.main) : rgb255(S.main),
+    rightHot: isDualSplit ? rgb255(SR.hot) : rgb255(S.hot),
     flash: +clamp(S.flash, 0, 1.5).toFixed(3),
     jutsu: +(CFG.jutsuOn && (CFG.jutsuHold || CFG.jutsuEnabled) ? clamp(S.jutsu, 0, 1) : 0).toFixed(3),
     jutsuType: CFG.jutsuOn && (CFG.jutsuHold || CFG.jutsuEnabled) ? (S.jutsuType | 0) : 0,
@@ -10195,7 +10285,7 @@ function feedAudioBins(arr, source){
   S.audioMid  = Math.max(S.audioMid  * 0.65, clamp(mid  * 1.6, 0, 1.5));
   if(bass > 0.58 && (S.t - (S.lastBeat || -9)) > 0.32){
     S.lastBeat = S.t;
-    shock(eye.x, eye.y, clamp(bass * 0.9, 0.3, 1.0));
+    shockEyes(clamp(bass * 0.9, 0.3, 1.0));
     S.spinBoost = Math.min(8.0, S.spinBoost + bass * 3.5);
   }
 }
@@ -10210,6 +10300,18 @@ function feedSystemInfo(data){
   } catch(e){}
 }
 
+function clearIzanagi(){ S.izanagiT = 0; S.izanagi = 0; S.izanagiClose = 0; S.izanagiSide = 2; }
+
+// Faster spin, a short glitch and a sound when an eye changes
+function kickEyeChange(shader){
+  S.spinBoost = Math.max(S.spinBoost, 5.2);
+  if(!reduceMotion()){ // the morph alone is enough with reduced motion
+    S.glitchUntil = Math.max(S.glitchUntil, S.t + 0.24);
+    S.glitchPeak = Math.max(S.glitchPeak, 0.45);
+  }
+  playSfx(shader >= 3 ? 'awakening' : 'evolve');
+}
+
 function activateEntry(entry, instant){
   const prevShader = S.shaderB;
   S.curEntry = entry;
@@ -10217,23 +10319,15 @@ function activateEntry(entry, instant){
   S.shaderB = entry.eye.shader;
   S.morph = instant ? 1 : 0;
   // Clear in-progress Izanagi blindness if switching away from an Izanagi eye
-  if(!IZANAGI_EYES.has(entry.eye.id)){ S.izanagiT = 0; S.izanagi = 0; S.izanagiClose = 0; }
+  if(!IZANAGI_EYES.has(entry.eye.id) && S.izanagiSide !== 1) clearIzanagi();
   if(instant){
     const p = resolveParams(entry);
     Object.assign(S, {pupil:p.pupil, stress:p.stress, aura:p.aura, drip:p.drip, void:p.void, sing:p.sing, crack:p.crack, temple:p.temple, open:p.open});
     const th = resolveTheme(entry);
     S.deep = th.deep.slice(); S.main = th.main.slice(); S.hot = th.hot.slice();
-    if(CFG.dualEye && CFG.secondEye && CFG.secondEye !== 'mirror'){
-      const rTh = getRightEyeCached().theme;
-      S.rDeep = rTh.deep.slice(); S.rMain = rTh.main.slice(); S.rHot = rTh.hot.slice();
-    }
+    SR.id = null;
   } else {
-    S.spinBoost = Math.max(S.spinBoost, 5.2);
-    if(!reduceMotion()){ // short glitch on the eye change; the morph alone is enough with reduced motion
-      S.glitchUntil = Math.max(S.glitchUntil, S.t + 0.24);
-      S.glitchPeak = Math.max(S.glitchPeak, 0.45);
-    }
-    playSfx(entry.eye.shader >= 3 ? 'awakening' : 'evolve');
+    kickEyeChange(entry.eye.shader);
   }
   if(gl && P2){ getEyeProgram(entry.eye.shader, false); schedulePrewarm(0.28); }
   updateHud();
@@ -10287,23 +10381,30 @@ function shock(xd, yd, str){
   S.shocks.push({x:(xd - eye.x) / eye.scale, y:-(yd - eye.y) / eye.scale, t0:S.t, s:str});
   if(S.shocks.length > 4) S.shocks.shift();
 }
+// A shock wave from the center of the eye; in dual-eye mode one from each eye
+function shockEyes(str){
+  S.shocks.push({x: 0, y: 0, t0: S.t, s: str, fromEyes: true});
+  if(S.shocks.length > 4) S.shocks.shift();
+}
 
 function advanceRightEye(){
+  if(CFG.clickMode === 'single') return;
   const n = CFG.playlist.length;
   if(n <= 1) return;
+  const from = rightPlaylistIdx();
   if(CFG.clickMode === 'random'){
     const pre = S.nextRandR; // picked & pre-warmed in advance
     S.nextRandR = -1;
-    S.rPlIdx = pre >= 0 && pre < n ? pre : Math.floor(Math.random() * n);
+    S.rPlIdx = pre >= 0 && pre < n && pre !== from ? pre : pickRandomIdx(from);
   } else {
-    S.rPlIdx = ((S.rPlIdx + 1) % n + n) % n;
+    S.rPlIdx = ((from + 1) % n + n) % n;
   }
   const rEntry = CFG.playlist[S.rPlIdx];
-  CFG.secondEye = rEntry.eye.id;
+  CFG.secondEye = rEntry.eye.id; // updateRightEye() starts the morph
   invalidateRightCache();
   getEyeProgram(rEntry.eye.shader, false);
   schedulePrewarm(0.28);
-  playSfx(rEntry.eye.shader >= 3 ? 'awakening' : 'evolve');
+  kickEyeChange(rEntry.eye.shader);
   if(uiReady && panelOpen) renderPanel();
   saveLocal();
   if(!isDeterministic) toast(`RIGHT EYE: ${rEntry.eye.name.toUpperCase()}`);
@@ -10318,7 +10419,7 @@ function click(xd, yd){
   if(S.clicks.length >= 4 && !reduceMotion()){ S.glitchUntil = now + 1.9; S.glitchPeak = 1; S.spinBoost = 9.5; }
   if(now - (S.lastAdvance || -9) > 0.42){
     S.lastAdvance = now;
-    if(CFG.dualEye && CFG.dualClickSplit && xd > Wd * 0.5) advanceRightEye();
+    if(CFG.dualEye && CFG.dualClickSplit && eyeSideAt(xd, yd) === 1) advanceRightEye();
     else advanceClick();
   }
 }
@@ -10700,7 +10801,7 @@ function resetDefaults(notify){
   try {
     if(!readOnlyStore){ try { localStorage.removeItem('dojutsu_studio_v1'); localStorage.removeItem('sharingan_v2'); } catch(e){} }
     CFG.singleLock = null;
-    S.izanagi = 0; S.izanagiT = 0; S.izanagiClose = 0; S.sleepClose = 0; S.asleep = false; S.mediaRgb = null; S.lightning = 0;
+    clearIzanagi(); S.castSide = 0; SR.id = null; S.sleepClose = 0; S.asleep = false; S.mediaRgb = null; S.lightning = 0;
     CFG.presets = dict(DEFAULT_PRESETS);
     CFG.playlist = [];
     applyConfig(DEFAULT_CONFIG, true);
@@ -10957,7 +11058,7 @@ function setupUI(){
         behavior: 'normal | itachi | predator | hypnotic',
         dayStartHour: '0..23 hour when Day eye activates',
         nightStartHour: '0..23 hour when Night eye activates',
-        eyeGap: '25..75 horizontal spacing (%) between eyes in dualEye mode',
+        eyeGap: '25..75 spacing (%) between the eyes in dualEye mode',
         sleepMode: 'Auto-close eye and drop to 12 FPS after sleepSeconds of inactivity',
         availableEyes: EYES.map(e => e.id),
         availableThemes: THEMES.map(t => t.id),
@@ -11071,7 +11172,7 @@ let pressCastAt = -1e9;
 const LONG_PRESS_MS = 450;
 const setMouse = (e) => {
   M.x = e.clientX * dpr; M.y = e.clientY * dpr; M.has = true; M.last = S.t;
-  if(S.asleep){ S.asleep = false; S.flash = 0.72; S.spinBoost = 4.2; shock(eye.x, eye.y, 0.85); playSfx('evolve'); }
+  if(S.asleep){ S.asleep = false; S.flash = 0.72; S.spinBoost = 4.2; shockEyes(0.85); playSfx('evolve'); }
 };
 addEventListener('pointermove', (e) => { setMouse(e); if(press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 12) press.moved = true; }, {passive:true});
 const endPress = () => { if(press){ clearTimeout(press.timer); press = null; } };
@@ -11089,7 +11190,7 @@ addEventListener('pointerdown', (e) => {
   const p = press = {x: e.clientX, y: e.clientY, t: performance.now(), moved: false, cast: false, touch: isTouch, timer: 0};
   if(hold) p.timer = setTimeout(() => {
     if(press !== p || p.moved) return;
-    p.cast = true; pressCastAt = performance.now(); castJutsu(true);
+    p.cast = true; pressCastAt = performance.now(); castJutsu(true, eyeSideAt(p.x * dpr, p.y * dpr));
   }, LONG_PRESS_MS);
 });
 // Capture phase: the panel stops pointerup from bubbling, and a press may end over it
@@ -11108,7 +11209,7 @@ addEventListener('contextmenu', (e) => {
   const justHeld = performance.now() - pressCastAt < 1500;
   const rightClick = CFG.jutsuOn && CFG.jutsuEnabled;
   if(rightClick || justHeld) e.preventDefault();
-  if(rightClick && !justHeld) castJutsu(false);
+  if(rightClick && !justHeld) castJutsu(false, eyeSideAt(e.clientX * dpr, e.clientY * dpr));
 });
 const NON_TEXT_INPUTS = /^(checkbox|radio|range|color|button|submit|reset|file)$/i;
 const isTextEntry = (el) => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !NON_TEXT_INPUTS.test(el.type)));
@@ -11169,26 +11270,70 @@ addEventListener('message', (ev) => {
 });
 
 /* ---------------- Simulation ---------------- */
+const gazeYaw = (dx, depth) => clamp(Math.atan2(dx, depth) * 0.95, -0.52, 0.52);
+const gazePitch = (dy, depth) => clamp(Math.atan2(dy, depth) * 0.8, -0.3, 0.3);
+const proxTarget = (d) => { const k = clamp((0.95 - d) / 0.7, 0, 1); return k * k * (3 - 2 * k); };
+const EYE_PARAMS = ['stress', 'aura', 'drip', 'void', 'sing', 'crack', 'temple'];
+
+// Dual-eye mode, once per frame: starts the morph when the right eye changes (a mirrored one changes with the left eye)
+// and moves its parameters and colors to those of the eye it shows. leftP / leftTh: parameters and theme of the left eye.
+function updateRightEye(dt, leftP, leftTh){
+  const own = rightIsOwn(), rc = own ? getRightEyeCached() : null;
+  const shown = own ? rc.entry.eye : (S.curEntry || activeEntry()).eye;
+  const p = own ? rc.params : leftP, th = own ? rc.theme : leftTh;
+  const instant = SR.id === null;
+  if(instant){
+    SR.shaderA = SR.shaderB = shown.shader; SR.morph = 1;
+    SR.yaw = S.yaw; SR.pitch = S.pitch; SR.spin = S.spin; SR.prox = 0; SR.slit = S.slit;
+  } else if(SR.id !== shown.id){
+    SR.shaderA = SR.shaderB; SR.shaderB = shown.shader; SR.morph = 0;
+    if(S.izanagiSide === 1 && !IZANAGI_EYES.has(shown.id)) clearIzanagi();
+  }
+  SR.id = shown.id;
+  if(SR.morph < 1 && getEyeProgram(SR.shaderB, isDeterministic)) SR.morph = Math.min(1, SR.morph + dt / 0.9);
+  const step = (rate) => instant ? 1 : 1 - Math.exp(-rate * dt);
+  const kp = step(5), k = step(2.4), ko = step(3), kc = step(4.5);
+  SR.pupil += (p.pupil * (1 - 0.25 * SR.prox) - SR.pupil) * kp;
+  SR.slit += (0.14 - 0.08 * SR.prox - SR.slit) * kp;
+  for(const key of EYE_PARAMS) SR[key] += (p[key] - SR[key]) * k;
+  SR.open += (p.open - SR.open) * ko;
+  for(let i = 0; i < 3; i++){
+    SR.deep[i] += (th.deep[i] - SR.deep[i]) * kc;
+    SR.main[i] += (th.main[i] - SR.main[i]) * kc;
+    SR.hot[i]  += (th.hot[i]  - SR.hot[i])  * kc;
+  }
+}
+
 function update(dt){
   const t = (S.t += dt);
   const idle = t - M.last > 5;
-  let tyaw, tpitch;
+  // Where each eye looks and how close the pointer is to it. In dual-eye mode each eye follows the pointer on its own.
+  const dual = CFG.dualEye;
+  let tyaw, tpitch, tyawR, tpitchR, md = 9, mdR = 9;
+  if(dual) updatePairLayout();
   if(!idle && M.has){
-    const dx = (M.x - eye.x) / eye.scale, dy = -(M.y - eye.y) / eye.scale;
-    tyaw = clamp(Math.atan2(dx, 1.5) * 0.95, -0.52, 0.52); tpitch = clamp(Math.atan2(dy, 1.5) * 0.8, -0.3, 0.3);
+    const sc = dual ? PAIR.scale : eye.scale, depth = dual ? 1.7 : 1.5;
+    const dx = (M.x - (dual ? PAIR.x[0] : eye.x)) / sc, dy = -(M.y - (dual ? PAIR.y[0] : eye.y)) / sc;
+    tyaw = gazeYaw(dx, depth); tpitch = gazePitch(dy, depth); md = Math.hypot(dx, dy);
+    if(dual){
+      const rx = (M.x - PAIR.x[1]) / sc, ry = -(M.y - PAIR.y[1]) / sc;
+      tyawR = gazeYaw(rx, depth); tpitchR = gazePitch(ry, depth); mdR = Math.hypot(rx, ry);
+    }
   } else {
     if(t > S.nextWander){ S.wander = Math.random() < 0.3 ? [0, 0] : [rnd(-0.42, 0.42), rnd(-0.2, 0.2)]; S.nextWander = t + rnd(1.2, 3.2); }
     [tyaw, tpitch] = S.wander;
+    [tyawR, tpitchR] = S.wander;
   }
   const beh = CFG.behavior || 'normal';
   const gazeRate = beh === 'itachi' ? 7 : (beh === 'predator' ? 24 : 16);
   const spinBeh  = beh === 'predator' ? 1.35 : (beh === 'hypnotic' ? 1.65 : (beh === 'itachi' ? 0.78 : 1.0));
   if(t > S.nextMicro){ S.micro = [rnd(-0.018, 0.018), rnd(-0.012, 0.012)]; S.nextMicro = t + rnd(0.35, 1.2); }
   S.yaw = approach(S.yaw, tyaw + S.micro[0], gazeRate, dt); S.pitch = approach(S.pitch, tpitch + S.micro[1], gazeRate, dt);
-
-  const md = M.has && !idle ? Math.hypot((M.x - eye.x) / eye.scale, (M.y - eye.y) / eye.scale) : 9;
-  const prox = clamp((0.95 - md) / 0.7, 0, 1);
-  S.prox = approach(S.prox, prox * prox * (3 - 2 * prox), 6, dt);
+  S.prox = approach(S.prox, proxTarget(md), 6, dt);
+  if(dual && SR.id !== null){
+    SR.yaw = approach(SR.yaw, tyawR + S.micro[0], gazeRate, dt); SR.pitch = approach(SR.pitch, tpitchR + S.micro[1], gazeRate, dt);
+    SR.prox = approach(SR.prox, proxTarget(mdR), 6, dt);
+  }
 
   const entry = S.curEntry || activeEntry();
   const sp = resolveParams(entry);
@@ -11203,7 +11348,13 @@ function update(dt){
 
   S.spinBoost = approach(S.spinBoost, 0, 2.8, dt);
   const izSpin = S.izanagi > 0.05 ? Math.max(0.1, 1 - S.izanagi * 0.85) : 1.0;
-  S.spin = (S.spin + dt * (0.75 + S.prox * 1.4 + S.spinBoost + aBoost * 2.6 + sysBoost * 1.8) * CFG.spinSpeed * sp.spinMult * spinBeh * izSpin) % 6283.1853;
+  const ownRight = rightIsOwn();
+  // Radians to turn in this frame before each eye's own factors; a mirrored right eye turns with the left one
+  const turn = dt * CFG.spinSpeed * spinBeh, spinBase = 0.75 + S.spinBoost + aBoost * 2.6 + sysBoost * 1.8;
+  const proxL = dual && !ownRight ? Math.max(S.prox, SR.prox) : S.prox;
+  S.spin = (S.spin + turn * (spinBase + proxL * 1.4) * sp.spinMult * (S.izanagiSide !== 1 ? izSpin : 1)) % 6283.1853;
+  if(ownRight) SR.spin = (SR.spin + turn * (spinBase + SR.prox * 1.4) * getRightEyeCached().params.spinMult * (S.izanagiSide !== 0 ? izSpin : 1)) % 6283.1853;
+  else SR.spin = S.spin;
 
   // Jutsu envelope decay
   if(S.jutsuWait){
@@ -11235,7 +11386,7 @@ function update(dt){
       if(!S.izanagiReborn){
         S.izanagiReborn = true;
         S.flash = 1.15; S.shake = 0.95; S.spinBoost = 9.5;
-        shock(eye.x, eye.y, 1.45);
+        shockEyes(1.45);
         playSfx('awakening');
       }
       const p = (S.izanagiT - 2.45) / 1.75;
@@ -11282,21 +11433,14 @@ function update(dt){
   const r = 2.4;
   S.pupil = approach(S.pupil, sp.pupil * (1 - 0.25 * S.prox), 5, dt);
   S.slit = approach(S.slit, 0.14 - 0.08 * S.prox, 5, dt);
-  for(const k of ['stress','aura','drip','void','sing','crack','temple']) S[k] = approach(S[k], sp[k], r, dt);
+  for(const k of EYE_PARAMS) S[k] = approach(S[k], sp[k], r, dt);
   S.open = approach(S.open, sp.open, 3, dt);
   for(let i = 0; i < 3; i++){
     S.deep[i] = approach(S.deep[i], th.deep[i], 4.5, dt);
     S.main[i] = approach(S.main[i], th.main[i], 4.5, dt);
     S.hot[i]  = approach(S.hot[i],  th.hot[i],  4.5, dt);
   }
-  if(CFG.dualEye && CFG.secondEye && CFG.secondEye !== 'mirror'){
-    const rTh = getRightEyeCached().theme;
-    for(let i = 0; i < 3; i++){
-      S.rDeep[i] = approach(S.rDeep[i], rTh.deep[i], 4.5, dt);
-      S.rMain[i] = approach(S.rMain[i], rTh.main[i], 4.5, dt);
-      S.rHot[i]  = approach(S.rHot[i],  rTh.hot[i],  4.5, dt);
-    }
-  }
+  if(dual) updateRightEye(dt, sp, th); else SR.id = null;
 
   S.flash = Math.max(0, S.flash - dt * 4); S.shake = Math.max(0, S.shake - dt * 4.5);
   // Remove finished shocks in place (no new array)
@@ -11305,7 +11449,7 @@ function update(dt){
   S.shocks.length = sw;
   if(t > S.nextMicroGlitch){ if(!reduceMotion()){ S.glitchUntil = Math.max(S.glitchUntil, t + rnd(0.08, 0.2)); S.glitchPeak = Math.max(S.glitchPeak, beh === 'predator' ? 0.55 : 0.35); } S.nextMicroGlitch = t + (beh === 'predator' ? rnd(3, 7) : rnd(7, 16)); }
   if(t > S.glitchUntil) S.glitchPeak = 0;
-  if(CFG.auto && idle){ S.autoT += dt; if(S.autoT > CFG.autoSec){ S.autoT = 0; shock(eye.x, eye.y, 0.8); advanceClick(); } }
+  if(CFG.auto && idle){ S.autoT += dt; if(S.autoT > CFG.autoSec){ S.autoT = 0; shockEyes(0.8); advanceClick(); } }
   tickPrewarm(dt);
   pushRgbSync(false);
 }
@@ -11313,7 +11457,7 @@ function glitchLevel(){ const rem = S.glitchUntil - S.t; return rem > 0 ? S.glit
 
 /* ---------------- Render (one eye, or two different eyes in dual-eye mode) ---------------- */
 const shockBuf = new Float32Array(16);
-const gzArr = new Float32Array(3), gzLArr = new Float32Array(3), gzRArr = new Float32Array(3);
+const gzArr = new Float32Array(3);
 
 // Tsukuyomi shows the eye as a negative, where the corneal highlight would become a dark smudge on the pale pattern.
 // The highlight fades out while the realm covers the eye: the radius follows tsuRadius() in the Tsukuyomi shader.
@@ -11326,7 +11470,9 @@ function specularScale(){
   return 1 - ss(0, 0.3, S.jutsu) * ss(0.1, 0.35, R);
 }
 
-function drawOneEye(prog, T, gz, ex, ey, sc, flipX, g, p, deep, main, hot){
+// Draws one eye. st: its gaze, parameters and colors (S = left or only eye, SR = right eye); cx, cy: its center without
+// the shake, sc: its scale (px)
+function drawOneEye(prog, T, st, side, cx, cy, shx, shy, sc, flipX, g){
   gl.useProgram(prog.p); const u = prog.u;
   gl.uniform1f(u.uSpec, specularScale());
   const aB = CFG.audioReactive ? S.audioBass : 0;
@@ -11335,94 +11481,86 @@ function drawOneEye(prog, T, gz, ex, ey, sc, flipX, g, p, deep, main, hot){
   const openUMod = beh === 'itachi' ? 0.72 : (beh === 'hypnotic' ? 1.09 : (beh === 'predator' ? 0.88 : 1.0));
   const openLMod = beh === 'itachi' ? 0.94 : (beh === 'hypnotic' ? 1.07 : 1.0);
   const proxSquint = beh === 'predator' ? 0.54 : 0.42;
-  gl.uniform2f(u.uGrid, cols, rows); gl.uniform2f(u.uCell, cw, ch); gl.uniform2f(u.uEye, ex, ey);
-  gl.uniform1f(u.uScale, sc); gl.uniform1f(u.uTime, T); gl.uniform1f(u.uSpin, S.spin); gl.uniform3fv(u.uGaze, gz);
-  gl.uniform1f(u.uOpenU, p.open * openUMod * (1 - proxSquint * S.prox));
-  gl.uniform1f(u.uOpenL, p.open * openLMod * (1 - 0.22 * S.prox));
-  gl.uniform1f(u.uBlink, Math.max(S.blink, S.izanagiClose, S.sleepClose));
-  gl.uniform1f(u.uPupil, p.pupil); gl.uniform1f(u.uSlit, S.slit);
-  gl.uniform1f(u.uTemple, p.temple); gl.uniform1f(u.uFlipX, flipX);
+  const cp = Math.cos(st.pitch);
+  gzArr[0] = Math.sin(st.yaw) * cp; gzArr[1] = Math.sin(st.pitch); gzArr[2] = Math.cos(st.yaw) * cp;
+  // Shock waves are kept relative to eye.x, eye.y and eye.scale; here they become relative to this eye
+  shockBuf.fill(0);
+  for(let i = 0; i < S.shocks.length && i < 4; i++){
+    const s = S.shocks[i], b = i * 4, same = s.fromEyes || !CFG.dualEye;
+    shockBuf[b]     = same ? s.x : (eye.x + s.x * eye.scale - cx) / sc;
+    shockBuf[b + 1] = same ? s.y : (s.y * eye.scale - eye.y + cy) / sc;
+    shockBuf[b + 2] = S.t - s.t0; shockBuf[b + 3] = s.s;
+  }
+  gl.uniform2f(u.uGrid, cols, rows); gl.uniform2f(u.uCell, cw, ch); gl.uniform2f(u.uEye, cx + shx, cy + shy);
+  gl.uniform1f(u.uScale, sc); gl.uniform1f(u.uTime, T); gl.uniform1f(u.uSpin, st.spin); gl.uniform3fv(u.uGaze, gzArr);
+  gl.uniform1f(u.uOpenU, st.open * openUMod * (1 - proxSquint * st.prox));
+  gl.uniform1f(u.uOpenL, st.open * openLMod * (1 - 0.22 * st.prox));
+  gl.uniform1f(u.uBlink, Math.max(S.blink, izanagiOn(side) ? S.izanagiClose : 0, S.sleepClose));
+  gl.uniform1f(u.uPupil, st.pupil); gl.uniform1f(u.uSlit, st.slit);
+  gl.uniform1f(u.uTemple, st.temple); gl.uniform1f(u.uFlipX, flipX);
   gl.uniform4fv(u.uShock, shockBuf);
   gl.uniform1f(u.uGlitch, g); gl.uniform1f(u.uFlash, reduceMotion() ? S.flash * 0.3 : S.flash);
-  gl.uniform1f(u.uStress, clamp(p.stress + sysB * 0.85, 0, 1.5));
-  gl.uniform1f(u.uAura, clamp(p.aura + aB * 0.7 + sysB * 0.5, 0, 1.6));
-  gl.uniform1f(u.uDrip, p.drip); gl.uniform1f(u.uVoid, p.void);
-  gl.uniform1f(u.uSing, p.sing); gl.uniform1f(u.uCrack, p.crack);
+  gl.uniform1f(u.uStress, clamp(st.stress + sysB * 0.85, 0, 1.5));
+  gl.uniform1f(u.uAura, clamp(st.aura + aB * 0.7 + sysB * 0.5, 0, 1.6));
+  gl.uniform1f(u.uDrip, st.drip); gl.uniform1f(u.uVoid, st.void);
+  gl.uniform1f(u.uSing, st.sing); gl.uniform1f(u.uCrack, st.crack);
   gl.uniform1f(u.uBg, (CFG.bg && (CFG.atmosphere || 'rain') === 'rain') ? 1 : 0);
-  gl.uniform3fv(u.uDeep, deep); gl.uniform3fv(u.uMain, main); gl.uniform3fv(u.uHot, hot);
+  gl.uniform3fv(u.uDeep, st.deep); gl.uniform3fv(u.uMain, st.main); gl.uniform3fv(u.uHot, st.hot);
   gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
   prog.warmed = true;
 }
+const izanagiOn = (side) => S.izanagiSide === 2 || S.izanagiSide === side;
 
-function drawScenePass(prog, targetFbo, targetTex, T, gz, ex, ey, g){
+// Draws the scene (one eye, or both with their own programs) into a cell texture
+function drawScenePass(prog, progR, targetFbo, targetTex, T, shx, shy, g){
   gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo); gl.viewport(0, 0, cols, rows);
   if(!CFG.dualEye){
-    drawOneEye(prog, T, gz, ex, ey, eye.scale, 1.0, g, S, S.deep, S.main, S.hot);
+    drawOneEye(prog, T, S, 0, eye.x, eye.y, shx, shy, eye.scale, 1.0, g);
   } else {
-    const splitX = clamp(Math.floor(cols * (0.5 + (CFG.offsetX || 0) / 100)), 1, Math.max(1, cols - 1));
-    const sc = Math.min(Wd * 0.212 / 0.98, Hd * 0.40) * ((CFG.eyeScale || 100) / 100);
-    const offPx = Wd * ((CFG.offsetX || 0) / 100);
-    const gapFrac = clamp((CFG.eyeGap || 48), 25, 75) / 200;
-    const lx = Wd * (0.5 - gapFrac) + offPx + (ex - eye.x), rx = Wd * (0.5 + gapFrac) + offPx + (ex - eye.x);
-    const idle = S.t - M.last > 5;
-    let gzL = gz, gzR = gz;
-    if(!idle && M.has && CFG.freeze === null){
-      const fillGaze = (out, cx) => {
-        const dx = (M.x - cx) / sc, dy = -(M.y - ey) / sc;
-        const yw = clamp(Math.atan2(dx, 1.7) * 0.95, -0.52, 0.52), pt = clamp(Math.atan2(dy, 1.7) * 0.8, -0.3, 0.3);
-        const cp = Math.cos(pt); out[0] = Math.sin(yw) * cp; out[1] = Math.sin(pt); out[2] = Math.cos(yw) * cp;
-      };
-      fillGaze(gzLArr, lx); fillGaze(gzRArr, rx);
-      gzL = gzLArr; gzR = gzRArr;
-    }
+    const {x, y, scale, splitCol, splitRow, stacked} = PAIR;
     gl.enable(gl.SCISSOR_TEST);
-    // Left half: Active eye (naturally mirrored tear duct)
-    gl.scissor(0, 0, splitX, rows);
-    drawOneEye(prog, T, gzL, lx, ey, sc, -1.0, g, S, S.deep, S.main, S.hot);
-    // Right half: the mirrored left eye, or a different second eye
-    gl.scissor(splitX, 0, Math.max(1, cols - splitX), rows);
-    if(CFG.secondEye && CFG.secondEye !== 'mirror'){
-      const rc = getRightEyeCached();
-      const rProg = getEyeProgram(rc.entry.eye.shader, isDeterministic) || prog;
-      drawOneEye(rProg, T, gzR, rx, ey, sc, 1.0, g, rc.params, S.rDeep, S.rMain, S.rHot);
-    } else {
-      drawOneEye(prog, T, gzR, rx, ey, sc, 1.0, g, S, S.deep, S.main, S.hot);
-    }
+    // Left (upper) half: the left eye, mirrored so the tear duct is on the inner side
+    if(stacked) gl.scissor(0, rows - splitRow, cols, splitRow); else gl.scissor(0, 0, splitCol, rows);
+    drawOneEye(prog, T, S, 0, x[0], y[0], shx, shy, scale, -1.0, g);
+    // Right (lower) half
+    if(stacked) gl.scissor(0, 0, cols, Math.max(1, rows - splitRow)); else gl.scissor(splitCol, 0, Math.max(1, cols - splitCol), rows);
+    drawOneEye(progR, T, SR, 1, x[1], y[1], shx, shy, scale, 1.0, g);
     gl.disable(gl.SCISSOR_TEST);
   }
   gl.bindTexture(gl.TEXTURE_2D, targetTex); gl.generateMipmap(gl.TEXTURE_2D);
 }
 
+// Program of each eye in this frame and the progress of its morph (1 = no morph). While the shader of a new eye is still
+// being compiled, the eye before it stays on screen.
+const passProg = [null, null], passMix = [1, 1];
+function preparePass(i, st){
+  passProg[i] = getEyeProgram(st.shaderB, isDeterministic);
+  passMix[i] = st.morph;
+  if(!passProg[i]){ passProg[i] = getEyeProgram(st.shaderA, true); passMix[i] = 1; }
+  if(passMix[i] >= 0.999 || canonShaderId(st.shaderA) === canonShaderId(st.shaderB)) passMix[i] = 1;
+}
+const morphRadius = (st) => (isFullEyeId(st.shaderA) || isFullEyeId(st.shaderB)) ? 2.65 : 1.25;
+const irisX = (st, cx, sc) => cx + 1.08 * Math.sin(st.yaw) * Math.cos(st.pitch) * sc;
+const irisY = (st, cy, sc) => cy - 1.08 * Math.sin(st.pitch) * sc;
+
 function render(){
   if(gl.isContextLost()) return;
   const T = S.t % 16384; // float32 keeps 2 ms steps at 16384 s; a shorter period made a visible jump every 33 min
-  const cy = Math.cos(S.pitch);
-  gzArr[0] = Math.sin(S.yaw) * cy; gzArr[1] = Math.sin(S.pitch); gzArr[2] = Math.cos(S.yaw) * cy;
-  const gz = gzArr;
   const shake = reduceMotion() ? S.shake * 0.25 : S.shake;
   const shx = (Math.random() - 0.5) * 14 * shake * dpr, shy = (Math.random() - 0.5) * 10 * shake * dpr;
-  const ex = eye.x + shx, ey = eye.y + shy;
-  shockBuf.fill(0);
-  for(let i = 0; i < S.shocks.length && i < 4; i++){
-    const s = S.shocks[i];
-    const b = i * 4;
-    shockBuf[b] = s.x; shockBuf[b+1] = s.y; shockBuf[b+2] = S.t - s.t0; shockBuf[b+3] = s.s;
-  }
-  const g = glitchLevel();
+  const g = glitchLevel(), dual = CFG.dualEye;
+  updatePairLayout();
+  if(dual && SR.id === null){ const e = S.curEntry || activeEntry(); updateRightEye(0, resolveParams(e), resolveTheme(e)); }
 
-  let progB = getEyeProgram(S.shaderB, isDeterministic);
-  let morphVal = S.morph;
-  if(!progB){
-    progB = getEyeProgram(S.shaderA, true);
-    morphVal = 1.0;
-  }
-
-  const doMorph = morphVal < 0.999 && canonShaderId(S.shaderA) !== canonShaderId(S.shaderB);
+  preparePass(0, S);
+  if(dual) preparePass(1, SR); else { passProg[1] = null; passMix[1] = 1; }
+  const doMorph = passMix[0] < 1 || passMix[1] < 1;
   if(doMorph){
-    const progA = getEyeProgram(S.shaderA, true);
-    drawScenePass(progA, fboA, sceneTexA, T, gz, ex, ey, g);
+    const before = passMix[0] < 1 ? getEyeProgram(S.shaderA, true) : passProg[0];
+    const beforeR = passMix[1] < 1 ? getEyeProgram(SR.shaderA, true) : passProg[1];
+    drawScenePass(before, beforeR, fboA, sceneTexA, T, shx, shy, g);
   }
-  drawScenePass(progB, fboB, sceneTexB, T, gz, ex, ey, g);
+  drawScenePass(passProg[0], passProg[1], fboB, sceneTexB, T, shx, shy, g);
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, Wd, Hd);
   const atmoVal = CFG.bg ? (ATMO_IDX[CFG.atmosphere] || 0) : 4;
@@ -11430,6 +11568,11 @@ function render(){
   const jVal = jProg ? S.jutsu : 0.0;
   const needsFull = (atmoVal >= 1 && atmoVal <= 3) || jVal > 0.001 || S.izanagi > 0.001;
   const compProg = jProg || (needsFull && getFullComp(true)) || P2;
+  // Centers and scale of the eyes on screen (single eye: both the same)
+  const sc = dual ? PAIR.scale : eye.scale;
+  const lx = (dual ? PAIR.x[0] : eye.x) + shx, ly = (dual ? PAIR.y[0] : eye.y) + shy;
+  const rx = dual ? PAIR.x[1] + shx : lx, ry = dual ? PAIR.y[1] + shy : ly;
+  const rad = 1.08 * 0.388 * sc;
   gl.useProgram(compProg.p); const v = compProg.u;
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneTexB); gl.uniform1i(v.uScene, 0);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, atlasTex); gl.uniform1i(v.uAtlas, 1);
@@ -11437,36 +11580,39 @@ function render(){
   gl.uniform2f(v.uRes, Wd, Hd); gl.uniform2f(v.uCell, cw, ch); gl.uniform2f(v.uGrid, cols, rows);
   gl.uniform1f(v.uN, glyphN); gl.uniform1f(v.uTime, T); gl.uniform1f(v.uGlitch, g);
   gl.uniform1f(v.uGlow, CFG.glow + (CFG.audioReactive ? S.audioBass * 0.45 : 0));
-  gl.uniform1f(v.uMorph, doMorph ? morphVal : 1.0);
-  gl.uniform1f(v.uMorphMaxR, (isFullEyeId(S.shaderA) || isFullEyeId(S.shaderB)) ? 2.65 : 1.25);
-  const gapFrac = clamp(CFG.eyeGap || 48, 25, 75) / 200;
-  const dualSc = Math.min(Wd * 0.212 / 0.98, Hd * 0.40) * ((CFG.eyeScale || 100) / 100);
-  const irisX = CFG.dualEye ? (Wd * (0.5 - gapFrac + (CFG.offsetX || 0) / 100)) : ex + 1.08 * gz[0] * eye.scale;
-  const irisY = ey - 1.08 * gz[1] * eye.scale;
-  gl.uniform2f(v.uIrisPos, irisX, irisY);
-  gl.uniform1f(v.uIrisRad, 1.08 * 0.388 * (CFG.dualEye ? dualSc : eye.scale));
+  gl.uniform2f(v.uSplit, dual ? PAIR.splitCol : cols, dual ? PAIR.splitRow : rows);
+  gl.uniform2f(v.uMorph, passMix[0], passMix[1]);
+  gl.uniform4f(v.uMorphL, irisX(S, lx, sc), irisY(S, ly, sc), rad, morphRadius(S));
+  gl.uniform4f(v.uMorphR, irisX(SR, rx, sc), irisY(SR, ry, sc), rad, morphRadius(SR));
   gl.uniform1f(v.uManga, CFG.mangaFilter ? 1.0 : 0.0);
   if(needsFull){
-    const jx = CFG.dualEye ? (Wd * (0.5 + (CFG.offsetX || 0) / 100) + shx) : ex;
-    gl.uniform2f(v.uJutsuPos, jx, ey);
+    // Side by side, a jutsu is centered between the eyes and uIrisPos is the casting eye without its gaze (the shaders
+    // mirror it to find the other eye). One above the other, it belongs to the casting eye alone.
+    const fromR = dual && S.jutsuSide === 1, wide = dual && !PAIR.stacked;
+    const caster = fromR ? SR : S, cx = fromR ? rx : lx, cy = fromR ? ry : ly;
+    const jx = wide ? eye.x + shx : cx, jy = wide ? eye.y + shy : cy;
+    gl.uniform1f(v.uIrisRad, rad);
+    gl.uniform2f(v.uIrisPos, wide ? cx : irisX(caster, cx, sc), irisY(caster, cy, sc));
+    gl.uniform2f(v.uEyePos, jx, jy);
+    gl.uniform1f(v.uEyeScale, wide ? eye.scale : sc);
     gl.uniform1f(v.uJutsu, jVal);
     if(jProg){
       gl.uniform1f(v.uJutsuT, Math.max(0, S.t - S.jutsuStart));
       gl.uniform1f(v.uJutsuDur, S.jutsuDur);
       gl.uniform1f(v.uJutsuSeed, S.jutsuSeed);
-      const tgt = JUTSU[S.jutsuType] && JUTSU[S.jutsuType].at === 'gaze' ? S.jutsuTarget : [jx, ey];
-      gl.uniform2f(v.uJutsuTarget, tgt[0], tgt[1]);
+      const atGaze = JUTSU[S.jutsuType] && JUTSU[S.jutsuType].at === 'gaze';
+      gl.uniform2f(v.uJutsuTarget, atGaze ? S.jutsuTarget[0] : jx, atGaze ? S.jutsuTarget[1] : jy);
       gl.uniform3fv(v.uJutsuCol, S.jutsuCol);
-      gl.uniform1f(v.uDual, CFG.dualEye ? 1 : 0);
+      gl.uniform1f(v.uDual, wide ? 1 : 0);
     }
-    gl.uniform2f(v.uEyePos, ex, ey);
-    gl.uniform1f(v.uEyeScale, eye.scale);
+    gl.uniform4f(v.uAtmoEyes, lx, ly, rx, ry);
+    gl.uniform1f(v.uAtmoEyeScale, sc);
     gl.uniform1f(v.uAtmo, atmoVal);
     gl.uniform1f(v.uLightning, reduceMotion() ? S.lightning * 0.3 : S.lightning);
-    gl.uniform1f(v.uIzanagi, S.izanagi);
-    gl.uniform3fv(v.uMain, S.main);
+    gl.uniform2f(v.uIzanagi, izanagiOn(0) ? S.izanagi : 0, izanagiOn(1) ? S.izanagi : 0);
+    gl.uniform3fv(v.uMain, caster.main);
   }
-  gl.uniform3fv(v.uHot, S.hot);
+  gl.uniform3fv(v.uHot, S.hot); gl.uniform3fv(v.uHotR, SR.hot);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.activeTexture(gl.TEXTURE0);
 }
@@ -11476,8 +11622,9 @@ function init(){
   // Compile only the starting eye now and warm up both framebuffers (A and B), so the first click doesn't stall
   const first = getEyeProgram(S.shaderB, true);
   warmProgramPSO(first);
-  drawScenePass(first, fboA, sceneTexA, 0, [0,0,1], eye.x, eye.y, 0);
-  drawScenePass(first, fboB, sceneTexB, 0, [0,0,1], eye.x, eye.y, 0);
+  updatePairLayout();
+  drawScenePass(first, first, fboA, sceneTexA, 0, 0, 0, 0);
+  drawScenePass(first, first, fboB, sceneTexB, 0, 0, 0, 0);
   schedulePrewarm(0.15);
 }
 try { init(); setupUI(); } catch(err){ const e = document.getElementById('err'); e.textContent = String(err); e.style.display = 'flex'; console.error(err); return; }
@@ -11647,7 +11794,15 @@ const LIVELY_EYE_ORDER = [
   'gojo-six-eyes','sukuna','geass','kurapika','kaneki','makima','almighty','eren-founding','ichigo-hollow','soul-king','ulquiorra','rukia-bankai'
 ];
 const LIVELY_CLICK_MODES = ['sequence', 'random', 'single'];
-const LIVELY_SECOND_EYES = ['mirror','sasuke-rinnegan','rinnegan','otsutsuki-byakugan','itachi-ms','obito-ms','kokugan','jougan','tenseigan','rinne-sharingan','gojo-six-eyes','sukuna','geass','kaneki','makima'];
+// The hosts store the position in this list: add new eyes at the end
+const LIVELY_SECOND_EYES = [
+  'mirror','sasuke-rinnegan','rinnegan','otsutsuki-byakugan','itachi-ms','obito-ms','kokugan','jougan','tenseigan','rinne-sharingan','gojo-six-eyes','sukuna','geass','kaneki','makima',
+  'one-tomoe','two-tomoe','three-tomoe','sasuke-ms','madara-ms','izuna-ms','shisui-ms','fugaku-ms','shin-ms',
+  'indra-ms','sarada-ms','naori-ms','naka-ms','baru-ms','rai-ms','hagoromo-ms','sasuke-ems','madara-ems',
+  'momoshiki-gold','momoshiki-red','urashiki-blue','byakugan','golden-byakugan','senrigan','ketsuryugan','sage-mode',
+  'snake-sage','orochimaru','kurama','six-paths','ranmaru','shion','kogan','kurapika','almighty','eren-founding',
+  'ichigo-hollow','soul-king','ulquiorra','rukia-bankai'
+];
 const LIVELY_DUAL_PRESETS = [null, ['sasuke-ems','sasuke-rinnegan'], ['obito-ms','rinnegan'], ['kokugan','otsutsuki-byakugan'], ['madara-ems','rinnegan'], ['obito-ms','three-tomoe'], ['jougan','byakugan'], ['gojo-six-eyes','sukuna'], ['kaneki','kurapika'], ['geass','geass']];
 const LIVELY_CHARSETS = ['ascii', 'katakana', 'braille', 'binary'];
 const LIVELY_BEHAVIORS = ['normal', 'itachi', 'predator', 'hypnotic'];
@@ -11857,10 +12012,7 @@ window.DOJUTSU = {
     const entry = S.curEntry || activeEntry();
     const th = resolveTheme(entry);
     S.deep = th.deep.slice(); S.main = th.main.slice(); S.hot = th.hot.slice();
-    if(CFG.dualEye && CFG.secondEye && CFG.secondEye !== 'mirror'){
-      const rTh = getRightEyeCached().theme;
-      S.rDeep = rTh.deep.slice(); S.rMain = rTh.main.slice(); S.rHot = rTh.hot.slice();
-    }
+    SR.id = null; // the right eye follows without a transition
     render();
   },
   step(dt){ if(isDisposed) return; update(dt); render(); },
@@ -11877,7 +12029,7 @@ window.DOJUTSU = {
     afterApiChange();
   },
   setTheme(t){ if(isDisposed) return; CFG.theme = themeIdx(t); CFG.useEyeTheme = false; updateHud(); afterApiChange(); },
-  castJutsu(){ castJutsu(true); },
+  castJutsu(side){ castJutsu(true, side === 'left' ? 0 : side === 'right' ? 1 : undefined); },
   checkDayNight(h){ checkDayNight(true, h); },
   _dayNightTick(){ checkDayNight(false); },
   capture4K(dl, mobile){ return isDisposed ? null : capture4K(dl, mobile); },
