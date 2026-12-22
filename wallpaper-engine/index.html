@@ -10293,7 +10293,8 @@ function pushRgbSync(force){
   rgbInFlight = true;
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   rgbAbortCtrl = ctrl;
-  const tid = ctrl ? setTimeout(() => ctrl.abort(), 450) : 0;
+  // Long enough for a computer that is busy: the bridge answers at once, but the page may only get to the answer later
+  const tid = ctrl ? setTimeout(() => ctrl.abort(), 2000) : 0;
   fetch(url, {
     method: 'POST',
     headers: {'Content-Type': 'text/plain'},

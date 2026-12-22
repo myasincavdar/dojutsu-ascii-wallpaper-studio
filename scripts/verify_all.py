@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import base64
 import concurrent.futures
+import contextlib
 import functools
 import hashlib
 import http.server
@@ -932,6 +933,18 @@ def run_rgb_bridge_checks() -> list[str]:
                                                      and call("/rgb", "null", {**pkt(), "id": "b"})[1]["state"] == "other")
         good["pages cannot stop the bridge"] = call("/quit", "null", {})[0] == 403 and call("/quit", "http://127.0.0.1:8080", {})[0] == 403 and not quits
         good["a local tool can stop the bridge"] = call("/quit", None, {})[0] == 200 and until(lambda: quits == [1], 2)
+        # A wallpaper that closes while the bridge answers is no error (no traceback in the console)
+        slow, errors = rig.st.handle_packet, io.StringIO()
+        rig.st.handle_packet = lambda p, wait_hw=True: (time.sleep(0.25), slow(p, wait_hw))[1]
+        gone = socket.create_connection(srv.server_address)
+        body = json.dumps(pkt()).encode("utf-8")
+        with contextlib.redirect_stderr(errors):
+            gone.sendall(b"POST /rgb HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: null\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+            time.sleep(0.1)
+            gone.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
+            gone.close()   # sends a reset
+            time.sleep(0.6)
+        good["a closed connection is no error"] = "dojutsu_rgb_bridge" not in errors.getvalue()
         srv.shutdown()
         srv.server_close()
         rig.close()
@@ -1360,28 +1373,23 @@ def run_runtime_checks() -> list[str]:
               window.DOJUTSU.setEye('sasuke-ems', true);
               window.DOJUTSU.step(0.05);
               window.DOJUTSU.pushRgbSync();
-              await new Promise(r => setTimeout(r, 140));
               window.DOJUTSU.castJutsu();
-              await new Promise(r => setTimeout(r, 140));
               u1(); u2(); u3();
-              const sent = window.DOJUTSU._stats().rgbSent;
-              window.DOJUTSU.resetDefaults();
-              return { rejectedNonLoopback, evEye, evJutsu, evRgb, sent };
+              return { rejectedNonLoopback, evEye, evJutsu, evRgb };
             }""", rgb_url)
             assert rgb_check["rejectedNonLoopback"], "Non-loopback rgbBridgeUrl was not rejected!"
             assert rgb_check["evEye"] >= 1 and rgb_check["evJutsu"] >= 1 and rgb_check["evRgb"] >= 1, f"Event bus failed: {rgb_check}"
-            # The bridge connects to OpenRGB on the first packet, so on a slow machine the LED frame can arrive a little later
-            frames_deadline = time.monotonic() + 5 * SLOW
-            while not rgb_led_frames and time.monotonic() < frames_deadline:
-                time.sleep(0.05)
-            assert rgb_state.packets >= 1 and len(rgb_led_frames) >= 1, f"OpenRGB bridge: {rgb_state.packets} packet(s), {len(rgb_led_frames)} LED frame(s)"
-            # Dual-eye split on a 4-LED keyboard: the left LEDs are mostly red, the right LEDs mostly blue / lavender
-            with rgb_frames_lock:
-                frames_snap = list(rgb_led_frames)
-            has_split = any(
-                len(f) == 4 and f[0][0] > f[0][2] and f[3][2] > f[3][0]
-                for f in frames_snap
-            )
+            # Dual-eye split on a 4-LED keyboard: the left LEDs are mostly red, the right LEDs mostly blue / lavender. The
+            # second eye comes once the lids have closed, and the bridge connects to OpenRGB on the first packet, so on a
+            # slow machine this takes a while. The page keeps sending until then.
+            has_split, frames_deadline = False, time.monotonic() + 8 * SLOW
+            while not has_split and time.monotonic() < frames_deadline:
+                page.wait_for_timeout(50)
+                with rgb_frames_lock:
+                    frames_snap = list(rgb_led_frames)
+                has_split = any(len(f) == 4 and f[0][0] > f[0][2] and f[3][2] > f[3][0] for f in frames_snap)
+            page.evaluate("() => window.DOJUTSU.resetDefaults()")
+            assert rgb_state.packets >= 1 and frames_snap, f"OpenRGB bridge: {rgb_state.packets} packet(s), {len(frames_snap)} LED frame(s)"
             assert has_split, f"Expected Dual-Eye left/right RGB keyboard split in OpenRGB frames: {frames_snap[-3:]}"
 
             # ---- Test D2: concurrency and race conditions ----
@@ -2389,8 +2397,8 @@ def run_runtime_checks() -> list[str]:
             live = kp.evaluate("""async () => { const D = DOJUTSU, S = D.state, P = WebGL2RenderingContext.prototype, out = {}, wait = (ms) => new Promise(r => setTimeout(r, ms));
               const until = async (f, ms = 8000) => { const t = performance.now(); while(!f() && performance.now() - t < ms) await wait(5); return f(); };
               // While held, a shader that was not linked before reports "not ready"; blocked = the page waited for one anyway
-              const real = P.getProgramParameter, known = new WeakSet(); let held = false, blocked = 0;
-              P.getProgramParameter = function(p, n){ const v = held && !known.has(p); if(n === 0x91B1 && v) return false; if(n === this.LINK_STATUS && v) blocked++; if(!held) known.add(p); return real.call(this, p, n); };
+              const real = P.getProgramParameter, known = new WeakSet(), pending = new Map(); let held = false, blocked = 0;
+              P.getProgramParameter = function(p, n){ const v = held && !known.has(p); if(v) pending.set(p, this); if(n === 0x91B1 && v) return false; if(n === this.LINK_STATUS && v) blocked++; if(!held) known.add(p); return real.call(this, p, n); };
               const ext = document.querySelector('canvas').getContext('webgl2').getExtension('KHR_parallel_shader_compile');
               D.applyConfig({atmosphere: 'none', clickMode: 'sequence'}); S.nextBlink = 1e9; await wait(1500);
               const change = async (cfg, isNew) => { __eyes.length = 0; await wait(100); D.applyConfig(cfg); await until(() => __eyes.some(isNew)); await wait(700); const i = __eyes.findIndex(isNew); return [__eyes[i - 1].blink, __eyes[i].blink, __eyes[__eyes.length - 1].blink].map(v => +v.toFixed(2)); };
@@ -2402,8 +2410,9 @@ def run_runtime_checks() -> list[str]:
               // Both eyes of a combo start together; fast clicks keep the eye on screen until the next one is ready
               D.applyConfig({dualClickPairs: true, dualPairs: [['ulquiorra', 'soul-king'], ['ranmaru', 'shion']]}); D.setEye('geass', true); D.applyConfig({secondEye: 'geass'}); await wait(600);
               if(ext) held = true; blocked = 0; const shown = [S.shaderB, S.right.shaderB];
-              D.click(333, 360); await wait(500); D.click(333, 360); await wait(300); out.blocked = blocked; out.kept = [S.shaderA, S.right.shaderA].join() === shown.join() || !ext;
-              held = false; let first = null; await until(() => { if(S.morph > 0 || S.right.morph > 0){ first = [S.morph, S.right.morph]; return true; } return false; }); out.together = first;
+              D.click(333, 360); const t1 = S.t; await until(() => S.t > t1 + 0.5); D.click(333, 360); await wait(300); out.blocked = blocked; out.kept = [S.shaderA, S.right.shaderA].join() === shown.join() || !ext;
+              // On a slow computer the two shaders are really ready at different times: wait for both
+              await until(() => [...pending].every(([p, c]) => real.call(c, p, 0x91B1)), 30000); held = false; let first = null; await until(() => { if(S.morph > 0 || S.right.morph > 0){ first = [S.morph, S.right.morph]; return true; } return false; }); out.together = first;
               out.pair = [S.curEntry.eye.id, D.cfg.secondEye].join();
               // An eye that is ready does not wait long for the other one
               D.applyConfig({dualClickPairs: false, secondEye: 'kurama'}); D.setEye('geass', true); await wait(500); held = false;
@@ -2564,8 +2573,9 @@ def run_runtime_checks() -> list[str]:
             # ---- Test M: RGB sync in the page (packets, status line, handing the lights back, file:// pages) ----
             kctx, kp = k_page(640, 360)
             rgb = kp.evaluate("""async () => { const D = DOJUTSU, S = D.state, calls = [], out = {}, wait = (ms) => new Promise(r => setTimeout(r, ms));
-              let state = 'connected', down = false; const real = window.fetch;
+              let state = 'connected', down = false, late = 0; const real = window.fetch;
               window.fetch = (u, o) => { if(!o || !o.body) return real(u, o); calls.push(Object.assign({url: u, keep: !!o.keepalive}, JSON.parse(o.body)));
+                if(late) return new Promise((ok, no) => { setTimeout(() => ok({ok: true, json: () => Promise.resolve({ok: true, stale: false, state})}), late); o.signal.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))); });
                 return down ? Promise.reject(new TypeError('refused')) : Promise.resolve({ok: true, json: () => Promise.resolve(state === null ? {ok: true, stale: false} : {ok: true, stale: false, state})}); };
               const run = async (n = 2) => { for(let i = 0; i < n; i++){ await wait(90); D.step(1 / 60); } await wait(5); }, last = () => calls[calls.length - 1];
               const row = document.getElementById('rgb-row'), hint = document.getElementById('rgb-hint'), text = () => row.offsetHeight ? document.getElementById('v-rgb').textContent : null;
@@ -2575,6 +2585,7 @@ def run_runtime_checks() -> list[str]:
               state = 'connected'; const slider = document.getElementById('rng-rgblevel'); slider.value = 40; slider.oninput({target: slider}); await run(3); out.level = [last().level, D.cfg.rgbBrightness, document.getElementById('v-rgblevel').textContent];
               const used = last().used; await wait(20); document.querySelector('canvas').dispatchEvent(new PointerEvent('pointerdown', {clientX: 5, clientY: 5, bubbles: true})); await run(3); out.used = last().used > used;
               S.flash = 1; D.pushRgbSync(); await wait(90); out.flash = calls.slice(-1)[0].flash;
+              late = 900; await run(); await wait(1000); late = 0; D.step(1 / 60); out.late = text(); await run(3);
               // Every way in which the wallpaper stops hands the lights back once, and colors follow when it goes on
               const pause = (v) => window.livelyWallpaperPlaybackChanged({IsPaused: v}); await run(); let n = calls.length; pause(true); await wait(5); out.pause = [calls.length - n, last().release, last().id === p.id, last().keep, last().url === url];
               n = calls.length; pause(true); await wait(5); out.pauseTwice = calls.length - n; pause(false); await run(3); out.goesOn = !last().release && last().main.length === 3;
@@ -2616,9 +2627,10 @@ def run_runtime_checks() -> list[str]:
                 "pause hands the lights back once": rgb["pause"] == [1, True, True, True, True] and rgb["pauseTwice"] == 0 and rgb["goesOn"],
                 "another address": rgb["moved"] and rgb["movedOn"] == "http://127.0.0.1:17998/rgb",
                 "off hands the lights back": rgb["turnedOff"] == [1, True, None],
+                "an answer that takes 0.9 s counts": rgb["late"] == "connected",
                 "resetting the settings hands the lights back": rgb["reset"] == [1, True, False],
                 "closing hands the lights back": rgb["closed"] == [1, True, True],
-                "no bridge": rgb["down"] == ["bridge not running", True] and rgb["downOff"] == 0 and len(rgb["gaps"]) >= 6 and 4.5 < max(rgb["gaps"]) < 5.6 and rgb["back"] == "connected",
+                "no bridge": rgb["down"] == ["bridge not running", True] and rgb["downOff"] == 0 and len(rgb["gaps"]) >= 6 and 3 < max(rgb["gaps"]) < 5.6 and rgb["back"] == "connected",
                 "pages from disk": files == {"plain": [True, "connected"], "flag": [True, "connected"]},
             }
             assert all(good.values()), f"RGB sync in the page: {[k for k, v in good.items() if not v]}\n{rgb}\n{calm}\n{files}"

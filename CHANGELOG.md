@@ -75,6 +75,7 @@ CPU / GPU reaction is no longer marked as beta.
 - With one wallpaper on each screen, the one you clicked last sets the colors. Before, the colors jumped between the two.
 - The LEDs flash at most three times per second, and less strongly with reduced motion.
 - While the eyes sleep in dual-eye mode, both keep their own color.
+- The sync no longer stops for a few seconds when the computer is busy.
 - A slow device no longer delays the others, and a selection in the console window no longer stops the lights.
 - In the standalone window and the screen saver the LEDs follow without pauses. Before, the browser discarded the
   bridge's answers there, so the page sent a color only every few seconds.
