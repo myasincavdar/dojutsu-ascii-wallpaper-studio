@@ -21,6 +21,7 @@
   "secondEye": "mirror",
   "eyeGap": 48,
   "dualClickSplit": false,
+  "dualClickPairs": false,
   "jutsuOn": true,
   "jutsuHold": true,
   "jutsuEnabled": false,
@@ -50,6 +51,7 @@
   "rgbSync": false,
   "rgbBridgeUrl": "http://127.0.0.1:17420/rgb",
   "favorites": [],
+  "dualPairs": [],
   "customScenes": {},
   "playlist": [
     "one-tomoe",
@@ -310,6 +312,8 @@
   "_help": {
     "clickMode": "sequence | random | single",
     "secondEye": "'mirror' or any eye ID for heterochromia when dualEye is true",
+    "dualClickPairs": "true = in dualEye mode a click changes both eyes to the next combo (not used while dualClickSplit is true)",
+    "dualPairs": "Your own dual-eye combos, e.g. [[\"itachi-ms\", \"shisui-ms\"]]: [left eye, right eye or 'mirror']",
     "charset": "ascii | katakana | braille | binary",
     "atmosphere": "rain | amegakure | bloodmoon | embers | none",
     "behavior": "normal | itachi | predator | hypnotic",

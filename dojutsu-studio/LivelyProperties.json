@@ -280,7 +280,7 @@
   "eyeGap": {
     "type": "slider",
     "text": "Dual-eye spacing (%)",
-    "help": "Distance between the two eyes (larger for ultrawide or dual monitors)",
+    "help": "Distance between the two eyes (larger for ultrawide or dual monitors). Eyes that would not fit get smaller",
     "value": 48,
     "min": 25,
     "max": 75,
@@ -290,6 +290,12 @@
     "type": "checkbox",
     "text": "Dual-eye independent click",
     "help": "Click the left half to change the left eye and the right half to change the right eye; on a portrait screen the upper and the lower half (off by default)",
+    "value": false
+  },
+  "dualClickPairs": {
+    "type": "checkbox",
+    "text": "Dual-eye combo click",
+    "help": "A click changes both eyes to the next combo; add your own combos in the Studio. Not used while independent click is on (off by default)",
     "value": false
   },
   "charset": {

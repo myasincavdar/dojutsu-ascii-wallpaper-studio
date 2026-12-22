@@ -13,11 +13,34 @@ Dual-eye mode is no longer marked as beta.
   Jutsu* let the two eyes take turns. Izanagi and Izanami blind only the eye that casts them.
 - On a portrait screen the two eyes are one above the other and almost twice as large.
 - *Right eye* in the Lively and Wallpaper Engine panels lists every eye.
-- Each eye narrows when the pointer comes close to it, turns at its own speed and follows the pointer smoothly.
-- With *Dual-eye independent click*, the right eye continues from its place in the playlist, and *Single* click mode
-  keeps it as it is.
+- The eyes follow the pointer together. Before, they looked cross-eyed while the pointer was between them. An eye still
+  looks straight at a pointer that is on it, and narrows when the pointer comes close.
+- Turning the mode on or off closes the eyes, changes the layout behind the lids and opens them again. Before, the
+  picture jumped and could stop for a moment while the second eye was prepared.
+- Both eyes are whole at every *Dual-eye spacing*: they get smaller when they are very close together or close to the
+  edges. Before, they cut each other off in the middle or left the screen. Eyes above 100 % size move apart.
+- When both eyes change, their morphs start together.
+- With *Dual-eye independent click*, the right eye continues from its place in the playlist, *Single* click mode keeps
+  it as it is, and *Auto-evolve when idle* changes the two eyes in turn.
+- Izanagi ends when the eye that cast it is no longer shown.
 - Kotoamatsukami and Izanami are centered on the two eyes. The dark halo of the red moon follows each eye.
+- New option *Dual-eye combo click*, off by default: a click changes both eyes to the next combo, in the order of the
+  click mode. ← / → and *Auto-evolve when idle* go through the combos too. With *Dual-eye independent click* on, each
+  half still changes its own eye.
+- *Add this combo* in the Studio keeps the two eyes on show as a combo of your own. Your combos are saved, are part of
+  `config.json` (`dualPairs`) and come after the built-in ones when you click.
+- The title names both eyes, each in its own color.
+- A click after a combo whose left eye is not in the playlist goes back to the playlist. Before, the left eye no longer
+  changed.
 - Scripting: `castJutsu('left')` and `castJutsu('right')`; the `jutsuCast` event has a `side`.
+
+### Clicks and jutsu
+
+- Fast clicks no longer stop the picture when the shader of the next eye is not ready yet: the eye on screen stays until
+  it is.
+- *Random* click mode always shows another eye. Before, a click sometimes changed nothing when the playlist was short.
+- Jutsu that follow the gaze, such as Amaterasu, keep their place when the size of the screen changes and in the 4K
+  desktop PNG.
 
 ## v11.3
 

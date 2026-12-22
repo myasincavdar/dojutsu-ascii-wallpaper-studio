@@ -88,8 +88,8 @@ Every eye is listed in [The eyes](#the-eyes). You can try all of them in the [we
   export of `config.json`. The main options are also in the Lively and Wallpaper Engine panels.
 - Each eye's own colors, a color theme, or two colors of your choice.
 - Optional, all off by default:
-  - two different eyes side by side (one above the other on a portrait screen), with combo presets, separate clicks
-    for each side, and jutsu cast by the eye you press
+  - two different eyes side by side (one above the other on a portrait screen), with combo presets and your own combos,
+    clicks that change one eye or both, and jutsu cast by the eye you press
   - backgrounds (rain and dust, Amegakure lightning, Tsukuyomi moon, embers, black) and eye movement styles
   - a desktop clock (24-hour or 12-hour), the playing track and album-art colors (Lively), a day eye and a night eye,
     a sleep mode that drops to 12 FPS while the mouse is idle, and an OLED care mode that moves the picture a few
@@ -150,13 +150,23 @@ Choose the Reactive edition only if you want the audio or CPU effects (both are 
 
 The host panel (Lively or Wallpaper Engine) and the Studio share the same settings. The most recent change wins and is
 kept after a restart (in Lively only with *Disk cache* on, see above). *Reset Studio settings* clears what only the
-Studio stores (playlist, favorites, scenes and Studio changes); use the host's own reset for the values in its panel.
+Studio stores (playlist, favorites, scenes, your own combos and Studio changes); use the host's own reset for the values
+in its panel.
 
 ### Which eye is shown?
 
 With *Dual-eye mode* on, a *Dual-eye combo preset* sets both eyes. Otherwise *Lock single eye* sets the left eye and
 *Right eye* the right one; when neither is set, the click playlist decides. This works the same way while the wallpaper
 runs and after a restart.
+
+In dual-eye mode a click normally changes the left eye. Two options change that:
+
+- *Dual-eye independent click*: each half of the screen changes its own eye.
+- *Dual-eye combo click*: both eyes change together, to the next combo. *Click mode* applies here too (in order, random
+  or no change), and ← / → go through the combos. The list has the built-in combos and your own: choose two eyes in the
+  Studio and press *Add this combo*.
+
+When both are on, independent click is used.
 
 On a portrait screen the left eye is the upper one and the right eye the lower one. Holding the left button on an eye
 casts that eye's jutsu; J and *Cast Jutsu* in the Studio let the two eyes take turns.
@@ -215,8 +225,8 @@ These work in the browser, in the standalone window, and in Lively when keyboard
 
 | Key | Action |
 |---|---|
-| Click / Space | Next eye in the playlist (each half separately when *dual-eye independent click* is on) |
-| ← / → | Previous / next eye |
+| Click / Space | Next eye in the playlist (each half separately with *Dual-eye independent click*, both eyes with *Dual-eye combo click*) |
+| ← / → | Previous / next eye, or combo with *Dual-eye combo click* |
 | 1 – 9 | Playlist slot 1–9 |
 | C / Esc | Open / close the Studio |
 | J | Cast the current eye's jutsu |

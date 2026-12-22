@@ -88,6 +88,7 @@ WE_CONDITIONS = {
     "secondEye": "dualEye.value == true",
     "eyeGap": "dualEye.value == true",
     "dualClickSplit": "dualEye.value == true",
+    "dualClickPairs": "dualEye.value == true",
     "clock12h": "showClock.value == true",
     "clockPos": "showClock.value == true",
     "hudPos": "showHud.value == true",
@@ -472,6 +473,8 @@ def build_config_json(data: dict) -> dict:
         "_help": {
             "clickMode": "sequence | random | single",
             "secondEye": "'mirror' or any eye ID for heterochromia when dualEye is true",
+            "dualClickPairs": "true = in dualEye mode a click changes both eyes to the next combo (not used while dualClickSplit is true)",
+            "dualPairs": "Your own dual-eye combos, e.g. [[\"itachi-ms\", \"shisui-ms\"]]: [left eye, right eye or 'mirror']",
             "charset": "ascii | katakana | braille | binary",
             "atmosphere": "rain | amegakure | bloodmoon | embers | none",
             "behavior": "normal | itachi | predator | hypnotic",
@@ -704,11 +707,17 @@ def build_lively_properties(data: dict) -> dict:
             "value": 0,
             "items": second_eye_items,
         },
-        "eyeGap": {"type": "slider", "text": "Dual-eye spacing (%)", "help": "Distance between the two eyes (larger for ultrawide or dual monitors)", "value": 48, "min": 25, "max": 75, "step": 1},
+        "eyeGap": {"type": "slider", "text": "Dual-eye spacing (%)", "help": "Distance between the two eyes (larger for ultrawide or dual monitors). Eyes that would not fit get smaller", "value": 48, "min": 25, "max": 75, "step": 1},
         "dualClickSplit": {
             "type": "checkbox",
             "text": "Dual-eye independent click",
             "help": "Click the left half to change the left eye and the right half to change the right eye; on a portrait screen the upper and the lower half (off by default)",
+            "value": False,
+        },
+        "dualClickPairs": {
+            "type": "checkbox",
+            "text": "Dual-eye combo click",
+            "help": "A click changes both eyes to the next combo; add your own combos in the Studio. Not used while independent click is on (off by default)",
             "value": False,
         },
         "charset": {

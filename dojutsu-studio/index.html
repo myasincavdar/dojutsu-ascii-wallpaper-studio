@@ -16,6 +16,9 @@
   #hud .t{font-weight:700;font-size:15px;letter-spacing:.82em;margin-right:-.82em}
   #hud .s{margin-top:7px;font-size:10px;letter-spacing:.38em;opacity:.88}
   #hud .d{margin-top:7px;font-size:9px;letter-spacing:.55em;opacity:.85}
+  #hud .r{color:var(--c2);text-shadow:0 0 10px var(--c2)}
+  #hud.pair{white-space:normal;width:max-content;max-width:94vw}
+  #hud.pair .n{display:inline-block;white-space:nowrap}
   #hud.off{opacity:0}
   #err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;color:#f44;font:14px monospace;text-align:center;padding:2em}
 
@@ -219,7 +222,7 @@
     <button class="btn pri host-hide" id="btn-export">Export config.json</button>
     <button class="btn we-hide" id="btn-import">Import JSON</button>
     <button class="btn" id="btn-reload">Reload config.json</button>
-    <button class="btn" id="btn-reset" title="Clears Studio changes, the playlist, favorites and scenes. Values set in the Lively or Wallpaper Engine panel are kept.">Reset Studio settings</button>
+    <button class="btn" id="btn-reset" title="Clears Studio changes, the playlist, favorites, scenes and your own combos. Values set in the Lively or Wallpaper Engine panel are kept.">Reset Studio settings</button>
   </div>
   <div class="host-note" id="host-note" role="note" hidden></div>
   <nav class="p-nav" id="p-nav" aria-label="Panel sections"><span class="p-nav-lbl" aria-hidden="true">JUMP TO</span></nav>
@@ -332,8 +335,12 @@
         <button class="btn" data-pair="geass,geass">Lelouch</button>
         <button class="btn" data-pair="mirror">Mirror</button>
       </div>
+      <div class="btn-row" style="margin-bottom:9px" id="dual-own" role="group" aria-label="Your own dual-eye combos">
+        <button class="btn" id="btn-pair-add" title="Keep the two eyes on show as a combo of your own">+ Add this combo</button>
+      </div>
       <label class="ctrl"><span>Dual-eye spacing <b id="v-egap">48%</b></span><input type="range" id="rng-egap" min="25" max="75" step="1"></label>
       <label class="ctrl"><span>Dual-eye independent click</span><input type="checkbox" id="chk-dualsplit"></label>
+      <label class="ctrl"><span>Dual-eye combo click</span><input type="checkbox" id="chk-dualpairs"></label>
       </div>
       <label class="ctrl"><span>Jutsu</span><input type="checkbox" id="chk-jutsu-on"></label>
       <div id="jutsu-opts">
@@ -8378,6 +8385,9 @@ const EYES = [
 // "constructor" or "__proto__" is never mistaken for an eye, preset, charset or scene (and can't break the page).
 const dict = (src) => Object.assign(Object.create(null), src);
 const EYE_MAP = dict(Object.fromEntries(EYES.map(e => [e.id, e])));
+// Dual-eye combos: [left eye, right eye]. The hosts store the position in this list: add new combos at the end, with a
+// button in #dual-presets and a label in build.py
+const LIVELY_DUAL_PRESETS = [null, ['sasuke-ems','sasuke-rinnegan'], ['obito-ms','rinnegan'], ['kokugan','otsutsuki-byakugan'], ['madara-ems','rinnegan'], ['obito-ms','three-tomoe'], ['jougan','byakugan'], ['gojo-six-eyes','sukuna'], ['kaneki','kurapika'], ['geass','geass']];
 const findEye = (ref) => {
   if(typeof ref === 'number') return EYES[((ref | 0) % EYES.length + EYES.length) % EYES.length];
   if(ref && typeof ref === 'object') return findEye(ref.eye ?? ref.id ?? 0);
@@ -8423,6 +8433,7 @@ const DEFAULT_CONFIG = {
   secondEye: 'mirror',
   eyeGap: 48,
   dualClickSplit: false,
+  dualClickPairs: false,
   jutsuOn: true,
   jutsuHold: true,
   jutsuEnabled: false,
@@ -8452,6 +8463,7 @@ const DEFAULT_CONFIG = {
   rgbSync: false,
   rgbBridgeUrl: 'http://127.0.0.1:17420/rgb',
   favorites: [],
+  dualPairs: [],
   customScenes: dict(),
   playlist: DEFAULT_PRESETS.all.slice(),
   presets: DEFAULT_PRESETS,
@@ -8549,6 +8561,7 @@ const CFG = {
   secondEye: 'mirror',
   eyeGap: 48,
   dualClickSplit: false,
+  dualClickPairs: false,
   jutsuOn: true,
   jutsuHold: true,
   jutsuEnabled: false,
@@ -8578,6 +8591,7 @@ const CFG = {
   rgbSync: false,
   rgbBridgeUrl: 'http://127.0.0.1:17420/rgb',
   favorites: [],
+  dualPairs: [],
   customScenes: dict(),
   freeze: qs.has('freeze') ? qn('freeze', 0) : null,
   playlist: [], // normalized entries: {eye: eyeObj, theme: null|idx, spinSpeed: null|mult, drip: null|num, aura: null|num, void: null|num}
@@ -8719,6 +8733,7 @@ function exportConfigObject(){
     secondEye: CFG.secondEye,
     eyeGap: CFG.eyeGap,
     dualClickSplit: CFG.dualClickSplit,
+    dualClickPairs: CFG.dualClickPairs,
     jutsuOn: CFG.jutsuOn,
     jutsuHold: CFG.jutsuHold,
     jutsuEnabled: CFG.jutsuEnabled,
@@ -8748,6 +8763,7 @@ function exportConfigObject(){
     rgbSync: CFG.rgbSync,
     rgbBridgeUrl: CFG.rgbBridgeUrl,
     favorites: CFG.favorites.slice(),
+    dualPairs: CFG.dualPairs.map(p => p.slice()),
     customScenes: CFG.customScenes,
     playlist: CFG.playlist.map(e => {
       const hasOv = e.theme !== null || e.spinSpeed !== null || e.drip !== null || e.aura !== null || e.void !== null;
@@ -8804,6 +8820,7 @@ function applyConfig(raw, resetIdx){
   if(raw.secondEye !== undefined){ const se = typeof raw.secondEye === 'string' ? raw.secondEye.trim().toLowerCase() : ''; CFG.secondEye = EYE_MAP[se] ? se : 'mirror'; }
   if(raw.eyeGap !== undefined) CFG.eyeGap = Math.round(safeNum(raw.eyeGap, 48, 25, 75));
   if(raw.dualClickSplit !== undefined) CFG.dualClickSplit = toBool(raw.dualClickSplit, CFG.dualClickSplit);
+  if(raw.dualClickPairs !== undefined) CFG.dualClickPairs = toBool(raw.dualClickPairs, CFG.dualClickPairs);
   if(raw.jutsuOn !== undefined) CFG.jutsuOn = toBool(raw.jutsuOn, CFG.jutsuOn);
   if(raw.jutsuHold !== undefined) CFG.jutsuHold = toBool(raw.jutsuHold, CFG.jutsuHold);
   if(raw.jutsuEnabled !== undefined) CFG.jutsuEnabled = toBool(raw.jutsuEnabled, CFG.jutsuEnabled);
@@ -8834,6 +8851,10 @@ function applyConfig(raw, resetIdx){
   if(raw.rgbSync !== undefined){ CFG.rgbSync = toBool(raw.rgbSync, CFG.rgbSync); resetRgbSession(); }
   if(raw.rgbBridgeUrl !== undefined){ CFG.rgbBridgeUrl = sanitizeLoopbackUrl(raw.rgbBridgeUrl); resetRgbSession(); }
   if(Array.isArray(raw.favorites)) CFG.favorites = raw.favorites.filter(x => typeof x === 'string' && EYE_MAP[x]);
+  if(Array.isArray(raw.dualPairs)){
+    CFG.dualPairs = [];
+    for(const p of raw.dualPairs) if(Array.isArray(p)) addOwnPair(p[0], p[1]);
+  }
   if(raw.customScenes && typeof raw.customScenes === 'object' && !Array.isArray(raw.customScenes)){
     const scenes = dict();
     for(const [k, v] of Object.entries(raw.customScenes)){
@@ -9007,11 +9028,9 @@ function getEyeProgram(shaderId, sync){
 // the whole playlist cost ~15 CPU-seconds at every start (each start in Lively / Wallpaper Engine is a fresh WebGL
 // context) for eyes that may never be shown; any other eye compiles in the background when it is chosen.
 const PREWARM_AHEAD = 3;
-function pickRandomIdx(current = S.plIdx){
-  const n = CFG.playlist.length;
-  let next = current;
-  for(let k = 0; k < 5 && next === current; k++) next = Math.floor(Math.random() * n);
-  return next;
+function pickRandomIdx(current = S.plIdx, n = CFG.playlist.length){
+  if(n < 2 || !(current >= 0 && current < n)) return Math.floor(Math.random() * n);
+  return (current + 1 + Math.floor(Math.random() * (n - 1))) % n; // always another position
 }
 // Playlist position of the right eye, which may also have been chosen from a list or a combo since the last click
 function rightPlaylistIdx(){
@@ -9021,11 +9040,32 @@ function rightPlaylistIdx(){
   const found = CFG.playlist.findIndex(x => x.eye.id === CFG.secondEye);
   return found >= 0 ? found : S.rPlIdx;
 }
+// Combos that a click goes through when "Dual-eye combo click" is on: the built-in ones, then the user's own
+const dualPairs = () => LIVELY_DUAL_PRESETS.slice(1).concat(CFG.dualPairs);
+const pairIdxOf = (left, right) => dualPairs().findIndex(p => p[0] === left && p[1] === right);
+const shownPairIdx = () => pairIdxOf(shownEyeId(), CFG.secondEye);
+// Position of the combo on show; when the eyes were chosen one by one, that of the last combo
+function pairPos(){ const at = shownPairIdx(); if(at >= 0) S.pairIdx = at; return S.pairIdx; }
+// True while clicks change both eyes together; independent click comes first when both options are on
+const pairClickOn = () => !!(CFG.dualEye && CFG.dualClickPairs && !CFG.dualClickSplit);
+// Adds a combo of the user's own; false when an eye is unknown or the combo is already in the list
+function addOwnPair(left, right){
+  if(typeof left !== 'string' || typeof right !== 'string' || !EYE_MAP[left] || !(EYE_MAP[right] || right === 'mirror')) return false;
+  if(pairIdxOf(left, right) >= 0) return false;
+  CFG.dualPairs.push([left, right]);
+  return true;
+}
 function schedulePrewarm(delaySec){
   if(isDeterministic || !gl || !P2) return;
   const n = CFG.playlist.length;
   const refs = [];
-  if(n > 1){
+  if(pairClickOn()){
+    const list = dualPairs(), m = list.length, at = pairPos();
+    if(CFG.clickMode === 'random'){
+      if(!(S.nextPair >= 0 && S.nextPair < m) || S.nextPair === at) S.nextPair = pickRandomIdx(at, m);
+      refs.push(...list[S.nextPair]);
+    } else refs.push(...list[(at + 1) % m], ...list[(at + 2) % m], ...list[(Math.max(at, 0) - 1 + m) % m]);
+  } else if(n > 1){
     if(CFG.clickMode === 'random'){
       if(!(S.nextRandIdx >= 0 && S.nextRandIdx < n) || S.nextRandIdx === S.plIdx) S.nextRandIdx = pickRandomIdx();
       refs.push(CFG.playlist[S.nextRandIdx].eye.id);
@@ -9044,7 +9084,7 @@ function schedulePrewarm(delaySec){
   const seen = new Set();
   const q = [];
   for(const ref of refs){
-    if(!ref) continue;
+    if(!ref || ref === 'mirror') continue;
     const cid = canonShaderId(findEye(ref).shader);
     if(seen.has(cid)) continue;
     seen.add(cid);
@@ -9220,8 +9260,11 @@ function updatePairLayout(){
     PAIR.splitCol = cols;
     PAIR.splitRow = clamp(Math.floor(rows * (0.5 + (CFG.offsetY || 0) / 100)), 1, Math.max(1, rows - 1));
   } else {
-    PAIR.scale = Math.min(Wd * 0.212 / 0.98, Hd * 0.40) * k;
-    PAIR.x[0] = eye.x - Wd * gap; PAIR.x[1] = eye.x + Wd * gap;
+    // Half the width of an eye is 0.98 of its scale. At 100 % both eyes fit at every spacing: they get smaller when they
+    // are close together or close to the edges. Larger eyes move apart, so they never cross the middle.
+    PAIR.scale = Math.min(Wd * Math.min(0.212, gap * 0.9, (0.5 - gap) * 0.9) / 0.98, Hd * 0.40) * k;
+    const side = Math.max(Wd * gap, 0.98 * PAIR.scale);
+    PAIR.x[0] = eye.x - side; PAIR.x[1] = eye.x + side;
     PAIR.y[0] = PAIR.y[1] = eye.y;
     PAIR.splitCol = clamp(Math.floor(cols * (0.5 + (CFG.offsetX || 0) / 100)), 1, Math.max(1, cols - 1));
     PAIR.splitRow = rows;
@@ -9233,7 +9276,8 @@ function eyeSideAt(xd, yd){
   return (PAIR.stacked ? yd > eye.y : xd > eye.x) ? 1 : 0;
 }
 // True while the right eye is an eye of its own, not the mirrored left eye
-const rightIsOwn = () => !!(CFG.dualEye && CFG.secondEye && CFG.secondEye !== 'mirror');
+const hasOwnRight = () => !!CFG.secondEye && CFG.secondEye !== 'mirror';
+const rightIsOwn = () => !!CFG.dualEye && hasOwnRight();
 
 function resize(customW, customH, customDpr){
   dpr = customDpr !== undefined ? customDpr : Math.min(window.devicePixelRatio || 1, 2);
@@ -9269,14 +9313,16 @@ const S = {
   deep:[0.34,0,0.02], main:[1,0.06,0.08], hot:[1,0.72,0.55],
   // The right eye of dual-eye mode: its own pattern change, gaze, parameters and colors, with the same names as above.
   // id = the eye it shows; null = show the right eye without a transition (the mode was just turned on)
+  // dual = dual-eye mode as it is on screen; it follows CFG.dualEye behind closed lids (see updateView). null = at once
+  dual: null, viewClose: 0, viewWait: 0, morphWait: 0, autoSide: 1,
   right: {
     id: null, shaderA: 0, shaderB: 0, morph: 1, yaw: 0, pitch: 0, spin: 0,
     prox: 0, pupil: 0.2, slit: 0.13, stress: 0, aura: 0, drip: 0, void: 0, sing: 0, crack: 0, temple: 0, open: 1,
     deep: [0.34, 0, 0.02], main: [1, 0.06, 0.08], hot: [1, 0.72, 0.55],
   },
-  jutsu:0, jutsuType:0, jutsuUntil:-1, jutsuStart:-1, jutsuDur:3, jutsuSeed:0, jutsuWait:0, jutsuUsed:false, jutsuTarget:[0, 0], jutsuCol:[1, 0.2, 0.2], jutsuSide:0, castSide:0, audioBass:0, audioMid:0, sysLoad:0,
+  jutsu:0, jutsuType:0, jutsuUntil:-1, jutsuStart:-1, jutsuDur:3, jutsuSeed:0, jutsuWait:0, jutsuUsed:false, jutsuAim:[0, 0], jutsuCol:[1, 0.2, 0.2], jutsuSide:0, castSide:0, audioBass:0, audioMid:0, sysLoad:0,
   izanagi:0, izanagiT:0, izanagiClose:0, izanagiReborn:false, izanagiSide:2, // 0 = left eye, 1 = right eye, 2 = both
-  sleepClose:0, asleep:false, sleepRefT:0, rPlIdx:1,
+  sleepClose:0, asleep:false, sleepRefT:0, rPlIdx:1, pairIdx:-1, nextPair:-1,
   lightning:0, nextLightning:2.5,
   mediaTitle:'', mediaArtist:'', mediaRgb:null,
   shocks:[], clicks:[], glitchUntil:-1, glitchPeak:0, nextMicroGlitch:8, flash:0, shake:0, autoT:0,
@@ -9422,21 +9468,37 @@ function updateOled(){
   apply();
   if(CFG.oledCare) oledTimer = setInterval(apply, 5000);
 }
+function setTitle(el, left, right){
+  if(left === right){ el.textContent = left; return; }
+  const a = document.createElement('span'), b = document.createElement('span');
+  a.className = 'n'; a.textContent = left; b.className = 'n r'; b.textContent = right;
+  el.replaceChildren(a, ' × ', b);
+}
 function updateHud(){
   updateCfgLabel();
   updatePositions();
   const entry = S.curEntry || activeEntry();
   const th = resolveTheme(entry);
   document.documentElement.style.setProperty('--c', th.css);
-  ht.textContent = entry.eye.title;
-  hs.textContent = entry.eye.sub;
-  const n = CFG.playlist.length;
-  if(CFG.singleLock || n <= 1){
+  // Two different eyes: the names of both, each in the color of its eye
+  const right = rightIsOwn() && CFG.secondEye !== entry.eye.id ? getRightEyeCached() : null;
+  hud.classList.toggle('pair', !!right);
+  if(right){
+    document.documentElement.style.setProperty('--c2', right.theme.css);
+    setTitle(ht, entry.eye.title, right.entry.eye.title);
+    setTitle(hs, entry.eye.name.toUpperCase(), right.entry.eye.name.toUpperCase());
+  } else {
+    ht.textContent = entry.eye.title;
+    hs.textContent = entry.eye.sub;
+  }
+  // Place in the playlist, or in the list of combos while a click changes both eyes
+  const paired = pairClickOn(), n = paired ? dualPairs().length : CFG.playlist.length, at = paired ? shownPairIdx() : S.plIdx;
+  if(at < 0 || n <= 1 || (!paired && CFG.singleLock)){
     hd.textContent = '◆';
   } else if(n <= 10){
-    hd.textContent = CFG.playlist.map((_, i) => i === S.plIdx ? '◆' : '◇').join(' ');
+    hd.textContent = Array.from({length: n}, (_, i) => i === at ? '◆' : '◇').join(' ');
   } else {
-    hd.textContent = `◆ ${String(S.plIdx + 1).padStart(2,'0')} / ${String(n).padStart(2,'0')} ◆`;
+    hd.textContent = `◆ ${String(at + 1).padStart(2,'0')} / ${String(n).padStart(2,'0')} ◆`;
   }
   hud.classList.toggle('off', !CFG.hud);
   updateClockVisibility();
@@ -9607,6 +9669,7 @@ function capture4K(download, mobile){
       tw = Math.max(2, Math.floor(tw * ratio));
       th = Math.max(2, Math.floor(th * ratio));
     }
+    settleView();
     resize(tw, th, 2);
     render();
     const dataUrl = canvas.toDataURL('image/png');
@@ -9801,12 +9864,13 @@ function exportAscii(format, download, opts){
   const resized = wantCols > 0 || shape !== 'screen';
   const prevW = Wd, prevH = Hd, prevDpr = dpr;
   const framed = shape !== 'screen';
-  // Positions kept in screen pixels: the pointer the eyes follow and the point a jutsu aims at
-  const prevEye = {x: eye.x, y: eye.y, scale: eye.scale}, prevM = [M.x, M.y], prevTarget = S.jutsuTarget;
+  // Kept in screen pixels: the pointer the eyes follow
+  const prevEye = {x: eye.x, y: eye.y, scale: eye.scale}, prevM = [M.x, M.y];
   const prevLayout = [CFG.offsetX, CFG.offsetY, CFG.eyeScale];
   // A blink caught mid-way is left out, so the text shows the eye open (sleep and Izanagi still close it)
   const prevBlink = S.blink;
   S.blink = 0;
+  settleView();
   let text = null, size = '';
   try {
     if(resized){
@@ -9819,12 +9883,11 @@ function exportAscii(format, download, opts){
       // The eye framings crop close: the eye fills 92 % of the width (its half width is 0.98 eye scales) as long as
       // its lids stay inside the height. The square comes closer still, so the iris fills it and the corners of the eye
       // are cut off. Two eyes keep their layout.
-      if(framed && !CFG.dualEye) eye.scale = shape === '1:1' ? Wd * 0.9 : Math.min(Wd * 0.92 / 1.96, Hd * 0.95);
-      // Move those positions into the smaller frame: around the eye for one eye, in proportion for two
-      const mapPt = p => CFG.dualEye ? [p[0] * Wd / prevW, p[1] * Hd / prevH]
+      if(framed && !S.dual) eye.scale = shape === '1:1' ? Wd * 0.9 : Math.min(Wd * 0.92 / 1.96, Hd * 0.95);
+      // Move it into the smaller frame: around the eye for one eye, in proportion for two
+      const mapPt = p => S.dual ? [p[0] * Wd / prevW, p[1] * Hd / prevH]
         : [eye.x + (p[0] - prevEye.x) * eye.scale / prevEye.scale, eye.y + (p[1] - prevEye.y) * eye.scale / prevEye.scale];
       [M.x, M.y] = mapPt(prevM);
-      S.jutsuTarget = mapPt(prevTarget);
     }
     text = asciiText(fmt);
     size = `${Math.floor(Wd / cw)}×${Math.floor(Hd / ch)}`;
@@ -9835,7 +9898,7 @@ function exportAscii(format, download, opts){
     if(resized){
       [CFG.offsetX, CFG.offsetY, CFG.eyeScale] = prevLayout;
       resize(prevW, prevH, prevDpr);
-      [M.x, M.y] = prevM; S.jutsuTarget = prevTarget;
+      [M.x, M.y] = prevM;
     }
     render();
   }
@@ -9929,7 +9992,7 @@ function toggleRecordWebM(mobile){
 
 // Built-in scene profiles
 const BUILTIN_SCENES = dict({
-  'Default':      {eye:'one-tomoe', atmosphere:'rain', behavior:'normal', charset:'ascii', glow:65, spinSpeed:100, offsetX:0, offsetY:0, eyeScale:100, eyeGap:48, customColorEnabled:false, dualEye:false, dualClickSplit:false, jutsuEnabled:false, showClock:false, dayNightMode:false, sleepMode:false, audioReactive:false, systemStress:false, mangaFilter:false},
+  'Default':      {eye:'one-tomoe', atmosphere:'rain', behavior:'normal', charset:'ascii', glow:65, spinSpeed:100, offsetX:0, offsetY:0, eyeScale:100, eyeGap:48, customColorEnabled:false, dualEye:false, dualClickSplit:false, dualClickPairs:false, jutsuEnabled:false, showClock:false, dayNightMode:false, sleepMode:false, audioReactive:false, systemStress:false, mangaFilter:false},
   'Night Itachi': {eye:'itachi-ms', atmosphere:'bloodmoon', behavior:'itachi', charset:'katakana', glow:75, dualEye:false, showClock:false, audioReactive:false, systemStress:false, mangaFilter:false},
   'Work Minimal': {eye:'byakugan', atmosphere:'none', behavior:'normal', charset:'ascii', glow:40, dualEye:false, showClock:true, audioReactive:false, systemStress:false, mangaFilter:false},
   'Gaming Audio': {eye:'kurama', atmosphere:'embers', behavior:'predator', charset:'ascii', glow:85, dualEye:false, showClock:false, audioReactive:true, systemStress:true, mangaFilter:false},
@@ -9938,7 +10001,7 @@ const BUILTIN_SCENES = dict({
 // scene from a shared config.json can't clear the playlist, favorites or other scenes.
 const SCENE_KEYS = ['atmosphere', 'behavior', 'charset', 'density', 'glow', 'spinSpeed', 'offsetX', 'offsetY', 'eyeScale',
   'useEyeTheme', 'theme', 'customColorEnabled', 'customMainColor', 'customHotColor', 'background', 'showHud',
-  'dualEye', 'secondEye', 'eyeGap', 'dualClickSplit', 'jutsuOn', 'jutsuHold', 'jutsuEnabled', 'jutsuOverride', 'showClock', 'clockPos', 'hudPos', 'oledCare', 'sleepMode',
+  'dualEye', 'secondEye', 'eyeGap', 'dualClickSplit', 'dualClickPairs', 'jutsuOn', 'jutsuHold', 'jutsuEnabled', 'jutsuOverride', 'showClock', 'clockPos', 'hudPos', 'oledCare', 'sleepMode',
   'dayNightMode', 'audioReactive', 'systemStress', 'mangaFilter'];
 function applySceneProfile(name, sc){
   if(!sc || typeof sc !== 'object') return;
@@ -10057,18 +10120,21 @@ const jutsuTurn = dict(); // per eye: how many jutsu it has cast, to take the ne
 
 // Center of a jutsu: the eye, the point between two eyes side by side, or the casting eye when one is above the other
 function jutsuCenter(side){
-  if(!CFG.dualEye) return [eye.x, eye.y];
+  if(!S.dual) return [eye.x, eye.y];
   updatePairLayout();
   return PAIR.stacked ? [PAIR.x[side], PAIR.y[side]] : [eye.x, eye.y];
 }
-function jutsuTarget(at, side){
-  const [cx, cy] = jutsuCenter(side);
-  if(at !== 'gaze') return [cx, cy];
+const jutsuUnit = () => S.dual && PAIR.stacked ? PAIR.scale : eye.scale;
+// Where a jutsu that follows the gaze lands, as a distance from its center in eye scales, so it keeps its place when the
+// size of the screen or the layout changes
+function jutsuAim(at, side){
+  const [cx, cy] = jutsuCenter(side), sc = jutsuUnit();
+  if(at !== 'gaze') return [0, 0];
   // Where the eye looks: the mouse pointer if it moved recently, otherwise a point beside the eye
-  if(M.has && S.t - M.last < 8) return [M.x, M.y];
-  const yaw = side ? SR.yaw : S.yaw, sc = CFG.dualEye && PAIR.stacked ? PAIR.scale : eye.scale;
+  if(M.has && S.t - M.last < 8) return [(M.x - cx) / sc, (M.y - cy) / sc];
+  const yaw = side ? SR.yaw : S.yaw;
   const dir = yaw < -0.02 ? -1 : (yaw > 0.02 ? 1 : (Math.random() < 0.5 ? -1 : 1));
-  return [clamp(cx + dir * sc * 1.85, Wd * 0.12, Wd * 0.88), clamp(cy + sc * 0.45, Hd * 0.25, Hd * 0.82)];
+  return [(clamp(cx + dir * sc * 1.85, Wd * 0.12, Wd * 0.88) - cx) / sc, (clamp(cy + sc * 0.45, Hd * 0.25, Hd * 0.82) - cy) / sc];
 }
 
 // side: which eye casts in dual-eye mode, 0 = left (upper), 1 = right (lower). A press casts with the eye it is on;
@@ -10104,7 +10170,7 @@ function castJutsu(force, side){
   S.jutsuDur = J.dur;
   S.jutsuSeed = Math.random();
   S.jutsuSide = side;
-  S.jutsuTarget = jutsuTarget(J.at, side);
+  S.jutsuAim = jutsuAim(J.at, side);
   S.jutsuCol = JUTSU_COLORS[entry.eye.id] ? JUTSU_COLORS[entry.eye.id].slice() : (fromRight ? SR : S).main.slice();
   // The effect starts when its shader is ready (normally prepared in the background already)
   S.jutsuWait = getJutsuProgram(id, isDeterministic) ? 0 : 0.0001;
@@ -10312,10 +10378,12 @@ function kickEyeChange(shader){
   playSfx(shader >= 3 ? 'awakening' : 'evolve');
 }
 
+// The pattern a morph starts from is the one on screen: when the last change is still waiting for its shader, that is the
+// eye before it
+const morphFrom = (st) => st.morph > 0 ? st.shaderB : st.shaderA;
 function activateEntry(entry, instant){
-  const prevShader = S.shaderB;
   S.curEntry = entry;
-  S.shaderA = instant ? entry.eye.shader : prevShader;
+  S.shaderA = instant ? entry.eye.shader : morphFrom(S);
   S.shaderB = entry.eye.shader;
   S.morph = instant ? 1 : 0;
   // Clear in-progress Izanagi blindness if switching away from an Izanagi eye
@@ -10361,9 +10429,40 @@ function selectEyeDirect(eyeRef, instant, lock, soft){
   }
 }
 
+// Show a combo: both eyes change together
+function showPair(pair, instant){
+  CFG.secondEye = pair[1];
+  invalidateRightCache();
+  if(pair[1] !== 'mirror') getEyeProgram(findEye(pair[1]).shader, false);
+  S.pairIdx = pairIdxOf(...pair);
+  if(shownEyeId() !== pair[0]){ selectEyeDirect(pair[0], !!instant, false); return; }
+  updateHud(); schedulePrewarm(0.28);
+  if(uiReady && panelOpen) renderPanel();
+  saveLocal();
+}
+function jumpPair(idx){
+  const list = dualPairs(), n = list.length;
+  S.pairIdx = ((idx % n) + n) % n;
+  const pair = list[S.pairIdx], sameLeft = shownEyeId() === pair[0];
+  showPair(pair, false);
+  if(sameLeft && pair[1] !== 'mirror') kickEyeChange(findEye(pair[1]).shader);
+}
+// The host panel's "Lock single eye" holds the left eye
+const hostHoldsLeft = () => !!CFG.singleLock && !softLock && !hostComboPair() && CFG.singleLock === hostLockEye();
+function advancePair(){
+  if(hostHoldsLeft()) return;
+  const at = pairPos();
+  if(CFG.clickMode !== 'random'){ jumpPair(at + 1); return; }
+  const pre = S.nextPair, n = dualPairs().length; // picked and pre-warmed in advance
+  S.nextPair = -1;
+  jumpPair(pre >= 0 && pre < n && pre !== at ? pre : pickRandomIdx(at, n));
+}
+
 function advanceClick(){
   if(CFG.clickMode === 'single') return;
-  if(CFG.singleLock && softLock){ jumpPlaylist(S.plIdx, false); return; } // leave the scheduled eye, resume the playlist
+  if(pairClickOn()){ advancePair(); return; }
+  // Leave a scheduled eye, or the left eye of a combo that the playlist does not have, and resume the playlist
+  if(CFG.singleLock && (softLock || (shownPairIdx() >= 0 && !hostComboPair() && !hostHoldsLeft()))){ jumpPlaylist(S.plIdx, false); return; }
   if(CFG.singleLock) return;
   const n = CFG.playlist.length;
   if(n <= 1) return;
@@ -10405,9 +10504,15 @@ function advanceRightEye(){
   getEyeProgram(rEntry.eye.shader, false);
   schedulePrewarm(0.28);
   kickEyeChange(rEntry.eye.shader);
+  updateHud();
   if(uiReady && panelOpen) renderPanel();
   saveLocal();
-  if(!isDeterministic) toast(`RIGHT EYE: ${rEntry.eye.name.toUpperCase()}`);
+}
+
+// Auto-evolve changes what a click changes; with independent click the two eyes take turns
+function advanceAuto(){
+  if(CFG.dualEye && CFG.dualClickSplit){ S.autoSide = 1 - S.autoSide; if(S.autoSide){ advanceRightEye(); return; } }
+  advanceClick();
 }
 
 function click(xd, yd){
@@ -10632,6 +10737,28 @@ function updateHostNote(){
   el.hidden = !lines.length;
 }
 
+const pairName = ([left, right]) => `${EYE_MAP[left].name} + ${right === 'mirror' ? 'Mirror' : EYE_MAP[right].name}`;
+// Button of something the user saved (kind: scene, combo), with a separate delete button: Shift+Click is impossible when
+// the host doesn't forward the keyboard (Wallpaper Engine / Lively)
+function savedChip(kind, name, load, remove){
+  const grp = document.createElement('span'); grp.className = 'scene-chip';
+  const b = document.createElement('button'); b.className = 'btn act'; b.textContent = name;
+  b.title = `Load ${kind} "${name}"`;
+  b.onclick = load;
+  const del = document.createElement('button'); del.className = 'btn scene-del'; del.textContent = '×';
+  del.title = `Delete ${kind} "${name}" (click twice)`;
+  del.setAttribute('aria-label', `Delete ${kind} ${name}`);
+  del.onclick = () => {
+    if(del.dataset.armed !== '1'){
+      del.dataset.armed = '1'; del.classList.add('warn'); del.textContent = 'Delete?';
+      setTimeout(() => { if(del.isConnected){ del.dataset.armed = '0'; del.classList.remove('warn'); del.textContent = '×'; } }, 3000);
+      return;
+    }
+    remove(); renderPanel(); saveLocal(); toast(`DELETED ${kind.toUpperCase()}: ${name.toUpperCase()}`);
+  };
+  grp.append(b, del);
+  return grp;
+}
 function renderPanel(){
   updateHostNote();
   const curId = (S.curEntry || activeEntry()).eye.id;
@@ -10646,24 +10773,7 @@ function renderPanel(){
     scRow.appendChild(b);
   }
   for(const [k, sc] of Object.entries(CFG.customScenes || {})){
-    // Separate delete button: Shift+Click is impossible when the host doesn't forward the keyboard (Wallpaper Engine / Lively)
-    const grp = document.createElement('span'); grp.className = 'scene-chip';
-    const b = document.createElement('button'); b.className = 'btn act'; b.textContent = k;
-    b.title = 'Load scene "' + k + '"';
-    b.onclick = () => applySceneProfile(k, sc);
-    const del = document.createElement('button'); del.className = 'btn scene-del'; del.textContent = '×';
-    del.title = 'Delete scene "' + k + '" (click twice)';
-    del.setAttribute('aria-label', 'Delete scene ' + k);
-    del.onclick = () => {
-      if(del.dataset.armed !== '1'){
-        del.dataset.armed = '1'; del.classList.add('warn'); del.textContent = 'Delete?';
-        setTimeout(() => { if(del.isConnected){ del.dataset.armed = '0'; del.classList.remove('warn'); del.textContent = '×'; } }, 3000);
-        return;
-      }
-      delete CFG.customScenes[k]; renderPanel(); saveLocal(); toast('DELETED SCENE: ' + k.toUpperCase());
-    };
-    grp.append(b, del);
-    scRow.appendChild(grp);
+    scRow.appendChild(savedChip('scene', k, () => applySceneProfile(k, sc), () => { delete CFG.customScenes[k]; }));
   }
 
   // Presets
@@ -10763,6 +10873,10 @@ function renderPanel(){
   selSec.value = CFG.secondEye || 'mirror';
   document.getElementById('rng-egap').value = CFG.eyeGap; document.getElementById('v-egap').textContent = CFG.eyeGap + '%';
   document.getElementById('chk-dualsplit').checked = CFG.dualClickSplit;
+  document.getElementById('chk-dualpairs').checked = CFG.dualClickPairs;
+  const ownRow = document.getElementById('dual-own');
+  ownRow.replaceChildren(...CFG.dualPairs.map((p, i) => savedChip('combo', pairName(p), () => { CFG.dualEye = true; jumpPair(pairIdxOf(...p)); }, () => { CFG.dualPairs.splice(i, 1); updateHud(); })),
+    document.getElementById('btn-pair-add'));
   document.getElementById('chk-jutsu-hold').checked = CFG.jutsuHold;
   document.getElementById('chk-jutsu').checked = CFG.jutsuEnabled;
   document.getElementById('sel-jutsu-type').value = String(CFG.jutsuOverride || 0);
@@ -10801,7 +10915,7 @@ function resetDefaults(notify){
   try {
     if(!readOnlyStore){ try { localStorage.removeItem('dojutsu_studio_v1'); localStorage.removeItem('sharingan_v2'); } catch(e){} }
     CFG.singleLock = null;
-    clearIzanagi(); S.castSide = 0; SR.id = null; S.sleepClose = 0; S.asleep = false; S.mediaRgb = null; S.lightning = 0;
+    clearIzanagi(); S.castSide = 0; S.autoSide = 1; S.dual = null; S.viewClose = 0; SR.id = null; S.sleepClose = 0; S.asleep = false; S.mediaRgb = null; S.lightning = 0;
     CFG.presets = dict(DEFAULT_PRESETS);
     CFG.playlist = [];
     applyConfig(DEFAULT_CONFIG, true);
@@ -10999,25 +11113,34 @@ function setupUI(){
   document.getElementById('chk-jutsu-on').onchange = (e) => { CFG.jutsuOn = e.target.checked; if(!CFG.jutsuOn) stopJutsu(); else schedulePrewarm(0.2); syncPanelGroups(); saveLocal(); };
   document.getElementById('chk-bg').onchange = (e) => { CFG.bg = e.target.checked; saveLocal(); };
   document.getElementById('sel-charset').onchange = (e) => { CFG.charset = e.target.value; resize(); saveLocal(); toast('CHARSET: ' + CFG.charset.toUpperCase()); };
-  document.getElementById('chk-dual').onchange = (e) => { CFG.dualEye = e.target.checked; syncPanelGroups(); if(CFG.dualEye && CFG.secondEye !== 'mirror') getEyeProgram(findEye(CFG.secondEye).shader, false); saveLocal(); };
-  document.getElementById('sel-second').onchange = (e) => { CFG.secondEye = e.target.value; if(CFG.secondEye !== 'mirror'){ CFG.dualEye = true; getEyeProgram(findEye(CFG.secondEye).shader, false); } renderPanel(); saveLocal(); };
+  document.getElementById('chk-dual').onchange = (e) => { CFG.dualEye = e.target.checked; syncPanelGroups(); updateHud(); if(CFG.dualEye && CFG.secondEye !== 'mirror') getEyeProgram(findEye(CFG.secondEye).shader, false); saveLocal(); };
+  document.getElementById('sel-second').onchange = (e) => { CFG.secondEye = e.target.value; if(CFG.secondEye !== 'mirror'){ CFG.dualEye = true; getEyeProgram(findEye(CFG.secondEye).shader, false); } updateHud(); renderPanel(); saveLocal(); };
   document.querySelectorAll('#dual-presets button').forEach(b => {
     b.onclick = () => {
       const pair = b.dataset.pair;
       CFG.dualEye = true;
-      if(pair === 'mirror'){ CFG.secondEye = 'mirror'; toast('DUAL-EYE: MIRROR'); }
+      if(pair === 'mirror'){ CFG.secondEye = 'mirror'; updateHud(); toast('DUAL-EYE: MIRROR'); }
       else {
-        const [l, r] = pair.split(',');
-        CFG.secondEye = r;
-        selectEyeDirect(l, false);
-        getEyeProgram(findEye(r).shader, false);
+        jumpPair(pairIdxOf(...pair.split(',')));
         toast(`HETEROCHROMIA: ${b.textContent.toUpperCase()}`);
       }
       renderPanel(); saveLocal();
     };
   });
   document.getElementById('rng-egap').oninput = (e) => { CFG.eyeGap = clamp(+e.target.value || 48, 25, 75); document.getElementById('v-egap').textContent = CFG.eyeGap + '%'; saveLocal(); };
-  document.getElementById('chk-dualsplit').onchange = (e) => { CFG.dualClickSplit = e.target.checked; saveLocal(); };
+  // The two click options exclude each other
+  const setDualClick = (split, pairs) => {
+    CFG.dualClickSplit = split; CFG.dualClickPairs = pairs;
+    document.getElementById('chk-dualsplit').checked = split; document.getElementById('chk-dualpairs').checked = pairs;
+    updateHud(); schedulePrewarm(0.2); saveLocal();
+  };
+  document.getElementById('chk-dualsplit').onchange = (e) => setDualClick(e.target.checked, CFG.dualClickPairs && !e.target.checked);
+  document.getElementById('chk-dualpairs').onchange = (e) => setDualClick(CFG.dualClickSplit && !e.target.checked, e.target.checked);
+  document.getElementById('btn-pair-add').onclick = () => {
+    const pair = [shownEyeId(), CFG.secondEye];
+    if(!addOwnPair(...pair)){ toast('THIS COMBO IS ALREADY IN THE LIST'); return; }
+    updateHud(); renderPanel(); saveLocal(); toast('ADDED COMBO: ' + pairName(pair).toUpperCase());
+  };
   document.getElementById('chk-jutsu-hold').onchange = (e) => { CFG.jutsuHold = e.target.checked; if(CFG.jutsuHold) schedulePrewarm(0.2); saveLocal(); };
   document.getElementById('chk-jutsu').onchange = (e) => { CFG.jutsuEnabled = e.target.checked; if(!CFG.jutsuEnabled) stopJutsu(); else schedulePrewarm(0.2); saveLocal(); };
   document.getElementById('sel-jutsu-type').onchange = (e) => { CFG.jutsuOverride = +e.target.value; if(CFG.jutsuOverride > 0){ CFG.jutsuEnabled = true; document.getElementById('chk-jutsu').checked = true; } saveLocal(); };
@@ -11242,8 +11365,8 @@ addEventListener('keydown', (e) => {
   if(k === 'escape' && panelOpen){ setPanel(false); return; }
   if(panelOpen) return;
   if(k >= '1' && k <= '9'){ const idx = +k - 1; if(idx < CFG.playlist.length) jumpPlaylist(idx, false); }
-  else if(k === 'arrowright'){ jumpPlaylist(S.plIdx + 1, false); }
-  else if(k === 'arrowleft'){ jumpPlaylist(S.plIdx - 1, false); }
+  else if(k === 'arrowright'){ if(pairClickOn()) jumpPair(pairPos() + 1); else jumpPlaylist(S.plIdx + 1, false); }
+  else if(k === 'arrowleft'){ if(pairClickOn()) jumpPair(Math.max(pairPos(), 0) - 1); else jumpPlaylist(S.plIdx - 1, false); }
   // J is always a deliberate press; the jutsu option only adds right-click, which the desktop and browser menus also use
   else if(k === 'j'){ castJutsu(true); }
   else if(k === 'p'){ capture4K(true); }
@@ -11270,15 +11393,15 @@ addEventListener('message', (ev) => {
 });
 
 /* ---------------- Simulation ---------------- */
-const gazeYaw = (dx, depth) => clamp(Math.atan2(dx, depth) * 0.95, -0.52, 0.52);
-const gazePitch = (dy, depth) => clamp(Math.atan2(dy, depth) * 0.8, -0.3, 0.3);
+const yawTo = (dx, depth) => Math.atan2(dx, depth) * 0.95, limitYaw = (a) => clamp(a, -0.52, 0.52);
+const pitchTo = (dy, depth) => Math.atan2(dy, depth) * 0.8, limitPitch = (a) => clamp(a, -0.3, 0.3);
 const proxTarget = (d) => { const k = clamp((0.95 - d) / 0.7, 0, 1); return k * k * (3 - 2 * k); };
 const EYE_PARAMS = ['stress', 'aura', 'drip', 'void', 'sing', 'crack', 'temple'];
 
 // Dual-eye mode, once per frame: starts the morph when the right eye changes (a mirrored one changes with the left eye)
 // and moves its parameters and colors to those of the eye it shows. leftP / leftTh: parameters and theme of the left eye.
 function updateRightEye(dt, leftP, leftTh){
-  const own = rightIsOwn(), rc = own ? getRightEyeCached() : null;
+  const own = hasOwnRight(), rc = own ? getRightEyeCached() : null;
   const shown = own ? rc.entry.eye : (S.curEntry || activeEntry()).eye;
   const p = own ? rc.params : leftP, th = own ? rc.theme : leftTh;
   const instant = SR.id === null;
@@ -11286,11 +11409,10 @@ function updateRightEye(dt, leftP, leftTh){
     SR.shaderA = SR.shaderB = shown.shader; SR.morph = 1;
     SR.yaw = S.yaw; SR.pitch = S.pitch; SR.spin = S.spin; SR.prox = 0; SR.slit = S.slit;
   } else if(SR.id !== shown.id){
-    SR.shaderA = SR.shaderB; SR.shaderB = shown.shader; SR.morph = 0;
+    SR.shaderA = morphFrom(SR); SR.shaderB = shown.shader; SR.morph = 0;
     if(S.izanagiSide === 1 && !IZANAGI_EYES.has(shown.id)) clearIzanagi();
   }
   SR.id = shown.id;
-  if(SR.morph < 1 && getEyeProgram(SR.shaderB, isDeterministic)) SR.morph = Math.min(1, SR.morph + dt / 0.9);
   const step = (rate) => instant ? 1 : 1 - Math.exp(-rate * dt);
   const kp = step(5), k = step(2.4), ko = step(3), kc = step(4.5);
   SR.pupil += (p.pupil * (1 - 0.25 * SR.prox) - SR.pupil) * kp;
@@ -11304,20 +11426,64 @@ function updateRightEye(dt, leftP, leftTh){
   }
 }
 
+// A morph starts only after the shader of the new eye has finished linking, so the transition doesn't stall. Two eyes that
+// change together also start together, unless one of them has been ready for 0.3 s.
+function updateMorphs(dt, dual){
+  const left = S.morph >= 1 || !!getEyeProgram(S.shaderB, isDeterministic);
+  const right = !dual || SR.morph >= 1 || !!getEyeProgram(SR.shaderB, isDeterministic);
+  S.morphWait = dual && S.morph === 0 && SR.morph === 0 && left !== right ? S.morphWait + dt : 0;
+  const both = S.morphWait > 0 && S.morphWait < 0.3;
+  if(left && (right || !both)) S.morph = Math.min(1, S.morph + dt / 0.9);
+  if(dual && right && (left || !both)) SR.morph = Math.min(1, SR.morph + dt / 0.9);
+}
+
+// Turning dual-eye mode on or off changes the size and place of the eyes: the lids close, the layout changes behind them
+// once the shader of the right eye is ready, and they open again. At the start, after a reset and in stepped mode it
+// changes at once.
+function updateView(dt){
+  if(S.dual === CFG.dualEye){ S.viewClose = Math.max(0, S.viewClose - dt / 0.26); S.viewWait = 0; return; }
+  if(S.dual !== null && !isDeterministic){
+    S.viewClose = Math.min(1, S.viewClose + dt / 0.14);
+    if(S.viewClose < 1) return;
+    S.viewWait += dt;
+    if(rightIsOwn() && S.viewWait < 4 && !getEyeProgram(findEye(CFG.secondEye).shader, false)) return;
+  }
+  S.dual = CFG.dualEye; SR.id = null;
+}
+// Ends that change at once: a picture or text export shows the current setting, not closed lids or the layout before it
+function settleView(){
+  if(S.dual !== CFG.dualEye){ S.dual = CFG.dualEye; SR.id = null; }
+  S.viewClose = 0;
+}
+
+// Angle (yaw or pitch) of both eyes towards the pointer, from the angle each would take alone. While the pointer is
+// between them that would look cross-eyed, so they turn together and differ by a small angle (lim). near: 1 = the
+// pointer is on that eye, which then looks straight at it.
+function pairAngles(l, r, lim, nearL, nearR){
+  const mid = (l + r) / 2, d = lim * Math.tanh((l - r) / 2 / lim);
+  return [mid + d + (l - mid - d) * nearL, mid - d + (r - mid + d) * nearR];
+}
+const nearEye = (d) => { const k = clamp((1.2 - d) / 0.8, 0, 1); return k * k * (3 - 2 * k); };
+
 function update(dt){
   const t = (S.t += dt);
   const idle = t - M.last > 5;
-  // Where each eye looks and how close the pointer is to it. In dual-eye mode each eye follows the pointer on its own.
-  const dual = CFG.dualEye;
+  updateView(dt);
+  // Where each eye looks and how close the pointer is to it
+  const dual = S.dual;
   let tyaw, tpitch, tyawR, tpitchR, md = 9, mdR = 9;
   if(dual) updatePairLayout();
   if(!idle && M.has){
-    const sc = dual ? PAIR.scale : eye.scale, depth = dual ? 1.7 : 1.5;
-    const dx = (M.x - (dual ? PAIR.x[0] : eye.x)) / sc, dy = -(M.y - (dual ? PAIR.y[0] : eye.y)) / sc;
-    tyaw = gazeYaw(dx, depth); tpitch = gazePitch(dy, depth); md = Math.hypot(dx, dy);
-    if(dual){
-      const rx = (M.x - PAIR.x[1]) / sc, ry = -(M.y - PAIR.y[1]) / sc;
-      tyawR = gazeYaw(rx, depth); tpitchR = gazePitch(ry, depth); mdR = Math.hypot(rx, ry);
+    if(!dual){
+      const dx = (M.x - eye.x) / eye.scale, dy = -(M.y - eye.y) / eye.scale;
+      tyaw = limitYaw(yawTo(dx, 1.5)); tpitch = limitPitch(pitchTo(dy, 1.5)); md = Math.hypot(dx, dy);
+    } else {
+      const lx = (M.x - PAIR.x[0]) / PAIR.scale, ly = -(M.y - PAIR.y[0]) / PAIR.scale;
+      const rx = (M.x - PAIR.x[1]) / PAIR.scale, ry = -(M.y - PAIR.y[1]) / PAIR.scale;
+      md = Math.hypot(lx, ly); mdR = Math.hypot(rx, ry);
+      const nearL = nearEye(md), nearR = nearEye(mdR);
+      [tyaw, tyawR] = pairAngles(yawTo(lx, 1.7), yawTo(rx, 1.7), 0.17, nearL, nearR).map(limitYaw);
+      [tpitch, tpitchR] = pairAngles(pitchTo(ly, 1.7), pitchTo(ry, 1.7), 0.1, nearL, nearR).map(limitPitch);
     }
   } else {
     if(t > S.nextWander){ S.wander = Math.random() < 0.3 ? [0, 0] : [rnd(-0.42, 0.42), rnd(-0.2, 0.2)]; S.nextWander = t + rnd(1.2, 3.2); }
@@ -11348,7 +11514,7 @@ function update(dt){
 
   S.spinBoost = approach(S.spinBoost, 0, 2.8, dt);
   const izSpin = S.izanagi > 0.05 ? Math.max(0.1, 1 - S.izanagi * 0.85) : 1.0;
-  const ownRight = rightIsOwn();
+  const ownRight = dual && hasOwnRight();
   // Radians to turn in this frame before each eye's own factors; a mirrored right eye turns with the left one
   const turn = dt * CFG.spinSpeed * spinBeh, spinBase = 0.75 + S.spinBoost + aBoost * 2.6 + sysBoost * 1.8;
   const proxL = dual && !ownRight ? Math.max(S.prox, SR.prox) : S.prox;
@@ -11372,6 +11538,13 @@ function update(dt){
     if(S.jutsu < 0.001) S.jutsu = 0; // below this the jutsu program is no longer drawn
   }
 
+  // Izanagi blinds the eye that casts it: it ends when that eye is no longer shown, and a right eye that replaces the
+  // mirrored one is not blinded
+  if(S.izanagiT > 0){
+    if(ownRight){ if(S.izanagiSide === 2) S.izanagiSide = 0; }
+    else if(S.izanagiSide === 1) clearIzanagi();
+    else S.izanagiSide = 2;
+  }
   // Izanagi timeline: 0..1.7 s whiten and close, 1.7..2.45 s dark, 2.45..4.2 s reopen in red
   if(S.izanagiT > 0){
     S.izanagiT += dt;
@@ -11425,11 +11598,6 @@ function update(dt){
     S.blink = S.blink * S.blink * (3 - 2 * S.blink);
   }
 
-  // Start the morph only after the target eye's shader has finished linking, so the transition doesn't stall
-  if(S.morph < 1.0){
-    const targetProg = getEyeProgram(S.shaderB, isDeterministic);
-    if(targetProg) S.morph = Math.min(1, S.morph + dt / 0.9);
-  }
   const r = 2.4;
   S.pupil = approach(S.pupil, sp.pupil * (1 - 0.25 * S.prox), 5, dt);
   S.slit = approach(S.slit, 0.14 - 0.08 * S.prox, 5, dt);
@@ -11441,6 +11609,7 @@ function update(dt){
     S.hot[i]  = approach(S.hot[i],  th.hot[i],  4.5, dt);
   }
   if(dual) updateRightEye(dt, sp, th); else SR.id = null;
+  updateMorphs(dt, dual);
 
   S.flash = Math.max(0, S.flash - dt * 4); S.shake = Math.max(0, S.shake - dt * 4.5);
   // Remove finished shocks in place (no new array)
@@ -11449,7 +11618,7 @@ function update(dt){
   S.shocks.length = sw;
   if(t > S.nextMicroGlitch){ if(!reduceMotion()){ S.glitchUntil = Math.max(S.glitchUntil, t + rnd(0.08, 0.2)); S.glitchPeak = Math.max(S.glitchPeak, beh === 'predator' ? 0.55 : 0.35); } S.nextMicroGlitch = t + (beh === 'predator' ? rnd(3, 7) : rnd(7, 16)); }
   if(t > S.glitchUntil) S.glitchPeak = 0;
-  if(CFG.auto && idle){ S.autoT += dt; if(S.autoT > CFG.autoSec){ S.autoT = 0; shockEyes(0.8); advanceClick(); } }
+  if(CFG.auto && idle){ S.autoT += dt; if(S.autoT > CFG.autoSec){ S.autoT = 0; shockEyes(0.8); advanceAuto(); } }
   tickPrewarm(dt);
   pushRgbSync(false);
 }
@@ -11486,7 +11655,7 @@ function drawOneEye(prog, T, st, side, cx, cy, shx, shy, sc, flipX, g){
   // Shock waves are kept relative to eye.x, eye.y and eye.scale; here they become relative to this eye
   shockBuf.fill(0);
   for(let i = 0; i < S.shocks.length && i < 4; i++){
-    const s = S.shocks[i], b = i * 4, same = s.fromEyes || !CFG.dualEye;
+    const s = S.shocks[i], b = i * 4, same = s.fromEyes || !S.dual;
     shockBuf[b]     = same ? s.x : (eye.x + s.x * eye.scale - cx) / sc;
     shockBuf[b + 1] = same ? s.y : (s.y * eye.scale - eye.y + cy) / sc;
     shockBuf[b + 2] = S.t - s.t0; shockBuf[b + 3] = s.s;
@@ -11495,7 +11664,7 @@ function drawOneEye(prog, T, st, side, cx, cy, shx, shy, sc, flipX, g){
   gl.uniform1f(u.uScale, sc); gl.uniform1f(u.uTime, T); gl.uniform1f(u.uSpin, st.spin); gl.uniform3fv(u.uGaze, gzArr);
   gl.uniform1f(u.uOpenU, st.open * openUMod * (1 - proxSquint * st.prox));
   gl.uniform1f(u.uOpenL, st.open * openLMod * (1 - 0.22 * st.prox));
-  gl.uniform1f(u.uBlink, Math.max(S.blink, izanagiOn(side) ? S.izanagiClose : 0, S.sleepClose));
+  gl.uniform1f(u.uBlink, Math.max(S.blink, izanagiOn(side) ? S.izanagiClose : 0, S.sleepClose, S.viewClose * S.viewClose * (3 - 2 * S.viewClose)));
   gl.uniform1f(u.uPupil, st.pupil); gl.uniform1f(u.uSlit, st.slit);
   gl.uniform1f(u.uTemple, st.temple); gl.uniform1f(u.uFlipX, flipX);
   gl.uniform4fv(u.uShock, shockBuf);
@@ -11514,7 +11683,7 @@ const izanagiOn = (side) => S.izanagiSide === 2 || S.izanagiSide === side;
 // Draws the scene (one eye, or both with their own programs) into a cell texture
 function drawScenePass(prog, progR, targetFbo, targetTex, T, shx, shy, g){
   gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo); gl.viewport(0, 0, cols, rows);
-  if(!CFG.dualEye){
+  if(!S.dual){
     drawOneEye(prog, T, S, 0, eye.x, eye.y, shx, shy, eye.scale, 1.0, g);
   } else {
     const {x, y, scale, splitCol, splitRow, stacked} = PAIR;
@@ -11548,7 +11717,8 @@ function render(){
   const T = S.t % 16384; // float32 keeps 2 ms steps at 16384 s; a shorter period made a visible jump every 33 min
   const shake = reduceMotion() ? S.shake * 0.25 : S.shake;
   const shx = (Math.random() - 0.5) * 14 * shake * dpr, shy = (Math.random() - 0.5) * 10 * shake * dpr;
-  const g = glitchLevel(), dual = CFG.dualEye;
+  if(S.dual === null) S.dual = CFG.dualEye;
+  const g = glitchLevel(), dual = S.dual;
   updatePairLayout();
   if(dual && SR.id === null){ const e = S.curEntry || activeEntry(); updateRightEye(0, resolveParams(e), resolveTheme(e)); }
 
@@ -11601,7 +11771,8 @@ function render(){
       gl.uniform1f(v.uJutsuDur, S.jutsuDur);
       gl.uniform1f(v.uJutsuSeed, S.jutsuSeed);
       const atGaze = JUTSU[S.jutsuType] && JUTSU[S.jutsuType].at === 'gaze';
-      gl.uniform2f(v.uJutsuTarget, atGaze ? S.jutsuTarget[0] : jx, atGaze ? S.jutsuTarget[1] : jy);
+      const [ax, ay] = jutsuCenter(S.jutsuSide), au = jutsuUnit();
+      gl.uniform2f(v.uJutsuTarget, atGaze ? ax + S.jutsuAim[0] * au : jx, atGaze ? ay + S.jutsuAim[1] * au : jy);
       gl.uniform3fv(v.uJutsuCol, S.jutsuCol);
       gl.uniform1f(v.uDual, wide ? 1 : 0);
     }
@@ -11803,7 +11974,6 @@ const LIVELY_SECOND_EYES = [
   'snake-sage','orochimaru','kurama','six-paths','ranmaru','shion','kogan','kurapika','almighty','eren-founding',
   'ichigo-hollow','soul-king','ulquiorra','rukia-bankai'
 ];
-const LIVELY_DUAL_PRESETS = [null, ['sasuke-ems','sasuke-rinnegan'], ['obito-ms','rinnegan'], ['kokugan','otsutsuki-byakugan'], ['madara-ems','rinnegan'], ['obito-ms','three-tomoe'], ['jougan','byakugan'], ['gojo-six-eyes','sukuna'], ['kaneki','kurapika'], ['geass','geass']];
 const LIVELY_CHARSETS = ['ascii', 'katakana', 'braille', 'binary'];
 const LIVELY_BEHAVIORS = ['normal', 'itachi', 'predator', 'hypnotic'];
 const LIVELY_POSITIONS = ['top-center', 'top-left', 'top-right', 'bottom-center', 'bottom-left', 'bottom-right'];
@@ -11857,16 +12027,10 @@ function hostLockEye(){
   return i > 0 ? LIVELY_EYE_ORDER[Math.min(LIVELY_EYE_ORDER.length - 1, i - 1)] : null;
 }
 function shownEyeId(){ return (S.curEntry || activeEntry()).eye.id; }
-function applyHostCombo(pair, instant){
-  CFG.secondEye = pair[1];
-  invalidateRightCache();
-  getEyeProgram(findEye(pair[1]).shader, false);
-  if(shownEyeId() !== pair[0]) selectEyeDirect(pair[0], !!instant, false);
-}
 // After the playlist changed: keep whatever the host's eye controls pin; false = nothing pinned
 function reassertHostEyes(instant){
   const pair = hostComboPair();
-  if(pair){ applyHostCombo(pair, instant); return true; }
+  if(pair){ showPair(pair, instant); return true; }
   const lock = hostLockEye();
   if(lock){ selectEyeDirect(lock, !!instant, true); return true; }
   return false;
@@ -11875,6 +12039,7 @@ function reassertHostEyes(instant){
 function hostEyeHint(name, val){
   if(name === 'dualPreset' && (val | 0) > 0 && !CFG.dualEye) toast('TURN ON DUAL-EYE MODE TO SHOW THIS COMBO');
   else if(name === 'singleEye' && (val | 0) > 0 && hostComboPair()) toast('DUAL-EYE COMBO ACTIVE · LOCKED EYE SHOWS IN SINGLE-EYE MODE');
+  else if(name === 'dualClickPairs' && CFG.dualClickPairs && CFG.dualClickSplit) toast('TURN OFF INDEPENDENT CLICK TO CHANGE BOTH EYES WITH A CLICK');
   else if(name === 'secondEye' && hostComboPair()) toast('COMBO PRESET SETS THE RIGHT EYE · CHOOSE CUSTOM TO USE IT');
 }
 // Shows next to the FPS slider when Wallpaper Engine's own FPS setting is lower than the wallpaper's limit
@@ -11932,7 +12097,7 @@ function applyProp(name, val){
       case 'dualEye': {
         CFG.dualEye = toBool(val, false);
         const pair = hostComboPair();
-        if(pair) applyHostCombo(pair, false);
+        if(pair) showPair(pair, false);
         else if(CFG.dualEye){ if(CFG.secondEye !== 'mirror') getEyeProgram(findEye(CFG.secondEye).shader, false); }
         else {
           // Back to single-eye mode: a locked eye takes the stage again
@@ -11946,7 +12111,7 @@ function applyProp(name, val){
         // while it is off); a combo chooses both eyes only while dual-eye mode is on.
         const pair = LIVELY_DUAL_PRESETS[val | 0];
         if(pair){
-          if(CFG.dualEye) applyHostCombo(pair, false);
+          if(CFG.dualEye) showPair(pair, false);
           else { CFG.secondEye = pair[1]; invalidateRightCache(); }
         } else {
           // Custom: the "Right eye" dropdown and "Lock single eye" own the eyes again
@@ -11965,7 +12130,8 @@ function applyProp(name, val){
         break;
       }
       case 'eyeGap': CFG.eyeGap = Math.round(safeNum(val, 48, 25, 75)); break;
-      case 'dualClickSplit': CFG.dualClickSplit = toBool(val, false); break;
+      case 'dualClickSplit': CFG.dualClickSplit = toBool(val, false); schedulePrewarm(0.2); break;
+      case 'dualClickPairs': CFG.dualClickPairs = toBool(val, false); schedulePrewarm(0.2); break;
       case 'charset': CFG.charset = LIVELY_CHARSETS[val | 0] || 'ascii'; resize(); break;
       case 'jutsuHold': CFG.jutsuHold = toBool(val, true); if(CFG.jutsuHold) schedulePrewarm(0.2); break;
       case 'jutsuEnabled': CFG.jutsuEnabled = toBool(val, false); if(!CFG.jutsuEnabled) stopJutsu(); break;

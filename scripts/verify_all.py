@@ -65,6 +65,7 @@ OPTIONAL_BOOLS = [
     "autoEvolve",
     "dualEye",
     "dualClickSplit",
+    "dualClickPairs",
     "jutsuEnabled",
     "oledCare",
     "audioReactive",
@@ -111,6 +112,14 @@ def start_http_server(root: Path):
     t = threading.Thread(target=httpd.serve_forever, daemon=True)
     t.start()
     return httpd, port
+
+
+def builtin_combos() -> list[str]:
+    """The built-in dual-eye combos in index.html, each as 'left,right'."""
+    html = (ROOT / "dojutsu-studio" / "index.html").read_text(encoding="utf-8")
+    src = re.search(r"const LIVELY_DUAL_PRESETS\s*=\s*\[(.*?)\];", html, re.S)
+    assert src, "LIVELY_DUAL_PRESETS not found"
+    return [f"{a},{b}" for a, b in re.findall(r"\['([\w-]+)',\s*'([\w-]+)'\]", src.group(1))]
 
 
 def run_static_checks() -> list[str]:
@@ -276,8 +285,8 @@ def run_static_checks() -> list[str]:
     assert "innerHTML" not in gallery_html, "Unexpected innerHTML usage in gallery.html"
     assert len(cfg["playlist"]) == EXPECTED_EYES, f"Expected {EXPECTED_EYES} eyes in config.json playlist, got {len(cfg['playlist'])}"
     assert len(cfg["_help"]["availableEyes"]) == EXPECTED_EYES
-    assert len(lprops) == 46 and len(r_props) == 48, f"Expected 46 (+2 Reactive) Lively props, got {len(lprops)} / {len(r_props)}"
-    assert len(we_props) == 45, f"Expected 45 WE props, got {len(we_props)}"
+    assert len(lprops) == 47 and len(r_props) == 49, f"Expected 47 (+2 Reactive) Lively props, got {len(lprops)} / {len(r_props)}"
+    assert len(we_props) == 46, f"Expected 46 WE props, got {len(we_props)}"
     assert len(lprops["singleEye"]["items"]) == EXPECTED_EYES + 1, "singleEye must have Auto + every eye"
     assert len(we_props["singleEye"]["options"]) == EXPECTED_EYES + 1
 
@@ -290,6 +299,8 @@ def run_static_checks() -> list[str]:
     assert cfg["jutsuHold"] is True and r_props["jutsuHold"]["value"] is True and we_props["jutsuHold"]["value"] is True, "jutsuHold must default to on"
     assert cfg["jutsuOn"] is True and r_props["jutsuOn"]["value"] is True and we_props["jutsuOn"]["value"] is True, "jutsuOn must default to on"
     # Optional features are off by default
+    buttons = [p for p in re.findall(r'data-pair="([^"]+)"', html) if p != "mirror"]
+    assert buttons == builtin_combos(), "The combo buttons in the Studio differ from LIVELY_DUAL_PRESETS"
     for k in OPTIONAL_BOOLS:
         assert cfg[k] is False, f"config.json optional '{k}' must be False"
         if k in r_props:
@@ -359,7 +370,7 @@ def run_static_checks() -> list[str]:
 
     notes.append(f"STATIC OK: {len(required)} required files | SHA-256 synced (studio <-> WE <-> 3 ZIPs) | no file > 100 MB")
     notes.append("COMPLIANCE OK: CSP active | 0 innerHTML | 0 prompt() | LICENSE+NOTICE shipped in every package")
-    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 46 (+2 Reactive) Lively & 45 WE props wired | 15 optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
+    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 47 (+2 Reactive) Lively & 46 WE props wired | {len(OPTIONAL_BOOLS)} optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
     return notes
 
 
@@ -680,6 +691,42 @@ def run_runtime_checks() -> list[str]:
                         if attempt == 2:
                             raise
                         p_.close()
+
+            kerrors: list[str] = []
+            # Records what the page hands to the eye shader for each eye it draws: center (px), scale and shock waves
+            draw_spy = """(() => {
+              const P = WebGL2RenderingContext.prototype, names = new WeakMap(), cur = window.__uniforms = {};
+              window.__eyes = [];
+              const loc = P.getUniformLocation;
+              P.getUniformLocation = function(p, n){ const l = loc.call(this, p, n); if(l) names.set(l, n.replace('[0]', '')); return l; };
+              for(const fn of ['uniform1f', 'uniform2f', 'uniform4fv']){
+                const orig = P[fn];
+                P[fn] = function(l, ...a){ if(l) cur[names.get(l)] = fn === 'uniform4fv' ? Array.from(a[0]) : a; return orig.call(this, l, ...a); };
+              }
+              const draw = P.drawArrays;
+              P.drawArrays = function(...a){
+                if(cur.uShock){ window.__eyes.push({eye: cur.uEye, scale: cur.uScale[0], flip: cur.uFlipX[0], blink: cur.uBlink[0], shock: cur.uShock}); delete cur.uShock; }
+                return draw.apply(this, a);
+              };
+            })()"""
+
+            def k_page(w, h, query="?manual=1"):
+                c = browser.new_context(viewport={"width": w, "height": h})
+                c.add_init_script(draw_spy)
+                p = open_page(c, f"{studio_url}{query}", lambda p_: (
+                    p_.on("pageerror", lambda e: kerrors.append(f"pageerror: {e}")),
+                    p_.on("console", lambda m: kerrors.append(m.text) if m.type in ("error", "warning") else None)))
+                p.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                p.evaluate("""() => { window.dual = (left, right, extra) => {
+                  const D = window.DOJUTSU; D.resetDefaults();
+                  D.applyConfig(Object.assign({dualEye: true, secondEye: right, atmosphere: 'none', clickMode: 'single'}, extra));
+                  D.setEye(left, true); window.go(60); D.state.shocks.length = 0; D.state.shake = 0;
+                }; window.go = (n) => { for(let i = 0; i < n; i++) window.DOJUTSU.step(1 / 60); };
+                // The two eyes of the next frame, in px of the page; wave = where the newest shock wave starts in each eye
+                window.frame = () => { window.DOJUTSU.state.shake = 0; window.__eyes.length = 0; window.go(1); const k = 1 / devicePixelRatio;
+                  return window.__eyes.slice(-2).map(e => ({x: e.eye[0] * k, y: e.eye[1] * k, scale: e.scale * k, flip: e.flip,
+                    wave: e.shock[3] ? [(e.eye[0] + e.shock[0] * e.scale) * k, (e.eye[1] - e.shock[1] * e.scale) * k] : null})); }; }""")
+                return c, p
 
             # ---- Test A: Cold Load & Click Latency ----
             ctx = browser.new_context(viewport={"width": 1280, "height": 720})
@@ -1056,7 +1103,7 @@ def run_runtime_checks() -> list[str]:
               return { batchDualOk, batchGlowOk, batchJutsuOk, wePaused, weResumed, livelyPaused, livelyResumed, stereoOk };
             }""")
             assert all(host_res.values()), f"Lively/WE deep integration check failed: {host_res}"
-            notes.append("HOOKS OK: 48 Lively + 45 WE props | batch precedence | WE & Lively pause/resume stops the loop | WE stereo audio")
+            notes.append("HOOKS OK: 49 Lively + 46 WE props | batch precedence | WE & Lively pause/resume stops the loop | WE stereo audio")
 
             # ---- Test E3: 4K desktop and mobile PNG export, canvas restored afterwards ----
             export_res = page.evaluate("""() => {
@@ -1086,7 +1133,7 @@ def run_runtime_checks() -> list[str]:
             # ---- Test E4: ASCII text export (plain, colored HTML, ANSI) of the frame on screen ----
             ascii_res = page.evaluate("""() => {
               // A known layout: earlier tests leave two eyes moved to a corner, and sleep mode closes them on a slow runner
-              window.DOJUTSU.applyConfig({charset: 'ascii', sleepMode: false, dualEye: false, offsetX: 0, offsetY: 0, eyeScale: 100});
+              window.DOJUTSU.applyConfig({charset: 'ascii', sleepMode: false, dualEye: false, eyeGap: 48, offsetX: 0, offsetY: 0, eyeScale: 100});
               window.DOJUTSU.setEye('itachi-ms', true);
               window.DOJUTSU.step(0.05);
               window.DOJUTSU.state.blink = 1;   // the export leaves a blink out: a closed lid must not empty the text
@@ -1126,12 +1173,12 @@ def run_runtime_checks() -> list[str]:
             assert ascii_res["ms"] < 3000 * SLOW, f"ASCII export too slow: {ascii_res['ms']:.0f} ms"
             # A smaller size draws the frame again at that size: the eye is in it, and the canvas gets its size back
             sizes = []
-            for key, max_cols in (("banner", 60), ("square", 40), ("dualBanner", 60)):
+            for key, max_cols, min_ink in (("banner", 60, 120), ("square", 40, 80), ("dualBanner", 60, 90)):   # two eyes are drawn smaller
                 small = ascii_res[key]
                 assert isinstance(small, str), f"ASCII {key} export returned nothing"
                 rows_ = small.removesuffix("\n").split("\n")   # rows of spaces at the bottom are kept as empty lines
                 assert max(len(r) for r in rows_) <= max_cols, f"ASCII {key} export is wider than {max_cols} characters"
-                assert sum(1 for c in small if c not in " \n") > max_cols * 2, f"ASCII {key} export is almost empty:\n{small}"
+                assert sum(1 for c in small if c not in " \n") > min_ink, f"ASCII {key} export is almost empty:\n{small}"
                 if key != "dualBanner":
                     sizes.append(f"{max_cols}x{len(rows_)}")
             assert 6 <= len(ascii_res["banner"].removesuffix("\n").split("\n")) <= 14, "ASCII 3:1 banner has the wrong height"
@@ -1718,42 +1765,6 @@ def run_runtime_checks() -> list[str]:
             notes.append(f"JUTSU OK: {len(jutsu_ids)} jutsu compile, show on screen and end cleanly | per-eye cycling | J always, long press by default, right-click only with its option, short click switches the eye | panel tabs, page buttons, playlist rail and drag scroll | [C] only with keys | Jutsu switch | downloads and mic hidden in hosts")
 
             # ---- Test K: dual-eye mode (click waves, morph and jutsu of each eye, portrait layout) ----
-            kerrors: list[str] = []
-            # Records what the page hands to the eye shader for each eye it draws: center (px), scale and shock waves
-            draw_spy = """(() => {
-              const P = WebGL2RenderingContext.prototype, names = new WeakMap(), cur = {};
-              window.__eyes = [];
-              const loc = P.getUniformLocation;
-              P.getUniformLocation = function(p, n){ const l = loc.call(this, p, n); if(l) names.set(l, n.replace('[0]', '')); return l; };
-              for(const fn of ['uniform1f', 'uniform2f', 'uniform4fv']){
-                const orig = P[fn];
-                P[fn] = function(l, ...a){ if(l) cur[names.get(l)] = fn === 'uniform4fv' ? Array.from(a[0]) : a; return orig.call(this, l, ...a); };
-              }
-              const draw = P.drawArrays;
-              P.drawArrays = function(...a){
-                if(cur.uShock){ window.__eyes.push({eye: cur.uEye, scale: cur.uScale[0], flip: cur.uFlipX[0], shock: cur.uShock}); delete cur.uShock; }
-                return draw.apply(this, a);
-              };
-            })()"""
-
-            def k_page(w, h):
-                c = browser.new_context(viewport={"width": w, "height": h})
-                c.add_init_script(draw_spy)
-                p = open_page(c, f"{studio_url}?manual=1", lambda p_: (
-                    p_.on("pageerror", lambda e: kerrors.append(f"pageerror: {e}")),
-                    p_.on("console", lambda m: kerrors.append(m.text) if m.type in ("error", "warning") else None)))
-                p.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-                p.evaluate("""() => { window.dual = (left, right, extra) => {
-                  const D = window.DOJUTSU; D.resetDefaults();
-                  D.applyConfig(Object.assign({dualEye: true, secondEye: right, atmosphere: 'none', clickMode: 'single'}, extra));
-                  D.setEye(left, true); window.go(60); D.state.shocks.length = 0; D.state.shake = 0;
-                }; window.go = (n) => { for(let i = 0; i < n; i++) window.DOJUTSU.step(1 / 60); };
-                // The two eyes of the next frame, in px of the page; wave = where the newest shock wave starts in each eye
-                window.frame = () => { window.DOJUTSU.state.shake = 0; window.__eyes.length = 0; window.go(1); const k = 1 / devicePixelRatio;
-                  return window.__eyes.slice(-2).map(e => ({x: e.eye[0] * k, y: e.eye[1] * k, scale: e.scale * k, flip: e.flip,
-                    wave: e.shock[3] ? [(e.eye[0] + e.shock[0] * e.scale) * k, (e.eye[1] - e.shock[1] * e.scale) * k] : null})); }; }""")
-                return c, p
-
             kctx, kp = k_page(1280, 720)
             # 1) A click's wave starts under the pointer in both halves
             waves = kp.evaluate("""() => [[333, 360], [947, 360], [640, 200], [1100, 500]].map(([x, y]) => {
@@ -1793,6 +1804,85 @@ def run_runtime_checks() -> list[str]:
               go(6); const side = D.state.izanagiSide; D.setEye('sukuna'); go(6); return [side, D.state.izanagiT > 0]; }""")
             assert izanagi == [1, True], f"Izanagi of the right eye (side, still running after the left eye changed): {izanagi}"
             wide = kp.evaluate("() => { dual('sasuke-ems', 'sasuke-rinnegan'); return frame(); }")
+            # Combo click: a click changes both eyes to the next combo, also when the playlist does not have the left eye
+            kp.evaluate("""() => { const D = DOJUTSU;
+              window.shown = () => [D.state.curEntry.eye.id, D.cfg.secondEye];
+              window.press = (x = 333) => { go(30); D.click(x, 360); return shown(); };
+              window.pairs = (left, right, extra) => dual(left, right, Object.assign({clickMode: 'sequence', dualClickPairs: true}, extra)); }""")
+            combo = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, out = {};
+              pairs('sasuke-ems', 'sasuke-rinnegan'); out.first = press(); go(20); out.morph = [S.morph, S.right.morph];
+              const seen = [shown().join()]; for(let i = 0; i < 40 && shown().join() !== 'sasuke-ems,sasuke-rinnegan'; i++) seen.push(press(947).join());
+              out.seen = seen;
+              pairs('gojo-six-eyes', 'sukuna', {playlist: ['gojo-six-eyes', 'sukuna']}); out.outside = [press(), press(), press()];
+              D.applyConfig({dualClickPairs: false}); out.resumed = press()[0];
+              pairs('sasuke-ems', 'sasuke-rinnegan', {clickMode: 'single'}); out.single = press();
+              pairs('sasuke-ems', 'sasuke-rinnegan', {clickMode: 'random'}); out.random = [press(), press(), press()].map(String);
+              pairs('sasuke-ems', 'sasuke-rinnegan', {dualClickSplit: true}); out.split = [press(947), press(333)];
+              pairs('sasuke-ems', 'sasuke-rinnegan', {autoEvolve: true, autoEvolveSeconds: 3}); go(60 * 12); out.auto = shown();
+              return out; }""")
+            builtin = builtin_combos()
+            assert combo["first"] == ["obito-ms", "rinnegan"] and all(0.2 < m < 0.6 for m in combo["morph"]), f"Combo click: {combo['first']}, morph {combo['morph']}"
+            assert combo["seen"] == builtin[1:] + builtin[:1], f"Combo click order: {combo['seen']}"
+            assert combo["outside"] == [["kaneki", "kurapika"], ["geass", "geass"], ["sasuke-ems", "sasuke-rinnegan"]], f"Combos outside the playlist: {combo['outside']}"
+            assert combo["resumed"] in ("gojo-six-eyes", "sukuna"), f"A click after combo click was turned off does not resume the playlist: {combo['resumed']}"
+            assert combo["single"] == ["sasuke-ems", "sasuke-rinnegan"], f"Combo click in single mode: {combo['single']}"
+            rnd = ["sasuke-ems,sasuke-rinnegan"] + combo["random"]
+            assert all(p in builtin for p in rnd) and all(a != b for a, b in zip(rnd, rnd[1:])), f"Combo click in random mode: {rnd}"
+            right, left = combo["split"]
+            assert right[0] == "sasuke-ems" and right[1] != "sasuke-rinnegan" and left[0] != "sasuke-ems" and left[1] == right[1], f"Independent click with combo click on: {combo['split']}"
+            assert combo["auto"] != ["sasuke-ems", "sasuke-rinnegan"] and ",".join(combo["auto"]) in builtin, f"Auto-evolve with combo click on: {combo['auto']}"
+            keys = [kp.evaluate("() => { pairs('sasuke-ems', 'sasuke-rinnegan'); return shown(); }")]
+            for key in ("ArrowRight", "ArrowRight", "ArrowLeft"):
+                kp.keyboard.press(key); keys.append(kp.evaluate("() => shown()"))
+            assert [",".join(k) for k in keys] == [builtin[0], builtin[1], builtin[2], builtin[1]], f"Arrow keys with combo click on: {keys}"
+            # The user's own combos: checked on import, used by the clicks after the built-in ones, added and deleted in the Studio
+            own = kp.evaluate("""() => { const D = DOJUTSU;
+              pairs('geass', 'geass', {dualPairs: [['kaneki', 'makima'], ['geass', 'geass'], ['no-such-eye', 'rinnegan'], 'x', ['itachi-ms', 'mirror'], ['kaneki', 'makima']]});
+              const kept = D.cfg.dualPairs.map(p => [...p]); return {kept, clicks: [press(), press(), press()]}; }""")
+            assert own["kept"] == [["kaneki", "makima"], ["itachi-ms", "mirror"]], f"Own combos after import: {own['kept']}"
+            assert own["clicks"] == [["kaneki", "makima"], ["itachi-ms", "mirror"], ["sasuke-ems", "sasuke-rinnegan"]], f"Clicks through own combos: {own['clicks']}"
+            studio = kp.evaluate("""() => { const D = DOJUTSU, q = (s) => document.querySelector(s), own = () => D.cfg.dualPairs.map(String), out = {};
+              pairs('itachi-ms', 'shisui-ms'); D.openConfig(true);
+              q('#btn-pair-add').click(); q('#btn-pair-add').click(); out.added = own(); out.label = q('#dual-own .scene-chip .btn').textContent;
+              D.applyConfig({secondEye: 'rinnegan'}); D.setEye('madara-ems', true); q('#btn-pair-add').click(); out.builtin = own();
+              q('#dual-own .scene-chip .btn').click(); out.shown = shown();
+              q('#chk-dualsplit').click(); out.split = [D.cfg.dualClickSplit, D.cfg.dualClickPairs]; q('#chk-dualpairs').click(); out.pairs = [D.cfg.dualClickSplit, D.cfg.dualClickPairs];
+              q('#dual-own .scene-del').click(); out.armed = own(); q('#dual-own .scene-del').click(); out.deleted = own();
+              D.openConfig(false); return out; }""")
+            assert studio == {"added": ["itachi-ms,shisui-ms"], "label": "Itachi + Shisui", "builtin": ["itachi-ms,shisui-ms"], "shown": ["itachi-ms", "shisui-ms"],
+                              "split": [True, False], "pairs": [False, True], "armed": ["itachi-ms,shisui-ms"], "deleted": []}, f"Own combos in the Studio: {studio}"
+            # Own combos and the combo on show are kept after a restart, also when the playlist does not have the left eye
+            kctx2 = browser.new_context(viewport={"width": 1280, "height": 720})
+            kp2 = open_page(kctx2, studio_url, lambda p_: p_.on("pageerror", lambda e: kerrors.append(f"pageerror: {e}")))
+            kp2.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            kp2.evaluate("""() => { const D = DOJUTSU; D.applyConfig({dualEye: true, dualClickPairs: true, playlist: ['gojo-six-eyes', 'sukuna'], secondEye: 'makima', dualPairs: [['geass', 'makima']]});
+              D.openConfig(true); document.querySelector('#dual-own .scene-chip .btn').click(); }""")
+            kp2.wait_for_timeout(700)
+            kp2.reload(); kp2.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            saved = kp2.evaluate("() => [DOJUTSU.cfg.dualPairs.map(String), DOJUTSU.cfg.dualClickPairs, DOJUTSU.state.curEntry.eye.id, DOJUTSU.cfg.secondEye]")
+            assert saved == [["geass,makima"], True, "geass", "makima"], f"Combos after a restart: {saved}"
+            # Host panel: "Lock single eye" holds both eyes on a click, a combo preset is where the clicks start
+            host = kp2.evaluate("""async () => { const D = DOJUTSU, out = {}, show = () => [D.state.curEntry.eye.id, D.cfg.secondEye].join();
+              const press = async () => { const t = D.state.t; while(D.state.t < t + 0.5) await new Promise(r => setTimeout(r, 30)); D.click(333, 360); return show(); };
+              D.openConfig(false);
+              D._hostProp('singleEye', 0); D._hostProp('singleEye', 3); const locked = show(); out.lock = [await press() === locked, D.cfg.singleLock !== null];
+              D._hostProp('singleEye', 0); out.free = await press() !== locked;
+              D._hostProp('dualPreset', 0); D._hostProp('dualPreset', 7); out.preset = show(); out.next = await press();
+              return out; }""")
+            assert host == {"lock": [True, True], "free": True, "preset": builtin[6], "next": builtin[7]}, f"Combo click with the host panel's eye options: {host}"
+            kctx2.close()
+            # The title names both eyes, once when they are the same
+            title_js = """() => { const D = DOJUTSU, t = () => ['ht', 'hs', 'hd'].map(id => document.getElementById(id).textContent), out = {};
+              pairs('gojo-six-eyes', 'sukuna'); out.two = t(); press(); out.click = t().slice(0, 2);
+              dual('itachi-ms', 'shisui-ms'); out.kind = t().slice(0, 2); dual('geass', 'geass'); out.same = t().slice(0, 2);
+              dual('gojo-six-eyes', 'mirror'); out.mirror = t().slice(0, 2);
+              dual('gojo-six-eyes', 'sukuna', {clickMode: 'sequence', dualClickSplit: true}); press(947); out.right = t()[1];
+              dual('gojo-six-eyes', 'sukuna'); D.applyConfig({dualEye: false}); out.off = t().slice(0, 2); return out; }"""
+            title = kp.evaluate(title_js)
+            assert title == {"two": ["SIX EYES × KING OF CURSES", "GOJO SATORU × RYOMEN SUKUNA", "◇ ◇ ◇ ◇ ◇ ◇ ◆ ◇ ◇"], "click": ["KAKUGAN × SCARLET EYES", "KEN KANEKI × KURAPIKA"],
+                             "kind": ["MANGEKYO", "ITACHI × SHISUI"], "same": ["GEASS", "CODE GEASS · ABSOLUTE OBEDIENCE"],
+                             "mirror": ["SIX EYES", "JJK · LIMITLESS SIX EYES"], "right": "GOJO SATORU × LELOUCH GEASS",
+                             "off": ["SIX EYES", "JJK · LIMITLESS SIX EYES"]}, f"Title in dual-eye mode: {title}"
             kctx.close()
             # 4) Portrait screens: one eye above the other, larger, on the screen and apart at every spacing; clicks by half
             kctx, kp = k_page(720, 1280)
@@ -1811,9 +1901,103 @@ def run_runtime_checks() -> list[str]:
                 half = 0.55 * a["scale"]
                 assert a["y"] - half > 0 and b["y"] + half < 1280 and b["y"] - a["y"] > 2 * half, f"Portrait spacing: {a} {b}"
             assert tall["jutsu"] == [1, True], f"Jutsu of the lower eye: {tall['jutsu']}"
+            box = kp.evaluate("""() => { dual('madara-ems', 'rinne-sharingan'); const r = document.getElementById('hud').getBoundingClientRect(); return [r.left, r.right, innerWidth]; }""")
+            assert box[0] >= 0 and box[1] <= box[2], f"The title of two eyes does not fit on a portrait screen: {box}"
             kctx.close()
             assert not kerrors, "Errors in dual-eye mode:\n" + "\n".join(kerrors[:10])
-            notes.append("DUAL-EYE OK: click waves start at the pointer | right eye and mirrored eye morph | each eye casts its own jutsu (press, turns) | Izanagi per eye | portrait layout, spacing and clicks")
+            notes.append("DUAL-EYE OK: click waves start at the pointer | right eye and mirrored eye morph | each eye casts its own jutsu (press, turns) | Izanagi per eye | portrait layout, spacing and clicks | combo click, own combos and a title for both eyes")
+
+            # ---- Test K2: dual-eye mode, gaze, spacing, transitions and edge cases ----
+            kctx, kp = k_page(1280, 720)
+            k2 = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, R = S.right, out = {};
+              // Pointer: between the eyes they turn in only a little; an eye looks straight at a pointer on it
+              const gaze = (x, y) => { dual('itachi-ms', 'sasuke-rinnegan'); for(let i = 0; i < 90; i++){ D.look(x, y); go(1); } return [S.yaw, R.yaw, S.pitch, R.pitch]; };
+              out.gaze = {middle: gaze(640, 360), left: gaze(333, 360), farLeft: gaze(10, 360), farRight: gaze(1270, 360)};
+              out.layout = [[48, 100], [25, 100], [35, 100], [60, 100], [75, 100], [48, 150], [25, 150], [75, 150], [48, 50]].map(([eyeGap, eyeScale]) => {
+                dual('itachi-ms', 'sasuke-rinnegan', {eyeGap, eyeScale}); return {eyeGap, eyeScale, eyes: frame()}; });
+              // Izanagi ends with the eye that cast it and does not pass to another eye
+              const izanagi = (left, right, side) => { dual(left, right); for(let i = 0; i < 3 && !S.izanagiT; i++) D.castJutsu(side); go(20); return S.izanagiT > 0; };
+              out.izanagi = [izanagi('gojo-six-eyes', 'naka-ms', 'right')]; D.applyConfig({dualEye: false}); go(3); out.izanagi.push(S.izanagiT > 0);
+              out.izanagi.push(izanagi('naka-ms', 'mirror')); D.applyConfig({secondEye: 'gojo-six-eyes'}); go(3); out.izanagi.push(S.izanagiSide);
+              // Random mode: a click always changes the eye
+              dual('gojo-six-eyes', 'mirror', {clickMode: 'random', playlist: ['gojo-six-eyes', 'sukuna']}); out.stuck = 0;
+              for(let i = 0; i < 300; i++){ const b = S.curEntry.eye.id; S.lastAdvance = -9; D.click(300, 300); if(S.curEntry.eye.id === b) out.stuck++; }
+              // Combo click continues after the last combo, also when an eye was chosen by hand in between
+              dual('sasuke-ems', 'sasuke-rinnegan', {clickMode: 'sequence', dualClickPairs: true}); D.openConfig(true);
+              [...document.querySelectorAll('#dual-presets button')].find(b => b.textContent === 'Boruto').click(); D.openConfig(false);
+              D.setEye('tenseigan', true); go(40); D.click(300, 300); out.place = [S.curEntry.eye.id, D.cfg.secondEye].join();
+              // Auto-evolve with independent click changes both eyes in turn
+              dual('sasuke-ems', 'sasuke-rinnegan', {clickMode: 'sequence', dualClickSplit: true, autoEvolve: true, autoEvolveSeconds: 3}); go(60 * 13);
+              out.auto = [S.curEntry.eye.id !== 'sasuke-ems', D.cfg.secondEye !== 'sasuke-rinnegan'];
+              // A jutsu beside the eye keeps its place when the size of the screen changes
+              dual('sasuke-ems', 'sasuke-rinnegan', {jutsuOverride: 3}); D.castJutsu('left'); go(40); out.target = __uniforms.uJutsuTarget.map((v, i) => v / [innerWidth, innerHeight][i] / devicePixelRatio);
+              return out; }""")
+            kp.set_viewport_size({"width": 640, "height": 360}); kp.wait_for_function("() => innerWidth === 640 && document.querySelector('canvas').width === Math.round(640 * devicePixelRatio)")
+            moved = kp.evaluate("() => { go(1); return __uniforms.uJutsuTarget.map((v, i) => v / [innerWidth, innerHeight][i] / devicePixelRatio); }")
+            in_png = kp.evaluate("""() => { const seen = [__uniforms.uJutsuTarget]; Object.defineProperty(__uniforms, 'uJutsuTarget', {set: v => seen.push(v), get: () => seen[seen.length - 1]});
+              DOJUTSU.capture4K(false); const v = seen.reduce((a, b) => b[0] > a[0] ? b : a); return [v[0] / 3840, v[1] / 2160]; }""")
+            kctx.close()
+            kctx, kp = k_page(720, 1280)
+            tall = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, gaze = (x, y) => { dual('itachi-ms', 'sasuke-rinnegan'); for(let i = 0; i < 90; i++){ D.look(x, y); go(1); } return [S.pitch, S.right.pitch]; };
+              return {middle: gaze(360, 640), upper: gaze(360, 333)}; }""")
+            kctx.close()
+            # Live: turning the mode on and off changes the layout behind closed lids; no change waits for a shader on screen
+            kctx, kp = k_page(1280, 720, "")
+            live = kp.evaluate("""async () => { const D = DOJUTSU, S = D.state, P = WebGL2RenderingContext.prototype, out = {}, wait = (ms) => new Promise(r => setTimeout(r, ms));
+              const until = async (f, ms = 8000) => { const t = performance.now(); while(!f() && performance.now() - t < ms) await wait(5); return f(); };
+              // While held, a shader that was not linked before reports "not ready"; blocked = the page waited for one anyway
+              const real = P.getProgramParameter, known = new WeakSet(); let held = false, blocked = 0;
+              P.getProgramParameter = function(p, n){ const v = held && !known.has(p); if(n === 0x91B1 && v) return false; if(n === this.LINK_STATUS && v) blocked++; if(!held) known.add(p); return real.call(this, p, n); };
+              const ext = document.querySelector('canvas').getContext('webgl2').getExtension('KHR_parallel_shader_compile');
+              D.applyConfig({atmosphere: 'none', clickMode: 'sequence'}); S.nextBlink = 1e9; await wait(1500);
+              const change = async (cfg, isNew) => { __eyes.length = 0; await wait(100); D.applyConfig(cfg); await until(() => __eyes.some(isNew)); await wait(700); const i = __eyes.findIndex(isNew); return [__eyes[i - 1].blink, __eyes[i].blink, __eyes[__eyes.length - 1].blink].map(v => +v.toFixed(2)); };
+              if(ext) held = true;
+              D.applyConfig({dualEye: true, secondEye: 'momoshiki-gold'}); await wait(500); out.blockedOn = blocked; out.early = __eyes.some(e => e.flip === -1); held = false; await until(() => __eyes.some(e => e.flip === -1)); await wait(600);
+              out.off = await change({dualEye: false}, (e, i, a) => i > 0 && e.flip === 1 && a[i - 1].flip === 1); out.on = await change({dualEye: true}, e => e.flip === -1);
+              // A 4K PNG taken right after the switch shows the new layout with open eyes
+              D.applyConfig({dualEye: false}); await wait(60); __eyes.length = 0; D.capture4K(false); out.png = [__eyes[0].flip, __eyes[0].blink]; D.applyConfig({dualEye: true}); await wait(900);
+              // Both eyes of a combo start together; fast clicks keep the eye on screen until the next one is ready
+              D.applyConfig({dualClickPairs: true, dualPairs: [['ulquiorra', 'soul-king'], ['ranmaru', 'shion']]}); D.setEye('geass', true); D.applyConfig({secondEye: 'geass'}); await wait(600);
+              if(ext) held = true; blocked = 0; const shown = [S.shaderB, S.right.shaderB];
+              D.click(333, 360); await wait(500); D.click(333, 360); await wait(300); out.blocked = blocked; out.kept = [S.shaderA, S.right.shaderA].join() === shown.join() || !ext;
+              held = false; let first = null; await until(() => { if(S.morph > 0 || S.right.morph > 0){ first = [S.morph, S.right.morph]; return true; } return false; }); out.together = first;
+              out.pair = [S.curEntry.eye.id, D.cfg.secondEye].join();
+              // An eye that is ready does not wait long for the other one
+              D.applyConfig({dualClickPairs: false, secondEye: 'kurama'}); D.setEye('geass', true); await wait(500); held = false;
+              const link = P.linkProgram; let last = null; P.linkProgram = function(p){ last = p; return link.call(this, p); };
+              D.applyConfig({secondEye: 'tenseigan'}); const slowProg = last; P.linkProgram = link;
+              P.getProgramParameter = function(p, n){ return n === 0x91B1 && p === slowProg ? false : real.call(this, p, n); };
+              D.setEye('gojo-six-eyes'); const t0 = performance.now(); await until(() => S.morph > 0, 3000); out.leftAfter = Math.round(performance.now() - t0); out.rightHeld = S.right.morph === 0 || !ext || !slowProg;
+              P.getProgramParameter = real; return out; }""")
+            kctx.close()
+            g, lay = k2["gaze"], {(x["eyeGap"], x["eyeScale"]): x["eyes"] for x in k2["layout"]}
+            half = {k: 0.98 * v[0]["scale"] for k, v in lay.items()}
+            k2_checks = {
+                "gaze between the eyes": 0.05 < g["middle"][0] < 0.25 and -0.25 < g["middle"][1] < -0.05,
+                "gaze at the left eye": abs(g["left"][0]) < 0.06 and g["left"][1] < -0.35,
+                "gaze to the sides": max(g["farLeft"][:2]) < -0.35 and min(g["farRight"][:2]) > 0.35,
+                "gaze on a portrait screen": -0.2 < tall["middle"][0] < -0.04 and 0.04 < tall["middle"][1] < 0.2 and abs(tall["upper"][0]) < 0.06,
+                "default layout": abs(lay[48, 100][0]["x"] - 332.8) < 1 and abs(lay[48, 100][0]["scale"] - 1280 * 0.212 / 0.98) < 1,
+                "whole eyes at every spacing": all(v[0]["x"] - half[k] >= 0 and v[1]["x"] + half[k] <= 1280 for k, v in lay.items() if k[1] <= 100),
+                "eyes never cross the middle": all(v[0]["x"] + half[k] <= 641 and v[1]["x"] - half[k] >= 639 for k, v in lay.items()),
+                "Izanagi": k2["izanagi"] == [True, False, True, 0],
+                "random click": k2["stuck"] == 0,
+                "place in the combos": k2["place"] == "gojo-six-eyes,sukuna",
+                "auto-evolve with independent click": k2["auto"] == [True, True],
+                "jutsu target after a resize": all(abs(a - b) < 0.02 for a, b in zip(k2["target"], moved)),
+                "jutsu target in the 4K PNG": all(abs(a - b) < 0.02 for a, b in zip(k2["target"], in_png)),
+                "mode switch without waiting": live["blockedOn"] == 0 and not live["early"],
+                "mode switch behind closed lids": min(live["off"][:2] + live["on"][:2]) >= 0.98 and max(live["off"][2], live["on"][2]) == 0,
+                "4K PNG right after a mode switch": live["png"] == [1, 0],
+                "fast clicks without waiting": live["blocked"] == 0 and live["kept"],
+                "both eyes start together": bool(live["together"]) and abs(live["together"][0] - live["together"][1]) < 1e-6,
+                "fast combo clicks end on the last one": live["pair"] == "ranmaru,shion",
+                "an eye does not wait long for the other": live["leftAfter"] < 1500 * SLOW and live["rightHeld"],
+            }
+            k2_failed = [name for name, ok in k2_checks.items() if not ok]
+            assert not k2_failed, f"Dual-eye mode: {k2_failed}\n{k2}\n{moved} {in_png} {tall} {live}"
+            assert not kerrors, "Errors in dual-eye mode:\n" + "\n".join(kerrors[:10])
+            notes.append(f"DUAL-EYE EDGE CASES OK: {len(k2_checks)} checks | " + " | ".join(k2_checks))
 
             # ---- Test F: gallery.html ----
             gctx = browser.new_context(viewport={"width": 1280, "height": 800})

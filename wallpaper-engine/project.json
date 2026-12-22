@@ -791,8 +791,15 @@
         "value": false,
         "condition": "dualEye.value == true"
       },
-      "charset": {
+      "dualClickPairs": {
         "order": 118,
+        "text": "Dual-eye combo click",
+        "type": "bool",
+        "value": false,
+        "condition": "dualEye.value == true"
+      },
+      "charset": {
+        "order": 119,
         "text": "Character set",
         "type": "combo",
         "value": 0,
@@ -816,20 +823,20 @@
         ]
       },
       "jutsuOn": {
-        "order": 119,
+        "order": 120,
         "text": "Jutsu",
         "type": "bool",
         "value": true
       },
       "jutsuHold": {
-        "order": 120,
+        "order": 121,
         "text": "Jutsu on long press",
         "type": "bool",
         "value": true,
         "condition": "jutsuOn.value == true"
       },
       "jutsuOverride": {
-        "order": 121,
+        "order": 122,
         "text": "Signature Jutsu type",
         "type": "combo",
         "value": 0,
@@ -954,26 +961,26 @@
         "condition": "jutsuOn.value == true"
       },
       "mangaFilter": {
-        "order": 122,
+        "order": 123,
         "text": "Manga high-contrast filter",
         "type": "bool",
         "value": false
       },
       "showClock": {
-        "order": 123,
+        "order": 124,
         "text": "Show ASCII clock",
         "type": "bool",
         "value": false
       },
       "clock12h": {
-        "order": 124,
+        "order": 125,
         "text": "12-hour clock (AM/PM)",
         "type": "bool",
         "value": false,
         "condition": "showClock.value == true"
       },
       "clockPos": {
-        "order": 125,
+        "order": 126,
         "text": "Clock position",
         "type": "combo",
         "value": 3,
@@ -1006,13 +1013,13 @@
         "condition": "showClock.value == true"
       },
       "dayNightMode": {
-        "order": 126,
+        "order": 127,
         "text": "Day / Night auto eye",
         "type": "bool",
         "value": false
       },
       "dayStartHour": {
-        "order": 127,
+        "order": 128,
         "text": "Day start hour (0-23)",
         "type": "slider",
         "value": 7,
@@ -1024,7 +1031,7 @@
         "condition": "dayNightMode.value == true"
       },
       "nightStartHour": {
-        "order": 128,
+        "order": 129,
         "text": "Night start hour (0-23)",
         "type": "slider",
         "value": 20,
@@ -1036,19 +1043,19 @@
         "condition": "dayNightMode.value == true"
       },
       "oledCare": {
-        "order": 129,
+        "order": 130,
         "text": "OLED care (pixel shift, dimmer text)",
         "type": "bool",
         "value": false
       },
       "sleepMode": {
-        "order": 130,
+        "order": 131,
         "text": "Smart sleep / power saver",
         "type": "bool",
         "value": false
       },
       "sleepSeconds": {
-        "order": 131,
+        "order": 132,
         "text": "Sleep idle delay (sec)",
         "type": "slider",
         "value": 45,
@@ -1060,25 +1067,25 @@
         "condition": "sleepMode.value == true"
       },
       "audioReactive": {
-        "order": 132,
+        "order": 133,
         "text": "Audio reactive mode (beta)",
         "type": "bool",
         "value": false
       },
       "soundFx": {
-        "order": 133,
+        "order": 134,
         "text": "Synthesized chakra sound FX",
         "type": "bool",
         "value": false
       },
       "rgbSync": {
-        "order": 134,
+        "order": 135,
         "text": "RGB keyboard / LED sync (Local Bridge, beta)",
         "type": "bool",
         "value": false
       },
       "density": {
-        "order": 135,
+        "order": 136,
         "text": "Character size",
         "type": "slider",
         "value": 12,
@@ -1089,7 +1096,7 @@
         "editable": true
       },
       "fps": {
-        "order": 136,
+        "order": 137,
         "text": "FPS limit (up to Wallpaper Engine's FPS)",
         "type": "slider",
         "value": 60,
@@ -1100,7 +1107,7 @@
         "editable": true
       },
       "glow": {
-        "order": 137,
+        "order": 138,
         "text": "Glow",
         "type": "slider",
         "value": 65,
@@ -1111,7 +1118,7 @@
         "editable": true
       },
       "spinSpeed": {
-        "order": 138,
+        "order": 139,
         "text": "Spin speed %",
         "type": "slider",
         "value": 100,
@@ -1122,19 +1129,19 @@
         "editable": true
       },
       "autoEvolve": {
-        "order": 139,
+        "order": 140,
         "text": "Auto-evolve when idle",
         "type": "bool",
         "value": false
       },
       "showHud": {
-        "order": 140,
+        "order": 141,
         "text": "Show title",
         "type": "bool",
         "value": true
       },
       "hudPos": {
-        "order": 141,
+        "order": 142,
         "text": "Title position",
         "type": "combo",
         "value": 0,
@@ -1167,7 +1174,7 @@
         "condition": "showHud.value == true"
       },
       "cfgOpacity": {
-        "order": 142,
+        "order": 143,
         "text": "CONFIG button opacity",
         "type": "slider",
         "value": 38,
@@ -1178,7 +1185,7 @@
         "editable": true
       },
       "background": {
-        "order": 143,
+        "order": 144,
         "text": "Background rain & dust",
         "type": "bool",
         "value": true
