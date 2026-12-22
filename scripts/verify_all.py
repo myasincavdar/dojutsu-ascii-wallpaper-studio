@@ -2603,7 +2603,7 @@ def run_runtime_checks() -> list[str]:
               state = 'connected'; const slider = document.getElementById('rng-rgblevel'); slider.value = 40; slider.oninput({target: slider}); await run(3); out.level = [last().level, D.cfg.rgbBrightness, document.getElementById('v-rgblevel').textContent];
               const used = last().used; await wait(20); document.querySelector('canvas').dispatchEvent(new PointerEvent('pointerdown', {clientX: 5, clientY: 5, bubbles: true})); await run(3); out.used = last().used > used;
               S.flash = 1; D.pushRgbSync(); await wait(90); out.flash = calls.slice(-1)[0].flash;
-              late = 900; await run(); await wait(1000); late = 0; D.step(1 / 60); out.late = text(); await run(3);
+              late = 3000; await run(); await wait(3000); late = 0; D.step(1 / 60); out.late = text(); await run(3);
               // Every way in which the wallpaper stops hands the lights back once, and colors follow when it goes on
               const pause = (v) => window.livelyWallpaperPlaybackChanged({IsPaused: v}); await run(); let n = calls.length; pause(true); await wait(5); out.pause = [calls.length - n, last().release, last().id === p.id, last().keep, last().url === url];
               n = calls.length; pause(true); await wait(5); out.pauseTwice = calls.length - n; pause(false); await run(3); out.goesOn = !last().release && last().main.length === 3;
@@ -2630,7 +2630,7 @@ def run_runtime_checks() -> list[str]:
             files = {}
             for flag in ([], ["--allow-file-access-from-files"]):
                 own = p.chromium.launch(**{**launch_kwargs, "args": [*launch_kwargs.get("args", []), *flag]})
-                fp = own.new_page()
+                fp = own.new_page(viewport={"width": 640, "height": 360})
                 fp.goto((ROOT / "dojutsu-studio" / "index.html").as_uri())
                 fp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
                 files["flag" if flag else "plain"] = fp.evaluate("""async ([url, limit]) => { const D = DOJUTSU; D.applyConfig({rgbSync: true, rgbBridgeUrl: url}); const t = performance.now();
@@ -2647,7 +2647,7 @@ def run_runtime_checks() -> list[str]:
                 "pause hands the lights back once": rgb["pause"] == [1, True, True, True, True] and rgb["pauseTwice"] == 0 and rgb["goesOn"],
                 "another address": rgb["moved"] and rgb["movedOn"] == "http://127.0.0.1:17998/rgb",
                 "off hands the lights back": rgb["turnedOff"] == [1, True, None],
-                "an answer that takes 0.9 s counts": rgb["late"] == "connected",
+                "an answer that takes 3 s counts": rgb["late"] == "connected",
                 "off before the first answer hands the lights back": rgb["early"] == [1, 2, True],
                 "resetting the settings hands the lights back": rgb["reset"] == [1, True, False],
                 "closing hands the lights back": rgb["closed"] == [1, True, True],

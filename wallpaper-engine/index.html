@@ -10294,8 +10294,9 @@ function pushRgbSync(force){
   rgbLitUrl = url;   // from now on the bridge may show our colors, even if its answer comes late or never
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   rgbAbortCtrl = ctrl;
-  // Long enough for a computer that is busy: the bridge answers at once, but the page may only get to the answer later
-  const tid = ctrl ? setTimeout(() => ctrl.abort(), 2000) : 0;
+  // Only for a program on this port that never answers. A bridge that is not running fails at once, and on a busy
+  // computer the page may get to an answer seconds after it came
+  const tid = ctrl ? setTimeout(() => ctrl.abort(), 10000) : 0;
   fetch(url, {
     method: 'POST',
     headers: {'Content-Type': 'text/plain'},
