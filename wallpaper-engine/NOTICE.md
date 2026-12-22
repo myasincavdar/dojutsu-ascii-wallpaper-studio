@@ -27,6 +27,13 @@ with, endorsed by or sponsored by any of them.
   and sends colors only to the devices you set up (OpenRGB, Razer Chroma or SteelSeries GG on this PC, or a WLED
   address you enter).
 
+## Third-party software
+
+`DOJUTSU-STUDIO-RGB-Bridge.zip` contains an unmodified copy of the
+[Windows embeddable package](https://www.python.org/downloads/windows/) of Python in its `python` folder. Python is
+copyright of the Python Software Foundation and has its own license, `python/LICENSE.txt`. No other package contains
+third-party software.
+
 ## License
 
 Copyright (C) 2026 myasincavdar and Dojutsu ASCII Wallpaper Studio contributors

@@ -10,8 +10,10 @@ Receives the eye colors from the wallpaper on 127.0.0.1:17420 and sends them to:
   - the console, as colored blocks (--backend preview)
 
 The left eye goes to the left half of the keyboard and the right eye to the right half (using the key matrix when
-OpenRGB reports one, and the 22 x 6 key grid on SteelSeries per-key keyboards). Jutsu, click flashes, audio bass and
-lightning briefly switch to the "hot" color, and sleep mode dims the LEDs. Only the Python standard library is used.
+OpenRGB reports one, and the 22 x 6 key grid of Razer Chroma and SteelSeries GG). Jutsu, click flashes, audio bass and
+lightning briefly switch to the "hot" color, at most three times per second, and sleep mode dims the LEDs. When the
+wallpaper pauses, closes or turns the sync off, the devices get their own lighting back. Only the Python standard
+library is used.
 
 Security:
   - Listens on 127.0.0.1 only and accepts requests only if they are addressed to a loopback host name (DNS
@@ -19,7 +21,7 @@ Security:
     fetch(); form posts and page loads from other websites are refused. Web pages can't read anything from the
     bridge, only send colors. --allow-origin adds trusted pages; --strict-origin also refuses the "null" origin
     (which file:// hosts such as Wallpaper Engine need).
-  - Talks to devices on its own thread, limits the size and time of OpenRGB replies, uses no proxy and no redirects
+  - Talks to each device program on its own thread, limits the size and time of OpenRGB replies, uses no proxy and no redirects
     for HTTP devices, and prints only printable characters from requests.
 
 Usage:
@@ -29,6 +31,8 @@ Usage:
     python rgb-bridge/dojutsu_rgb_bridge.py --backend steelseries
     python rgb-bridge/dojutsu_rgb_bridge.py --wled http://192.168.1.50
     python rgb-bridge/dojutsu_rgb_bridge.py --backend preview
+    python rgb-bridge/dojutsu_rgb_bridge.py --autostart on      (start with Windows, without a window; "off" undoes it)
+    python rgb-bridge/dojutsu_rgb_bridge.py --stop              (ends a bridge that runs without a window)
 """
 from __future__ import annotations
 
@@ -43,13 +47,14 @@ import select
 import socket
 import socketserver
 import struct
+import subprocess
 import sys
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, Callable
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
 LOOPBACK_HOST_HEADER = re.compile(r"(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?")
@@ -147,39 +152,119 @@ def parse_rgb(val: Any, default: tuple[int, int, int] = (255, 20, 28)) -> tuple[
     return default
 
 
-def compute_frame_colors(pkt: dict[str, Any], brightness: float = 1.0) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+def number(val: Any, lo: float, hi: float, default: float = 0.0) -> float:
+    """A number from a packet within lo..hi; anything else (text, NaN, true) gives the default."""
+    if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
+        return default
+    return clamp(float(val), lo, hi)
+
+
+class FlashLimiter:
+    """Keeps the LEDs below four flashes per second (WCAG 2.3.1), however fast clicks, drums or lightning follow.
+
+    limit() gets the share of the bright color (0..1). A rise after a fall starts a flash. While the last flash started
+    less than MIN_GAP_S ago, the share may only rise by STEP, which is too little to count as a flash."""
+
+    MIN_GAP_S = 0.36
+    STEP = 0.05
+
+    def __init__(self) -> None:
+        self._low = 0.0        # lowest share since the last flash
+        self._value = 0.0
+        self._rising = False
+        self._at = -math.inf   # start of the last flash
+
+    def limit(self, share: float, now: float) -> float:
+        if share < self._value:
+            self._low = share if self._rising else min(self._low, share)
+            self._rising = False
+        elif share > self._low + self.STEP and not self._rising:
+            if now - self._at >= self.MIN_GAP_S:
+                self._at, self._rising = now, True
+            else:
+                share = self._low + self.STEP
+        self._value = share
+        return share
+
+
+def compute_frame_colors(pkt: dict[str, Any], brightness: float = 1.0, limiter: FlashLimiter | None = None,
+                         now: float = 0.0) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
     """Compute final (left_rgb, right_rgb) from a Dojutsu Studio RGB packet."""
+    dual = bool(pkt.get("dual"))
     main = parse_rgb(pkt.get("main"), (255, 20, 28))
     hot = parse_rgb(pkt.get("hot"), (255, 184, 140))
     deep = parse_rgb(pkt.get("deep"), (80, 0, 10))
-    right = parse_rgb(pkt.get("rightMain"), main) if pkt.get("dual") else main
-    right_hot = parse_rgb(pkt.get("rightHot"), hot) if pkt.get("dual") else hot
+    right = parse_rgb(pkt.get("rightMain"), main) if dual else main
+    right_hot = parse_rgb(pkt.get("rightHot"), hot) if dual else hot
+    right_deep = parse_rgb(pkt.get("rightDeep"), deep) if dual else deep
+    brightness *= number(pkt.get("level"), 0.05, 1.0, 1.0)
 
-    flash = clamp(float(pkt.get("flash", 0.0) or 0.0), 0.0, 1.5)
-    jutsu = clamp(float(pkt.get("jutsu", 0.0) or 0.0), 0.0, 1.0)
-    lightning = clamp(float(pkt.get("lightning", 0.0) or 0.0), 0.0, 1.0)
-    bass = clamp(float(pkt.get("bass", 0.0) or 0.0), 0.0, 1.5)
-    asleep = bool(pkt.get("asleep", False))
+    if pkt.get("asleep"):
+        return scale_rgb(deep, 0.35 * brightness), scale_rgb(right_deep, 0.35 * brightness)
 
-    if asleep:
-        dim = scale_rgb(deep, 0.35 * brightness)
-        return dim, dim
-
+    flash = number(pkt.get("flash"), 0.0, 1.5)
+    jutsu = number(pkt.get("jutsu"), 0.0, 1.0)
+    bass = number(pkt.get("bass"), 0.0, 1.5)
     hot_mix = clamp(flash * 0.65 + jutsu * 0.45 + bass * 0.38, 0.0, 0.92)
-    left_c = lerp_rgb(main, hot, hot_mix)
-    right_c = lerp_rgb(right, right_hot, hot_mix)
+    bolt_mix = number(pkt.get("lightning"), 0.0, 1.0) * 0.85
+    share = 1.0 - (1.0 - hot_mix) * (1.0 - bolt_mix)
+    if limiter is not None and share > 0.0:
+        k = limiter.limit(share, now) / share
+        hot_mix, bolt_mix = hot_mix * k, bolt_mix * k
+    elif limiter is not None:
+        limiter.limit(0.0, now)
 
-    if lightning > 0.05:
-        bolt = (210, 238, 255)
-        left_c = lerp_rgb(left_c, bolt, lightning * 0.85)
-        right_c = lerp_rgb(right_c, bolt, lightning * 0.85)
-
+    bolt = (210, 238, 255)
+    left_c = lerp_rgb(lerp_rgb(main, hot, hot_mix), bolt, bolt_mix)
+    right_c = lerp_rgb(lerp_rgb(right, right_hot, hot_mix), bolt, bolt_mix)
     return scale_rgb(left_c, brightness), scale_rgb(right_c, brightness)
 
 
+RGB = "tuple[int, int, int]"
+
+
+class Backend:
+    """One device program. update() runs on the program's own thread with every new frame: it looks for the program (at
+    most every RETRY_S) while it is not connected, then sends the frame. release() gives the devices their own lighting
+    back until the next frame, close() does the same for good."""
+
+    name = ""
+    RETRY_S = 4.0
+    KEEPALIVE_S = 5.0   # an unchanged frame is sent again after this long
+    _last_try = -math.inf
+
+    @property
+    def connected(self) -> bool:
+        return False
+
+    def connect(self) -> bool:
+        return False
+
+    def send(self, left_rgb: RGB, right_rgb: RGB, pkt: dict[str, Any]) -> bool:
+        return False
+
+    def update(self, left_rgb: RGB, right_rgb: RGB, pkt: dict[str, Any]) -> bool:
+        if not self.connected:
+            if time.monotonic() - self._last_try < self.RETRY_S:
+                return False
+            self._last_try = time.monotonic()
+            if not self.connect():
+                return False
+        return self.send(left_rgb, right_rgb, pkt)
+
+    def release(self) -> None:
+        pass
+
+    def close(self) -> None:
+        self.release()
+
+
 # ---------------- OpenRGB (binary TCP protocol) ----------------
-class OpenRGBBackend:
-    """OpenRGB SDK client (protocol v0..v3), standard library only."""
+class OpenRGBBackend(Backend):
+    """OpenRGB SDK client (protocol v0..v3), standard library only. Before the first color it remembers the mode and the
+    LED colors of every device; release() puts them back."""
+
+    name = "openrgb"
 
     PKT_REQ_CONTROLLER_COUNT = 0
     PKT_REQ_CONTROLLER_DATA = 1
@@ -187,6 +272,8 @@ class OpenRGBBackend:
     PKT_SET_CLIENT_NAME = 50
     PKT_UPDATE_LEDS = 1050
     PKT_SET_CUSTOM_MODE = 1100
+    PKT_UPDATE_MODE = 1101
+    MODE_COLORS_PER_LED = 1
     PKT_DEVICE_LIST_UPDATED = 100   # sent by the server after a hotplug, a rescan or a resume
     # A hostile or broken server on the SDK port must not exhaust memory or hang the bridge
     MAX_PKT_BYTES = 16 * 1024 * 1024    # real controller data is a few KB
@@ -200,8 +287,16 @@ class OpenRGBBackend:
         self.sock: socket.socket | None = None
         self.proto_ver = 0
         self.devices: list[dict[str, Any]] = []
+        self._saved: dict[tuple, tuple[bytes, bytes | None]] = {}   # device -> its own mode and LED colors
+        self._held = False             # the devices are in custom mode and show our colors
+        self._last: tuple | None = None
+        self._last_at = 0.0
         self._deadline: float | None = None
         self._lock = threading.RLock()
+
+    @property
+    def connected(self) -> bool:
+        return self.sock is not None
 
     def _send_pkt(self, dev_idx: int, pkt_id: int, payload: bytes = b"") -> None:
         assert self.sock is not None
@@ -241,7 +336,7 @@ class OpenRGBBackend:
         return raw.rstrip(b"\x00").decode("utf-8", errors="replace"), off + n
 
     def _parse_controller(self, dev_idx: int, data: bytes) -> dict[str, Any]:
-        """Parse OpenRGB RGBController data to extract name and LED count."""
+        """Parse OpenRGB RGBController data: name, LEDs, the side of each LED, and the device's own mode and colors."""
         off = 4  # total_size (uint32)
         if off + 4 > len(data):
             return {"index": dev_idx, "name": f"Device {dev_idx}", "leds": 1}
@@ -252,14 +347,18 @@ class OpenRGBBackend:
             _vendor, off = self._read_str(data, off)
         _desc, off = self._read_str(data, off)
         _ver, off = self._read_str(data, off)
-        _serial, off = self._read_str(data, off)
-        _loc, off = self._read_str(data, off)
+        serial, off = self._read_str(data, off)
+        loc, off = self._read_str(data, off)
 
         # Skip modes safely across protocol versions
         (num_modes,) = struct.unpack_from("<H", data, off)
         off += 2
-        off += 4  # active_mode (int32)
-        for _ in range(num_modes):
+        (active_mode,) = struct.unpack_from("<i", data, off)
+        off += 4
+        own_mode: bytes | None = None
+        per_led = False
+        for m in range(num_modes):
+            m_start = off
             _mname, off = self._read_str(data, off)
             # value, flags, speed_min, speed_max, [brightness_min, brightness_max if v>=3],
             # colors_min, colors_max, speed, [brightness if v>=3], direction, color_mode
@@ -267,8 +366,13 @@ class OpenRGBBackend:
                 off += 12 * 4
             else:
                 off += 9 * 4
+            (color_mode,) = struct.unpack_from("<I", data, off - 4)
             (m_colors,) = struct.unpack_from("<H", data, off)
             off += 2 + m_colors * 4
+            if m == active_mode and off <= len(data):
+                # An UPDATEMODE packet is its own size, the index of the mode and this block unchanged
+                own_mode = struct.pack("<Ii", 8 + off - m_start, m) + data[m_start:off]
+                per_led = color_mode == self.MODE_COLORS_PER_LED
 
         # Zones: LED count + optional key matrix (height, width, zone-local LED index per cell, 0xFFFFFFFF = empty)
         (num_zones,) = struct.unpack_from("<H", data, off)
@@ -291,11 +395,26 @@ class OpenRGBBackend:
 
         (num_leds,) = struct.unpack_from("<H", data, off)
         n = max(1, int(num_leds))
+        own_leds = None
+        if per_led:
+            try:
+                off += 2
+                for _ in range(num_leds):
+                    _lname, off = self._read_str(data, off)
+                    off += 4
+                (n_colors,) = struct.unpack_from("<H", data, off)
+                colors = data[off + 2:off + 2 + n_colors * 4]
+                if n_colors and len(colors) == n_colors * 4:
+                    own_leds = struct.pack("<IH", 6 + len(colors), n_colors) + colors
+            except struct.error:
+                pass
         return {
             "index": dev_idx,
             "name": name or f"Device {dev_idx}",
             "leds": n,
             "sides": self._led_sides(n, zones),
+            "key": (name, serial, loc),
+            "own": (own_mode, own_leds) if own_mode else None,
         }
 
     @staticmethod
@@ -327,7 +446,7 @@ class OpenRGBBackend:
         with self._lock:
             if self.sock and not force:
                 return True
-            self.close()
+            self._drop()
             self._deadline = time.monotonic() + self.CONNECT_DEADLINE_S
             try:
                 # A listening loopback port accepts at once; a closed one would make Windows retry for about 2 s
@@ -359,28 +478,56 @@ class OpenRGBBackend:
                         info = self._parse_controller(idx, ddata)
                     except Exception:
                         info = {"index": idx, "name": f"OpenRGB Device {idx}", "leds": 1, "sides": b"\x00"}
+                    twins = sum(1 for d in self.devices if d.get("key", ())[:3] == info.get("key"))
+                    if info.get("key"):
+                        info["key"] = (*info["key"], twins)   # two equal devices without a serial number
                     self.devices.append(info)
-                    try:
-                        self._send_pkt(idx, self.PKT_SET_CUSTOM_MODE)
-                    except Exception:
-                        pass
+                self._held, self._last = False, None
                 return True
             except Exception:
-                self.close()
+                self._drop()
                 return False
             finally:
                 self._deadline = None
                 if self.sock:
                     self.sock.settimeout(self.timeout)
 
-    def close(self) -> None:
+    def _take(self) -> None:
+        """Puts the devices in custom mode. What they showed before is remembered once: after a reconnect they may still
+        show our colors."""
+        for dev in self.devices:
+            if dev.get("own") and dev["key"] not in self._saved:
+                self._saved[dev["key"]] = dev["own"]
+        for dev in self.devices:
+            self._send_pkt(dev["index"], self.PKT_SET_CUSTOM_MODE)
+        self._held = True
+
+    def release(self) -> None:
         with self._lock:
-            if self.sock:
+            if self.sock and self._held:
                 try:
-                    self.sock.close()
+                    for dev in self.devices:
+                        mode, leds = self._saved.get(dev.get("key"), (None, None))
+                        if mode:
+                            self._send_pkt(dev["index"], self.PKT_UPDATE_MODE, mode)
+                        if leds:
+                            self._send_pkt(dev["index"], self.PKT_UPDATE_LEDS, leds)
                 except Exception:
                     pass
-                self.sock = None
+            self._saved.clear()
+            self._held, self._last = False, None
+            self._drop()   # the next color connects again and reads what the devices show then
+
+    def _drop(self) -> None:
+        if self.sock:
+            try:
+                self.sock.close()
+            except Exception:
+                pass
+            self.sock = None
+
+    def close(self) -> None:
+        self.release()
 
     def device_names(self) -> list[str]:
         with self._lock:
@@ -397,7 +544,7 @@ class OpenRGBBackend:
             changed = changed or pkt_id == self.PKT_DEVICE_LIST_UPDATED
         return changed
 
-    def send(self, left_rgb: tuple[int, int, int], right_rgb: tuple[int, int, int], pkt: dict[str, Any]) -> bool:
+    def send(self, left_rgb: RGB, right_rgb: RGB, pkt: dict[str, Any]) -> bool:
         with self._lock:
             if not self.sock:
                 return False
@@ -405,13 +552,18 @@ class OpenRGBBackend:
                 if self._device_list_changed() and not self.connect(force=True):
                     return False
             except Exception:
-                self.close()
+                self._drop()
                 return False
+            now = time.monotonic()
+            if (left_rgb, right_rgb) == self._last and now - self._last_at < self.KEEPALIVE_S:
+                return True
             lr, lg, lb = left_rgb
             rr, rg, rb = right_rgb
             l_bytes = struct.pack("<BBBB", lr, lg, lb, 0)
             r_bytes = struct.pack("<BBBB", rr, rg, rb, 0)
             try:
+                if not self._held:
+                    self._take()
                 for dev in self.devices:
                     n = dev["leds"]
                     if left_rgb == right_rgb or n < 2:
@@ -421,33 +573,50 @@ class OpenRGBBackend:
                         colors = b"".join(r_bytes if side else l_bytes for side in sides[:n])
                     payload = struct.pack("<IH", 6 + n * 4, n) + colors
                     self._send_pkt(dev["index"], self.PKT_UPDATE_LEDS, payload)
+                self._last, self._last_at = (left_rgb, right_rgb), now
                 return True
             except Exception:
-                self.close()
+                self._drop()
                 return False
 
 
 # ---------------- Razer Chroma (REST) ----------------
-class RazerChromaBackend:
-    """Razer Chroma SDK REST client (Razer Synapse, localhost:54235)."""
+class RazerChromaBackend(Backend):
+    """Razer Chroma SDK REST client (Razer Synapse, localhost:54235).
 
-    def __init__(self, endpoint: str = "http://localhost:54235/razer/chromasdk"):
-        self.endpoint = endpoint
+    Keyboards and mice are split into a left and a right half; the other device types get the main color. A session keeps
+    Synapse's own lighting off, so it is opened with the first color and deleted by release()."""
+
+    name = "razer"
+    ENDPOINT = "http://localhost:54235/razer/chromasdk"
+    DEVICES = ("keyboard", "mouse", "mousepad", "headset", "keypad", "chromalink")
+    MISSING_S = 10.0   # a device type that answered with an error is left out for this long
+
+    def __init__(self, endpoint: str | None = None):
+        self.endpoint = endpoint or self.ENDPOINT
         self.uri: str | None = None
         self._ipv4 = False   # localhost answered on 127.0.0.1
         self._last_hb = 0.0
         self._fresh = False   # no request has gone through on this session yet
+        self._shown: dict[str, tuple] = {}      # device type -> the colors it has and when they were sent
+        self._missing: dict[str, float] = {}    # device type -> when it answered with an error
         self._lock = threading.RLock()
+
+    @property
+    def connected(self) -> bool:
+        return self.uri is not None
 
     def connect(self) -> bool:
         with self._lock:
             if self.uri:
                 return True
+            self._shown.clear()
+            self._missing.clear()
             body = json.dumps({
                 "title": "Dojutsu ASCII Wallpaper Studio",
                 "description": "Real-time Dojutsu ASCII wallpaper RGB sync",
                 "author": {"name": "Dojutsu Studio", "contact": "localhost"},
-                "device_supported": ["keyboard", "mouse", "headset", "mousepad", "keypad", "chromalink"],
+                "device_supported": list(self.DEVICES),
                 "category": "application",
             }).encode("utf-8")
             data = None
@@ -473,27 +642,53 @@ class RazerChromaBackend:
         target, host = via_ipv4_loopback(url) if self._ipv4 else (url, None)
         return http_call(target, method, body, timeout=timeout, host=host)
 
-    def send(self, left_rgb: tuple[int, int, int], right_rgb: tuple[int, int, int], pkt: dict[str, Any]) -> bool:
+    @staticmethod
+    def _effect(dev: str, left_rgb: RGB, right_rgb: RGB) -> dict[str, Any]:
+        left, right = (c[0] | (c[1] << 8) | (c[2] << 16) for c in (left_rgb, right_rgb))   # BGR numbers
+        if left != right and dev == "keyboard":   # 6 rows x 22 columns
+            return {"effect": "CHROMA_CUSTOM", "param": [[left] * 11 + [right] * 11 for _ in range(6)]}
+        if left != right and dev == "mouse":
+            # 9 rows x 7 columns: the outer columns are the side strips; the wheel (row 2) and the logo (row 7) are in the
+            # middle one, so on a mouse without strips the wheel shows the left eye and the logo the right one
+            return {"effect": "CHROMA_CUSTOM2",
+                    "param": [[left] * 3 + [left if row < 5 else right] + [right] * 3 for row in range(9)]}
+        return {"effect": "CHROMA_STATIC", "param": {"color": left}}
+
+    def send(self, left_rgb: RGB, right_rgb: RGB, pkt: dict[str, Any]) -> bool:
         with self._lock:
             if not self.uri:
                 return False
-            bgr = left_rgb[0] | (left_rgb[1] << 8) | (left_rgb[2] << 16)
-            payload = json.dumps({"effect": "CHROMA_STATIC", "param": {"color": bgr}}).encode("utf-8")
-            # Synapse 4 takes about 0.5 s to answer the first request of a new session; later ones take a few ms
-            timeout = 1.5 if self._fresh else 0.35
+            now = time.monotonic()
             try:
-                for dev in ("keyboard", "mouse", "mousepad", "headset", "keypad", "chromalink"):
-                    self._call(f"{self.uri}/{dev}", "PUT", payload, timeout=timeout)
-                self._fresh = False
-                if time.monotonic() - self._last_hb > 5.0:
+                frame = (left_rgb, right_rgb)
+                for dev in self.DEVICES:
+                    shown, sent_at = self._shown.get(dev, (None, 0.0))
+                    if (now - self._missing.get(dev, -math.inf) < self.MISSING_S
+                            or (shown == frame and now - sent_at < self.KEEPALIVE_S)):
+                        continue
+                    body = json.dumps(self._effect(dev, left_rgb, right_rgb)).encode("utf-8")
+                    # Synapse 4 takes about 0.5 s to answer the first request of a new session; later ones take a few ms
+                    reply = json.loads(self._call(f"{self.uri}/{dev}", "PUT", body, timeout=1.5 if self._fresh else 0.35) or b"{}")
+                    self._fresh = False
+                    # Errors come with HTTP status 200 and a Windows error code, for example 1168 (not found)
+                    if isinstance(reply, dict) and reply.get("result", 0) != 0:
+                        self._missing[dev] = now
+                        self._shown.pop(dev, None)
+                    else:
+                        self._missing.pop(dev, None)
+                        self._shown[dev] = (frame, now)
+                if not self._shown:
+                    self.release()   # no device type takes colors: the session is of no use, try a new one later
+                    return False
+                if now - self._last_hb > 5.0:
                     self._call(f"{self.uri}/heartbeat", "PUT", b"{}")
-                    self._last_hb = time.monotonic()
+                    self._last_hb = now
                 return True
             except Exception:
                 self.uri = None
                 return False
 
-    def close(self) -> None:
+    def release(self) -> None:
         with self._lock:
             if self.uri:
                 try:
@@ -550,20 +745,19 @@ def gamesense_url(props_path: str | None = None) -> str | None:
     return gamesense_base_url(data.get("address")) if isinstance(data, dict) else None
 
 
-class SteelSeriesBackend:
+class SteelSeriesBackend(Backend):
     """SteelSeries GameSense client (SteelSeries GG), plain HTTP on the loopback address GG writes to coreProps.json.
 
     One event drives all devices: keyboards with per-key RGB get a 22 x 6 bitmap (left 11 columns = left eye, right
     11 columns = right eye); mice, headsets, mousepads and keyboards with a few lighting zones get the main color on
-    each zone. When the bridge stops, the game is removed and GG goes back to its own lighting."""
+    each zone. release() stops the game, so GG shows its own lighting; close() also removes it from GG."""
 
+    name = "steelseries"
     GAME = "DOJUTSU_STUDIO"   # GameSense names allow A-Z, 0-9, "-" and "_" only
     EVENT = "EYE_COLORS"
     COLS, ROWS = 22, 6        # GameSense maps this grid to the nearest keys; cells without a key are ignored
     ZONES = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
     DEINIT_MS = 15000         # GG takes the lighting back after this long without an event (wallpaper paused or closed)
-    KEEPALIVE_S = 5.0         # an unchanged frame is sent again after this long, so GG never drops a running wallpaper
-    RETRY_S = 4.0             # how often to look for GG again while it is not reachable
     REPLY_LIMIT = 16384       # GG answers with a few bytes of JSON
 
     def __init__(self, props_path: str | None = None):
@@ -572,8 +766,11 @@ class SteelSeriesBackend:
         self._registered = False            # the game exists in GG and is removed again by close()
         self._last_frame: tuple | None = None
         self._last_event = 0.0
-        self._last_try = -math.inf
         self._lock = threading.RLock()
+
+    @property
+    def connected(self) -> bool:
+        return self.base is not None
 
     def _post(self, base: str, path: str, obj: dict[str, Any], timeout: float = 0.5) -> bytes:
         body = json.dumps(obj, separators=(",", ":")).encode("utf-8")
@@ -602,7 +799,6 @@ class SteelSeriesBackend:
         with self._lock:
             if self.base:
                 return True
-            self._last_try = time.monotonic()
             base = gamesense_url(self.props_path)
             if not base or not self._port_open(base):
                 return False
@@ -621,7 +817,7 @@ class SteelSeriesBackend:
             self._last_frame = None
             return True
 
-    def send(self, left_rgb: tuple[int, int, int], right_rgb: tuple[int, int, int], pkt: dict[str, Any]) -> bool:
+    def send(self, left_rgb: RGB, right_rgb: RGB, pkt: dict[str, Any]) -> bool:
         with self._lock:
             if not self.base:
                 return False
@@ -643,12 +839,14 @@ class SteelSeriesBackend:
             self._last_frame, self._last_event = frame, now
             return True
 
-    def update(self, left_rgb: tuple[int, int, int], right_rgb: tuple[int, int, int], pkt: dict[str, Any]) -> bool:
-        """Entry point for the SteelSeries worker thread: looks for GG again (at most every RETRY_S) while it is not
-        reachable, then sends the frame."""
-        if not self.base and time.monotonic() - self._last_try >= self.RETRY_S:
-            self.connect()
-        return self.send(left_rgb, right_rgb, pkt)
+    def release(self) -> None:
+        with self._lock:
+            if self.base and self._last_frame is not None:
+                try:
+                    self._post(self.base, "/stop_game", {"game": self.GAME}, timeout=2.0)
+                except Exception:
+                    self.base = None
+            self._last_frame = None
 
     def close(self) -> None:
         """Removes the game, so GG returns to its own lighting at once instead of after DEINIT_MS."""
@@ -669,33 +867,74 @@ class SteelSeriesBackend:
 
 
 # ---------------- WLED (JSON API) ----------------
-class WLEDBackend:
-    """WLED JSON API client for a device on the local network (set with --wled)."""
+class WLEDBackend(Backend):
+    """WLED JSON API client for a device on the local network (set with --wled). Its state is read before the first color
+    and put back by release()."""
+
+    name = "wled"
 
     def __init__(self, base_url: str):
         self.url = base_url.rstrip("/") + "/json/state"
+        self._up = False
+        self._saved: dict[str, Any] | None = None
+        self._last: tuple | None = None
+        self._last_at = 0.0
 
-    def send(self, left_rgb: tuple[int, int, int], right_rgb: tuple[int, int, int], pkt: dict[str, Any]) -> bool:
-        body = json.dumps({
-            "on": True,
-            "transition": 2,
-            "seg": [{"col": [list(left_rgb), list(right_rgb)]}],
-        }).encode("utf-8")
+    @property
+    def connected(self) -> bool:
+        return self._up
+
+    def connect(self) -> bool:
         try:
-            http_call(self.url, "POST", body)
+            state = json.loads(http_call(self.url, "GET", timeout=1.0))
+        except Exception:
+            return False
+        if self._saved is None and isinstance(state, dict):
+            self._saved = state
+        self._up, self._last = True, None
+        return True
+
+    def send(self, left_rgb: RGB, right_rgb: RGB, pkt: dict[str, Any]) -> bool:
+        now = time.monotonic()
+        if (left_rgb, right_rgb) == self._last and now - self._last_at < self.KEEPALIVE_S:
+            return True
+        # tt: transition of this one call, in tenths of a second
+        self._up = self._post({"on": True, "tt": 2, "seg": [{"col": [list(left_rgb), list(right_rgb)]}]})
+        self._last, self._last_at = (left_rgb, right_rgb), now
+        return self._up
+
+    def _post(self, obj: dict[str, Any]) -> bool:
+        try:
+            http_call(self.url, "POST", json.dumps(obj).encode("utf-8"))
             return True
         except Exception:
             return False
 
+    def release(self) -> None:
+        old, self._saved, self._last = self._saved, None, None
+        if old is None:
+            return
+        self._up = False   # the state is read again before the next color
+        preset, seg = old.get("ps"), old.get("seg")
+        if old.get("on") and isinstance(preset, int) and preset > 0:
+            self._post({"ps": preset})
+            return
+        back: dict[str, Any] = {"on": bool(old.get("on")), "tt": 2}
+        if isinstance(seg, list) and seg and isinstance(seg[0], dict) and "col" in seg[0]:
+            back["seg"] = [{"id": seg[0].get("id", 0), "col": seg[0]["col"]}]
+        self._post(back)
+
 
 class DeviceWorker:
-    """Sends the newest frame to one device on its own thread, so a slow or unreachable device (a WLED name that takes
-    seconds to resolve, a strip that never answers) never delays the others."""
+    """Runs one backend on its own thread with the newest frame, so a slow or unreachable program (a WLED name that takes
+    seconds to resolve, a GG that is starting) never delays the others."""
 
-    def __init__(self, name: str, send: Any):
-        self._send = send
+    def __init__(self, name: str, update: Callable[..., Any], release: Callable[[], None], close: Callable[[], None]):
+        self._update, self._release, self._close = update, release, close
         self._cond = threading.Condition()
         self._frame: tuple | None = None
+        self._letting_go = False
+        self._busy = False
         self._closing = False
         self.last_ok = False
         self._thread = threading.Thread(target=self._run, name=f"dojutsu-rgb-{name}", daemon=True)
@@ -703,27 +942,54 @@ class DeviceWorker:
 
     def post(self, *frame: Any) -> None:
         with self._cond:
-            self._frame = frame
-            self._cond.notify()
+            self._frame = frame   # an older frame that was not sent yet is simply replaced
+            self._cond.notify_all()
+
+    def release(self) -> None:
+        with self._cond:
+            self._frame, self._letting_go = None, True
+            self._cond.notify_all()
+
+    def wait_idle(self, until: float) -> None:
+        with self._cond:
+            while (self._busy or self._frame is not None) and not self._closing:
+                left = until - time.monotonic()
+                if left <= 0:
+                    return
+                self._cond.wait(left)
 
     def _run(self) -> None:
         while True:
             with self._cond:
-                while self._frame is None and not self._closing:
+                self._busy = False
+                self._cond.notify_all()
+                while self._frame is None and not self._letting_go and not self._closing:
                     self._cond.wait()
                 if self._closing:
-                    return
+                    break
+                letting_go, self._letting_go = self._letting_go, False
                 frame, self._frame = self._frame, None
+                self._busy = True
             try:
-                self.last_ok = bool(self._send(*frame))
+                if letting_go:
+                    self.last_ok = False
+                    self._release()
+                if frame is not None:
+                    self.last_ok = bool(self._update(*frame))
             except Exception:
                 self.last_ok = False
+        try:
+            self._close()
+        except Exception:
+            pass
 
     def close(self) -> None:
         with self._cond:
             self._closing = True
-            self._cond.notify()
-        self._thread.join(timeout=3)
+            self._cond.notify_all()
+
+    def join(self, timeout: float) -> None:
+        self._thread.join(timeout)
 
 
 # ---------------- Bridge state and HTTP server ----------------
@@ -731,231 +997,156 @@ class RGBBridgeState:
     # A frame older than the newest one by up to this much is out of order and dropped; a bigger jump back means the
     # sender's clock changed (or a bogus timestamp was sent), so the bridge resynchronises instead of freezing.
     STALE_WINDOW_MS = 5000.0
-    HW_WAIT_S = 0.5   # how long a request waits for its frame to reach the hardware (for the "hw" field)
+    HW_WAIT_S = 0.5         # how long a request of a local tool waits for its frame to reach the devices ("hw" field)
+    SOURCE_HOLD_S = 3.0     # another wallpaper may take over when the current one has been silent for this long
+    IDLE_RELEASE_S = 10.0   # no color for this long (wallpaper killed, page crashed): the lights are handed back
 
     def __init__(self, args: argparse.Namespace):
         self.args = args
         self.brightness = clamp(args.brightness, 0.05, 1.0)
-        self.backend_name = "preview"
-        self.openrgb: OpenRGBBackend | None = None
-        self.razer: RazerChromaBackend | None = None
-        self.steelseries: SteelSeriesBackend | None = None
-        self._ss_worker: DeviceWorker | None = None
-        self.wled: WLEDBackend | None = WLEDBackend(args.wled) if args.wled else None
         self.packets = 0
         self.dropped_stale = 0
         self.last_eye = ""
-        self.last_rgb: tuple[tuple[int, int, int], tuple[int, int, int]] = ((0, 0, 0), (0, 0, 0))
+        self.last_rgb: tuple[RGB, RGB] = ((0, 0, 0), (0, 0, 0))
         self._last_ts = -math.inf
-        self._last_reconnect = 0.0
-        # The lock guards counters and the frame slot only; it is never held during device I/O
+        self._limiter = FlashLimiter()
+        # The wallpaper that controls the lights: its id, when it was last used (its own clock) and last heard
+        self._source: str | None = None
+        self._source_used = 0.0
+        self._source_seen: float | None = None   # None: the lights are handed back
+        # The lock guards these fields only; it is never held during device I/O
         self._lock = threading.Lock()
-        self._changed = threading.Condition(self._lock)
-        self._frame: tuple[tuple[int, int, int], tuple[int, int, int], dict[str, Any], str] | None = None
-        self._seq = 0
-        self._done_seq = 0
-        self._last_hw = False
-        self._closing = False
-        self._auto_candidates: tuple[OpenRGBBackend, RazerChromaBackend, SteelSeriesBackend] | None = None
-        self._init_backend()
-        self._wled_worker = DeviceWorker("wled", self.wled.send) if self.wled else None
-        self._device_names = self.openrgb.device_names() if self.openrgb else []
-        self._sender = threading.Thread(target=self._send_loop, name="dojutsu-rgb-sender", daemon=True)
-        self._sender.start()
+        self._closing = threading.Event()
 
-    def _init_backend(self) -> None:
-        b = self.args.backend
-        if b in ("auto", "openrgb"):
-            orgb = OpenRGBBackend(self.args.openrgb_host, self.args.openrgb_port)
-            if orgb.connect():
-                self.openrgb = orgb
-                self.backend_name = "openrgb"
-                return
-            if b == "openrgb":
-                self.openrgb = orgb
-                self.backend_name = "openrgb (waiting)"
-                return
-        if b == "razer":
-            # A chosen SDK is kept even if it isn't running yet; it is looked for again every few seconds
-            rz = RazerChromaBackend()
-            rz.connect()
-            self.razer = rz
-            self.backend_name = self._vendor_name()
-            return
-        if b == "steelseries":
-            ss = SteelSeriesBackend()
-            ss.connect()
-            self._use_steelseries(ss)
-            self.backend_name = self._vendor_name()
-            return
-        if b == "auto":
-            self._adopt_vendors(RazerChromaBackend(), SteelSeriesBackend(), orgb)
-            return
-        self.backend_name = "wled" if self.wled else "preview"
+        b = args.backend
+        self.openrgb = OpenRGBBackend(args.openrgb_host, args.openrgb_port) if b in ("auto", "openrgb") else None
+        self.razer = RazerChromaBackend() if b in ("auto", "razer") else None
+        self.steelseries = SteelSeriesBackend() if b in ("auto", "steelseries") else None
+        self.wled = WLEDBackend(args.wled) if args.wled else None
+        # auto: OpenRGB alone if its SDK server runs, because it drives the devices of all brands; otherwise Razer Synapse
+        # and SteelSeries GG, every one that runs, because they drive different devices. All of them are looked for as long
+        # as colors arrive, so they can be opened and closed in any order.
+        self._openrgb_tried = threading.Event()
+        if not self.openrgb:
+            self._openrgb_tried.set()
+        self._backends = [x for x in (self.openrgb, self.razer, self.steelseries, self.wled) if x]
+        self._workers = [DeviceWorker(x.name, self._updater(x), x.release, x.close) for x in self._backends]
+        # The console has its own thread too: selecting text in a console window stops programs that write to it
+        if not args.quiet and (args.preview or b == "preview" or b == "auto"):
+            self._workers.append(DeviceWorker("console", self._print_frame, lambda: None, lambda: None))
+        self._watch = threading.Thread(target=self._watch_idle, name="dojutsu-rgb-watch", daemon=True)
+        self._watch.start()
 
-    def _use_steelseries(self, ss: SteelSeriesBackend) -> None:
-        """GameSense gets its own thread, so a slow or restarting GG never delays Razer, OpenRGB or the HTTP server."""
-        self.steelseries = ss
-        self._ss_worker = DeviceWorker("steelseries", ss.update)
+    def _updater(self, backend: Backend) -> Callable[..., bool]:
+        if backend is self.openrgb:
+            def update(*frame: Any) -> bool:
+                try:
+                    return backend.update(*frame)
+                finally:
+                    self._openrgb_tried.set()
+            return update
+        if backend is self.wled:
+            return backend.update
 
-    def _adopt_vendors(self, rz: RazerChromaBackend, ss: SteelSeriesBackend, orgb: OpenRGBBackend) -> bool:
-        """--backend auto without OpenRGB: Razer Synapse and SteelSeries GG drive different devices, so every one that
-        answers is used. If none answers (for example all of them start at logon), they are looked for again while
-        frames arrive."""
-        found = False
-        if rz.connect():
-            self.razer, found = rz, True
-        if ss.connect():
-            self._use_steelseries(ss)
-            found = True
-        if found:
-            self._auto_candidates = None
-            if self.steelseries is not ss:
-                ss.close()   # removes a half-finished GameSense registration (metadata accepted, binding refused)
-            name = self._vendor_name()
-        else:
-            self._auto_candidates = (orgb, rz, ss)
-            name = "wled" if self.wled else "auto (waiting)"
-        with self._lock:
-            self.backend_name = name
-        return found
+        def update_vendor(*frame: Any) -> bool:
+            self._openrgb_tried.wait(2.0)
+            if self.openrgb and self.openrgb.connected:
+                backend.release()
+                return False
+            return backend.update(*frame)
+        return update_vendor
 
-    def _vendor_name(self) -> str:
-        parts = []
-        if self.razer:
-            parts.append("razer" if self.razer.uri else "razer (waiting)")
-        if self.steelseries:
-            parts.append("steelseries" if self.steelseries.base else "steelseries (waiting)")
-        return " + ".join(parts)
+    @property
+    def backend_name(self) -> str:
+        on = [b.name for b in self._backends if b.connected]
+        if self.openrgb and self.openrgb.connected:
+            on = [n for n in on if n in ("openrgb", "wled")]
+        return " + ".join(on) or (f"{self.args.backend} (waiting)" if self._backends else "preview")
+
+    def _state(self) -> str:
+        """What the page may know: whether a program takes the colors, not which one."""
+        return "preview" if not self._backends else "connected" if any(b.connected for b in self._backends) else "searching"
+
+    def _reply(self, **more: Any) -> dict[str, Any]:
+        return {"ok": True, "stale": False, "state": self._state(), "backend": self.backend_name, "packets": self.packets,
+                "droppedStale": self.dropped_stale, **more}
 
     def handle_packet(self, pkt: dict[str, Any], wait_hw: bool = True) -> dict[str, Any]:
+        source = printable(pkt.get("id"), 16)
+        used = number(pkt.get("used"), 0.0, time.time() * 1000)   # a time in the future gives no lasting right
+        ts = number(pkt.get("ts"), 0.0, math.inf)
+        now = time.monotonic()
         with self._lock:
+            if source != self._source:
+                heard = self._source_seen is not None and now - self._source_seen < self.SOURCE_HOLD_S
+                if pkt.get("release") or (heard and used <= self._source_used):
+                    return self._reply(state="other" if heard else "released")
+                self._source, self._last_ts = source, -math.inf
             # Drop out-of-order stale frames arriving from concurrent HTTP threads
-            raw_ts = pkt.get("ts")
-            if isinstance(raw_ts, (int, float)) and not isinstance(raw_ts, bool) and math.isfinite(raw_ts) and raw_ts > 0:
-                ts = float(raw_ts)
+            if ts > 0:
                 if self._last_ts - self.STALE_WINDOW_MS <= ts < self._last_ts:
                     self.dropped_stale += 1
-                    return {
-                        "ok": True,
-                        "stale": True,
-                        "backend": self.backend_name,
-                        "packets": self.packets,
-                        "droppedStale": self.dropped_stale,
-                    }
+                    return self._reply(stale=True)
                 self._last_ts = ts
-
-            left_rgb, right_rgb = compute_frame_colors(pkt, self.brightness)
+            self._source_used = used
+            if pkt.get("release"):
+                self._let_go()
+                return self._reply(state="released")
+            self._source_seen = now
+            left_rgb, right_rgb = compute_frame_colors(pkt, self.brightness, self._limiter, now)
             self.packets += 1
             self.last_eye = printable(pkt.get("eye"))
             self.last_rgb = (left_rgb, right_rgb)
-            # Hand the newest frame to the sender thread (older unsent frames are simply replaced)
-            self._seq += 1
-            my_seq = self._seq
-            self._frame = (left_rgb, right_rgb, pkt, self.last_eye)
-            self._changed.notify_all()
-            # Local tools get the device result ("hw"); browsers only learn "accepted", so they never wait for devices
-            deadline = time.monotonic() + (self.HW_WAIT_S if wait_hw else 0.0)
-            while self._done_seq < my_seq and not self._closing:
-                left = deadline - time.monotonic()
-                if left <= 0:
-                    break
-                self._changed.wait(left)
+            for w in self._workers:
+                w.post(left_rgb, right_rgb, pkt)
+        # Local tools get the device result ("hw"); browsers only learn the state, so they never wait for devices
+        if wait_hw:
+            deadline = time.monotonic() + self.HW_WAIT_S
+            for w in self._workers:
+                w.wait_idle(deadline)
+        with self._lock:
+            return self._reply(hw=any(w.last_ok for w in self._workers), left=list(left_rgb), right=list(right_rgb))
 
-            return {
-                "ok": True,
-                "stale": False,
-                "backend": self.backend_name,
-                "hw": self._last_hw,
-                "left": list(left_rgb),
-                "right": list(right_rgb),
-                "packets": self.packets,
-                "droppedStale": self.dropped_stale,
-            }
-
-    def _send_loop(self) -> None:
-        while True:
-            with self._lock:
-                while self._frame is None and not self._closing:
-                    self._changed.wait()
-                if self._closing:
-                    return
-                left_rgb, right_rgb, pkt, eye = self._frame
-                self._frame = None
-                seq = self._seq
-            try:
-                hw = self._deliver(left_rgb, right_rgb, pkt, eye, seq)
-            except Exception:
-                hw = False
-            with self._lock:
-                self._last_hw = hw
-                self._done_seq = seq
-                self._changed.notify_all()
-
-    def _deliver(self, left_rgb: tuple[int, int, int], right_rgb: tuple[int, int, int], pkt: dict[str, Any],
-                 eye: str, seq: int) -> bool:
-        """Device I/O and reconnects (sender thread only)."""
-        sent_hw = False
-        if self._auto_candidates and time.monotonic() - self._last_reconnect > 4.0:
-            self._last_reconnect = time.monotonic()
-            orgb, rz, ss = self._auto_candidates
-            if orgb.connect():
-                self.openrgb, self._auto_candidates = orgb, None
-                with self._lock:
-                    self.backend_name = "openrgb"
-            else:
-                self._adopt_vendors(rz, ss, orgb)
+    def _let_go(self) -> None:
+        self._source_seen = None
         if self.openrgb:
-            if not self.openrgb.sock and time.monotonic() - self._last_reconnect > 4.0:
-                self._last_reconnect = time.monotonic()
-                if self.openrgb.connect():
-                    with self._lock:
-                        self.backend_name = "openrgb"
-            if self.openrgb.sock:
-                sent_hw = self.openrgb.send(left_rgb, right_rgb, pkt)
-            names = self.openrgb.device_names()
+            self._openrgb_tried.clear()
+        for w in self._workers:
+            w.release()
+
+    def _watch_idle(self) -> None:
+        step = min(1.0, self.IDLE_RELEASE_S / 4)
+        last = time.monotonic()
+        while not self._closing.wait(step):
+            now = time.monotonic()
             with self._lock:
-                self._device_names = names
-                if not self.openrgb.sock:
-                    self.backend_name = "openrgb (waiting)"
-        else:
-            if self.razer:
-                if not self.razer.uri and time.monotonic() - self._last_reconnect > 4.0:
-                    self._last_reconnect = time.monotonic()
-                    self.razer.connect()
-                if self.razer.uri:
-                    sent_hw = self.razer.send(left_rgb, right_rgb, pkt)
-            if self._ss_worker:
-                # Reconnects and GameSense requests run on the SteelSeries thread; "hw" is its last result
-                self._ss_worker.post(left_rgb, right_rgb, pkt)
-                sent_hw = self._ss_worker.last_ok or sent_hw
-            if self.razer or self.steelseries:
-                name = self._vendor_name()
-                with self._lock:
-                    self.backend_name = name
+                if self._source_seen is not None:
+                    if now - last > step + 5.0:
+                        self._source_seen = now   # the PC slept: give the wallpaper time to go on
+                    elif now - self._source_seen > self.IDLE_RELEASE_S:
+                        self._let_go()
+            last = now
 
-        if self._wled_worker:
-            self._wled_worker.post(left_rgb, right_rgb, pkt)
-            sent_hw = self._wled_worker.last_ok or sent_hw
-
-        if (self.args.preview or self.backend_name in ("preview", "auto (waiting)")) and not self.args.quiet:
-            lr, lg, lb = left_rgb
-            rr, rg, rb = right_rgb
-            lbar = f"\x1b[48;2;{lr};{lg};{lb}m      \x1b[0m"
-            rbar = f"\x1b[48;2;{rr};{rg};{rb}m      \x1b[0m"
-            try:
-                sys.stdout.write(f"\r[DOJUTSU RGB] L:{lbar} R:{rbar} | {eye:<18} | #{seq:<5}")
-                sys.stdout.flush()
-            except (OSError, ValueError):
-                pass
-        return sent_hw
+    def _print_frame(self, left_rgb: RGB, right_rgb: RGB, pkt: dict[str, Any]) -> bool:
+        if sys.stdout is None or not (self.args.preview or not any(b.connected for b in self._backends)):
+            return False
+        lr, lg, lb = left_rgb
+        rr, rg, rb = right_rgb
+        lbar = f"\x1b[48;2;{lr};{lg};{lb}m      \x1b[0m"
+        rbar = f"\x1b[48;2;{rr};{rg};{rb}m      \x1b[0m"
+        try:
+            sys.stdout.write(f"\r[DOJUTSU RGB] L:{lbar} R:{rbar} | {printable(pkt.get('eye')):<18} | {self.backend_name:<24}")
+            sys.stdout.flush()
+        except (OSError, ValueError):
+            pass
+        return False
 
     def health(self) -> dict[str, Any]:
         with self._lock:
             return {
                 "ok": True,
                 "backend": self.backend_name,
-                "devices": list(self._device_names),
+                "devices": self.openrgb.device_names() if self.openrgb else [],
                 "packets": self.packets,
                 "droppedStale": self.dropped_stale,
                 "lastEye": self.last_eye,
@@ -964,23 +1155,14 @@ class RGBBridgeState:
             }
 
     def close(self) -> None:
-        with self._lock:
-            self._closing = True
-            self._changed.notify_all()
-        self._sender.join(timeout=20)
-        if self._wled_worker:
-            self._wled_worker.close()
-        if self._ss_worker:
-            self._ss_worker.close()
-        if self.openrgb:
-            self.openrgb.close()
-        if self.razer:
-            self.razer.close()
-        if self.steelseries:
-            self.steelseries.close()
-        if self._auto_candidates:
-            for candidate in self._auto_candidates:
-                candidate.close()   # a half-finished GameSense registration is removed as well
+        """Hands the lights back and ends the threads. Windows gives a closing console window about 5 s, so all programs
+        are told at the same time."""
+        self._closing.set()
+        for w in self._workers:
+            w.close()
+        end = time.monotonic() + 6.0
+        for w in self._workers:
+            w.join(max(0.1, end - time.monotonic()))
 
 
 def is_loopback_host_header(host: str | None) -> bool:
@@ -1017,7 +1199,8 @@ def is_fetch_request(headers: Any) -> bool:
     return mode == "cors" and dest == "empty"
 
 
-def make_handler(state: RGBBridgeState, allowed_origins: frozenset[str] = frozenset(), allow_null: bool = True):
+def make_handler(state: RGBBridgeState, allowed_origins: frozenset[str] = frozenset(), allow_null: bool = True,
+                 on_quit: Callable[[], None] | None = None):
     class Handler(http.server.BaseHTTPRequestHandler):
         timeout = 5   # seconds a client may take to send its request (idle / half-sent connections are closed)
 
@@ -1028,7 +1211,7 @@ def make_handler(state: RGBBridgeState, allowed_origins: frozenset[str] = frozen
             origin = self.headers.get("Origin")
             if origin is None or not is_allowed_origin(origin, allowed_origins, allow_null):
                 return None
-            return origin.strip().lower().rstrip("/")
+            return origin.strip()   # unchanged: a browser compares it letter by letter ("file://" is not "file:")
 
         def _send_json(self, code: int, obj: dict[str, Any], cors: bool = True) -> None:
             raw = json.dumps(obj).encode("utf-8")
@@ -1094,6 +1277,15 @@ def make_handler(state: RGBBridgeState, allowed_origins: frozenset[str] = frozen
         def do_POST(self) -> None:
             if not self._guard():
                 return
+            if self.path.split("?")[0] == "/quit":
+                # For --stop and --autostart off. Browsers always send an Origin with a POST, so no page can use it
+                self._drain_body()
+                if self.headers.get("Origin") is not None or on_quit is None:
+                    self._send_json(403, {"ok": False, "error": "local_tools_only"})
+                    return
+                self._send_json(200, {"ok": True})
+                on_quit()
+                return
             if self.path.split("?")[0] != "/rgb":
                 self._drain_body()
                 self._send_json(404, {"ok": False, "error": "not_found"})
@@ -1108,9 +1300,10 @@ def make_handler(state: RGBBridgeState, allowed_origins: frozenset[str] = frozen
                 if not isinstance(pkt, dict):
                     raise ValueError("Payload must be a JSON object")
                 res = state.handle_packet(pkt, wait_hw=self.headers.get("Origin") is None)
-                # Browsers only need "accepted"; details (backend, colors, counters) are for local tools without an Origin
+                # Browsers only need "accepted" and the state the Studio shows; details (program names, colors, counters) are
+                # for local tools without an Origin
                 if self.headers.get("Origin") is not None:
-                    res = {"ok": bool(res.get("ok")), "stale": bool(res.get("stale"))}
+                    res = {"ok": bool(res.get("ok")), "stale": bool(res.get("stale")), "state": res.get("state")}
                 self._send_json(200, res)
             except Exception:
                 self._send_json(400, {"ok": False, "error": "bad_request"})
@@ -1202,6 +1395,72 @@ def enable_ansi_console() -> None:
         pass
 
 
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"   # of the current user; no administrator rights needed
+RUN_NAME = "DojutsuRGBBridge"
+
+
+def autostart_command(python: str, script: str, argv: list[str], exists: Callable[[str], bool] = os.path.exists) -> str:
+    """The command Windows runs at logon: the windowless Python next to this one, this script and its other options."""
+    windowless = os.path.join(os.path.dirname(python), "pythonw.exe")
+    keep, skip = [], False
+    for arg in argv:
+        if skip or arg in ("--quiet", "--preview") or arg.startswith("--autostart="):
+            skip = False
+        elif arg == "--autostart":
+            skip = True
+        else:
+            keep.append(arg)
+    quoted = [f'"{p}"' for p in (windowless if exists(windowless) else python, script)]
+    return " ".join([*quoted, "--quiet", *([subprocess.list2cmdline(keep)] if keep else [])])
+
+
+def running_bridge(port: int) -> bool:
+    """True if a bridge already answers on the port."""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+            pass
+        info = json.loads(http_call(f"http://127.0.0.1:{port}/health", "GET", timeout=1.0))
+        return isinstance(info, dict) and "backend" in info and "droppedStale" in info
+    except Exception:
+        return False
+
+
+def stop_bridge(port: int) -> bool:
+    if not running_bridge(port):
+        return False
+    try:
+        http_call(f"http://127.0.0.1:{port}/quit", "POST", b"{}", timeout=2.0)
+    except Exception:
+        return False
+    end = time.monotonic() + 8.0
+    while running_bridge(port) and time.monotonic() < end:
+        time.sleep(0.2)
+    return True
+
+
+def set_autostart(on: bool, port: int) -> int:
+    if os.name != "nt":
+        print("[DOJUTSU RGB] --autostart is only available on Windows.", file=sys.stderr)
+        return 2
+    import winreg
+
+    stopped = stop_bridge(port)
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+        if not on:
+            try:
+                winreg.DeleteValue(key, RUN_NAME)
+            except FileNotFoundError:
+                pass
+            print("[DOJUTSU RGB] The bridge no longer starts with Windows." + (" It was stopped." if stopped else ""))
+            return 0
+        command = autostart_command(sys.executable, os.path.abspath(__file__), sys.argv[1:])
+        winreg.SetValueEx(key, RUN_NAME, 0, winreg.REG_SZ, command)
+    subprocess.Popen(command, close_fds=True, creationflags=0x00000008)   # DETACHED_PROCESS
+    print("[DOJUTSU RGB] The bridge now runs without a window and starts with Windows.\n"
+          "              If you move or delete this folder, turn this off first (Autostart-Off.bat or --autostart off).")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Dojutsu Studio Local RGB Keyboard/LED Bridge")
     ap.add_argument("--port", type=int, default=17420, help="Local HTTP bridge port (default: 17420)")
@@ -1220,6 +1479,9 @@ def main() -> int:
     ap.add_argument("--strict-origin", action="store_true",
                     help='Also refuse "null"-origin pages (file:// and sandboxed iframes). Fine for Lively / browser use; '
                          "Wallpaper Engine and the standalone launcher (file://) need it off")
+    ap.add_argument("--autostart", choices=["on", "off"],
+                    help="on: start this bridge with Windows, without a window, with the other options given here. off: undo it")
+    ap.add_argument("--stop", action="store_true", help="End a bridge that is running on --port")
     args = ap.parse_args()
     if not 1 <= args.port <= 65535:
         ap.error("--port must be 1..65535")
@@ -1238,23 +1500,36 @@ def main() -> int:
             pass
     extra = frozenset(o.strip().lower().rstrip("/") for o in args.allow_origin if o.strip())
 
+    if args.stop:
+        print("[DOJUTSU RGB] " + ("Bridge stopped." if stop_bridge(args.port) else f"No bridge is running on port {args.port}."))
+        return 0
+    if args.autostart:
+        return set_autostart(args.autostart == "on", args.port)
+    if running_bridge(args.port):
+        if not args.quiet:
+            print(f"[DOJUTSU RGB] A bridge is already running on port {args.port}. Use --stop to end it.")
+        return 0 if args.quiet else 1
+
     enable_ansi_console()
     state = RGBBridgeState(args)
+    httpd: ReusableTCPServer
+    # shutdown() waits for serve_forever() to end, so a request can't call it on its own thread
+    quit_later = lambda: threading.Thread(target=lambda: httpd.shutdown(), daemon=True).start()
     try:
-        httpd = ReusableTCPServer(("127.0.0.1", args.port), make_handler(state, extra, allow_null=not args.strict_origin))
+        httpd = ReusableTCPServer(("127.0.0.1", args.port),
+                                  make_handler(state, extra, allow_null=not args.strict_origin, on_quit=quit_later))
     except OSError as exc:
         state.close()
         in_use = exc.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", 10048)) or getattr(exc, "winerror", 0) in (10048, 10013)
-        msg = (f"Port {args.port} is already in use (is another RGB bridge running?). Close it or use --port <n> "
-               f"and set rgbBridgeUrl to http://127.0.0.1:<n>/rgb in config.json.") if in_use else f"Cannot listen on 127.0.0.1:{args.port}: {exc}"
+        msg = (f"Port {args.port} is used by another program. Close it, or use --port <n> and set rgbBridgeUrl to "
+               f"http://127.0.0.1:<n>/rgb in config.json (see README-RGB.md).") if in_use else f"Cannot listen on 127.0.0.1:{args.port}: {exc}"
         print(f"[DOJUTSU RGB] {msg}", file=sys.stderr)
         return 2
     close_hook = on_console_close(state.close)   # kept referenced while the server runs
 
     if not args.quiet:
-        devs = len(state.openrgb.devices) if (state.openrgb and state.openrgb.sock) else 0
         print(f"=== Dojutsu RGB Bridge listening on http://127.0.0.1:{args.port}/rgb ===")
-        print(f"  Backend : {state.backend_name}" + (f" ({devs} OpenRGB device(s))" if devs else ""))
+        print(f"  Backend : {args.backend}")
         if args.wled:
             print(f"  WLED    : {args.wled}")
         print("  Turn on 'RGB keyboard / LED sync' in the Studio (CONFIG button) or in Lively / Wallpaper Engine.")

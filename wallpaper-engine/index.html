@@ -147,7 +147,7 @@
   .ctrl input[type=color]::-webkit-color-swatch-wrapper{padding:0}
   .ctrl input[type=color]::-webkit-color-swatch{border:none;border-radius:2px}
   /* Sound meter: upper bar bass, lower bar voices and melody */
-  .sound-row[hidden]{display:none}
+  .sound-row[hidden],.status-row[hidden]{display:none}
   .meter{width:150px;display:grid;gap:3px;flex-shrink:0}
   .meter i{height:4px;border-radius:2px;background:#24242c;overflow:hidden}
   .meter s{display:block;height:100%;background:var(--c);transform:scaleX(0);transform-origin:left}
@@ -414,6 +414,9 @@
       <label class="ctrl lively-only" title="Lively Reactive edition only"><span>System CPU/GPU stress reactive</span><input type="checkbox" id="chk-sys"></label>
       <label class="ctrl"><span>Synthesized chakra sound FX</span><input type="checkbox" id="chk-sfx"></label>
       <label class="ctrl"><span>RGB keyboard / LED sync (Local Bridge)<span class="beta-tag" title="Works, and is still being improved">BETA</span></span><input type="checkbox" id="chk-rgb"></label>
+      <div class="ctrl status-row" id="rgb-row" hidden><span>RGB status</span><b id="v-rgb">looking for the bridge</b></div>
+      <div class="hint" id="rgb-hint" style="margin:-2px 0 8px" hidden></div>
+      <label class="ctrl"><span>RGB brightness <b id="v-rgblevel">100%</b></span><input type="range" id="rng-rgblevel" min="10" max="100" step="5"></label>
     </div>
 
     <div class="host-hide">
@@ -8469,6 +8472,7 @@ const DEFAULT_CONFIG = {
   systemStress: false,
   soundFx: false,
   rgbSync: false,
+  rgbBrightness: 100,
   rgbBridgeUrl: 'http://127.0.0.1:17420/rgb',
   favorites: [],
   dualPairs: [],
@@ -8536,6 +8540,9 @@ function sanitizeLoopbackUrl(u){
 const EVENT_BUS = new Map();
 let rgbLastMs = 0, rgbBackoffMs = 0, rgbNextTryMs = 0, rgbInFlight = false, rgbSentCount = 0;
 let rgbSessionGen = 0, rgbAbortCtrl = null;
+// With two wallpapers (one per screen) the bridge listens to the one that was used last: id and time of the last use
+const rgbId = Array.from(crypto.getRandomValues(new Uint32Array(2)), v => v.toString(36).padStart(7, '0')).join('');
+let rgbUsedAt = Date.now(), rgbLitUrl = '', rgbState = '';   // rgbLitUrl: the bridge that took colors; rgbState: its last answer
 let configGen = 0, configAbortCtrl = null, configLoadKind = null, suppressSave = false;
 // A full config.json load (startup seed) must never overwrite host-provided values, so any host property cancels it.
 // A playlist-only load (host preset "config.json (Custom)") touches nothing else and must survive the property burst.
@@ -8598,6 +8605,7 @@ const CFG = {
   systemStress: false,
   soundFx: false,
   rgbSync: false,
+  rgbBrightness: 100,
   rgbBridgeUrl: 'http://127.0.0.1:17420/rgb',
   favorites: [],
   dualPairs: [],
@@ -8771,6 +8779,7 @@ function exportConfigObject(){
     systemStress: CFG.systemStress,
     soundFx: CFG.soundFx,
     rgbSync: CFG.rgbSync,
+    rgbBrightness: CFG.rgbBrightness,
     rgbBridgeUrl: CFG.rgbBridgeUrl,
     favorites: CFG.favorites.slice(),
     dualPairs: CFG.dualPairs.map(p => p.slice()),
@@ -8790,7 +8799,23 @@ function exportConfigObject(){
   };
 }
 
+// The bridge gives the devices their own lighting back. Sent when the wallpaper pauses, is hidden or closes, and when the
+// sync is turned off. keepalive: the request still goes out while the page closes.
+function releaseRgb(){
+  if(!rgbLitUrl) return;
+  const url = rgbLitUrl;
+  resetRgbSession();   // cancels a color that is on its way
+  try {
+    fetch(url, {method: 'POST', headers: {'Content-Type': 'text/plain'}, body: JSON.stringify({id: rgbId, release: true, ts: Date.now()}),
+      mode: 'cors', keepalive: true}).catch(() => {});
+  } catch(_){}
+}
+function rgbSettingChanged(){
+  if(!CFG.rgbSync || CFG.rgbBridgeUrl !== rgbLitUrl) releaseRgb();
+  resetRgbSession();
+}
 function resetRgbSession(){
+  rgbLitUrl = ''; rgbState = '';
   rgbSessionGen++;
   rgbBackoffMs = 0; rgbNextTryMs = 0;
   if(rgbAbortCtrl){ try { rgbAbortCtrl.abort(); } catch(_){} rgbAbortCtrl = null; }
@@ -8859,8 +8884,10 @@ function applyConfig(raw, resetIdx){
   if(raw.behavior !== undefined && (raw.behavior === 'normal' || raw.behavior === 'itachi' || raw.behavior === 'predator' || raw.behavior === 'hypnotic')) CFG.behavior = raw.behavior;
   if(raw.systemStress !== undefined) CFG.systemStress = toBool(raw.systemStress, CFG.systemStress);
   if(raw.soundFx !== undefined) setSoundFx(toBool(raw.soundFx, CFG.soundFx));
-  if(raw.rgbSync !== undefined){ CFG.rgbSync = toBool(raw.rgbSync, CFG.rgbSync); resetRgbSession(); }
-  if(raw.rgbBridgeUrl !== undefined){ CFG.rgbBridgeUrl = sanitizeLoopbackUrl(raw.rgbBridgeUrl); resetRgbSession(); }
+  if(raw.rgbSync !== undefined) CFG.rgbSync = toBool(raw.rgbSync, CFG.rgbSync);
+  if(raw.rgbBridgeUrl !== undefined) CFG.rgbBridgeUrl = sanitizeLoopbackUrl(raw.rgbBridgeUrl);
+  if(raw.rgbSync !== undefined || raw.rgbBridgeUrl !== undefined) rgbSettingChanged();
+  if(raw.rgbBrightness !== undefined) CFG.rgbBrightness = Math.round(safeNum(raw.rgbBrightness, 100, 10, 100));
   if(Array.isArray(raw.favorites)) CFG.favorites = raw.favorites.filter(x => typeof x === 'string' && EYE_MAP[x]);
   if(Array.isArray(raw.dualPairs)){
     CFG.dualPairs = [];
@@ -10229,8 +10256,11 @@ function emitEvent(ev, payload){
 const rgb255 = (v) => [Math.round(clamp(v[0], 0, 1) * 255), Math.round(clamp(v[1], 0, 1) * 255), Math.round(clamp(v[2], 0, 1) * 255)];
 function buildRgbPacket(){
   const entry = S.curEntry || activeEntry();
-  const isDualSplit = rightIsOwn();
+  const isDualSplit = rightIsOwn(), calm = reduceMotion() ? 0.3 : 1;   // as on the screen
   return {
+    id: rgbId,
+    used: rgbUsedAt,
+    level: CFG.rgbBrightness / 100,
     eye: entry.eye.id,
     name: entry.eye.name,
     main: rgb255(S.main),
@@ -10239,11 +10269,12 @@ function buildRgbPacket(){
     dual: !!CFG.dualEye,
     rightMain: isDualSplit ? rgb255(SR.main) : rgb255(S.main),
     rightHot: isDualSplit ? rgb255(SR.hot) : rgb255(S.hot),
-    flash: +clamp(S.flash, 0, 1.5).toFixed(3),
+    rightDeep: isDualSplit ? rgb255(SR.deep) : rgb255(S.deep),
+    flash: +(clamp(S.flash, 0, 1.5) * calm).toFixed(3),
     jutsu: +(CFG.jutsuOn && (CFG.jutsuHold || CFG.jutsuEnabled) ? clamp(S.jutsu, 0, 1) : 0).toFixed(3),
     jutsuType: CFG.jutsuOn && (CFG.jutsuHold || CFG.jutsuEnabled) ? (S.jutsuType | 0) : 0,
-    lightning: +clamp(S.lightning, 0, 1).toFixed(3),
-    bass: +(CFG.audioReactive ? clamp(S.audioBass, 0, 1.5) : 0).toFixed(3),
+    lightning: +(clamp(S.lightning, 0, 1) * calm).toFixed(3),
+    bass: +(CFG.audioReactive ? clamp(S.audioBass, 0, 1.5) * calm : 0).toFixed(3),
     asleep: !!S.asleep,
     ts: Date.now(),
   };
@@ -10270,12 +10301,16 @@ function pushRgbSync(force){
     mode: 'cors',
     signal: ctrl ? ctrl.signal : undefined,
   }).then((res) => {
+    if(!res.ok) throw new Error('bridge refused the colors');
+    return res.json();
+  }).then((answer) => {
     if(myGen !== rgbSessionGen) return;
-    if(res && res.ok){ rgbBackoffMs = 0; rgbSentCount++; }
-    else { rgbBackoffMs = rgbBackoffMs ? Math.min(12000, rgbBackoffMs * 2) : 1500; rgbNextTryMs = performance.now() + rgbBackoffMs; }
+    rgbBackoffMs = 0; rgbSentCount++; rgbLitUrl = url;
+    rgbState = typeof answer.state === 'string' ? answer.state : 'connected';   // bridges before v11.4 send no state
   }).catch(() => {
     if(myGen !== rgbSessionGen) return;
-    rgbBackoffMs = rgbBackoffMs ? Math.min(12000, rgbBackoffMs * 2) : 1500;
+    rgbState = 'unreachable'; rgbLitUrl = '';
+    rgbBackoffMs = rgbBackoffMs ? Math.min(5000, rgbBackoffMs * 2) : 1500;
     rgbNextTryMs = performance.now() + rgbBackoffMs;
   }).finally(() => {
     if(tid) clearTimeout(tid);
@@ -10283,6 +10318,18 @@ function pushRgbSync(force){
     if(myGen === rgbSessionGen) rgbInFlight = false;
   });
 }
+
+// The status line in the Studio
+const RGB_STATES = {connected: 'connected', searching: 'no RGB program found', other: 'set by another wallpaper', preview: 'console preview only', unreachable: 'bridge not running'};
+const RGB_HINTS = {searching: 'Open Razer Synapse, SteelSeries GG or OpenRGB (start its SDK server).', unreachable: 'Start the RGB bridge on this PC (Start-RGB-Bridge.bat, see README-RGB).'};
+function updateRgbStatus(){
+  const row = document.getElementById('rgb-row'), hint = document.getElementById('rgb-hint'), label = document.getElementById('v-rgb');
+  const text = RGB_STATES[rgbState] || 'looking for the bridge', help = CFG.rgbSync && RGB_HINTS[rgbState] || '';
+  if(row.hidden === CFG.rgbSync) row.hidden = !CFG.rgbSync;
+  if(label.textContent !== text) label.textContent = text;
+  if(hint.textContent !== help){ hint.textContent = help; hint.hidden = !help; }
+}
+for(const type of ['pointerdown', 'keydown']) addEventListener(type, () => { rgbUsedAt = Date.now(); }, {capture: true, passive: true});
 
 // Optional browser microphone input. A generation counter ignores stale permission results; turning it off
 // disconnects the audio nodes and stops the tracks.
@@ -10990,6 +11037,7 @@ function renderPanel(){
   document.getElementById('chk-sys').checked = CFG.systemStress;
   document.getElementById('chk-sfx').checked = CFG.soundFx;
   document.getElementById('chk-rgb').checked = CFG.rgbSync;
+  document.getElementById('rng-rgblevel').value = CFG.rgbBrightness; document.getElementById('v-rgblevel').textContent = CFG.rgbBrightness + '%';
 }
 
 function resetDefaults(notify){
@@ -10998,6 +11046,7 @@ function resetDefaults(notify){
   if(configAbortCtrl){ try { configAbortCtrl.abort(); } catch(_){} configAbortCtrl = null; } configLoadKind = null;
   albumReqGen++;
   stopBrowserMic();
+  releaseRgb();
   resetRgbSession();
   suppressSave = true;
   try {
@@ -11255,7 +11304,8 @@ function setupUI(){
   document.getElementById('rng-sleep').oninput = (e) => { CFG.sleepSeconds = clamp(+e.target.value || 45, 15, 300); document.getElementById('v-sleep').textContent = CFG.sleepSeconds + 's'; saveLocal(); };
   document.getElementById('chk-sys').onchange = (e) => { CFG.systemStress = e.target.checked; saveLocal(); updateHostNote(); };
   document.getElementById('chk-sfx').onchange = (e) => { setSoundFx(e.target.checked); if(CFG.soundFx) playSfx('evolve'); saveLocal(); };
-  document.getElementById('chk-rgb').onchange = (e) => { CFG.rgbSync = e.target.checked; resetRgbSession(); if(CFG.rgbSync){ pushRgbSync(true); toast('RGB BRIDGE SYNC ON (127.0.0.1)'); } else toast('RGB SYNC OFF'); saveLocal(); };
+  document.getElementById('chk-rgb').onchange = (e) => { CFG.rgbSync = e.target.checked; rgbSettingChanged(); updateRgbStatus(); if(CFG.rgbSync){ pushRgbSync(true); toast('RGB BRIDGE SYNC ON (127.0.0.1)'); } else toast('RGB SYNC OFF'); saveLocal(); };
+  document.getElementById('rng-rgblevel').oninput = (e) => { CFG.rgbBrightness = clamp(+e.target.value || 100, 10, 100); document.getElementById('v-rgblevel').textContent = CFG.rgbBrightness + '%'; saveLocal(); };
   document.getElementById('btn-snap4k').onclick = () => capture4K(true, false);
   document.getElementById('btn-rec').onclick = () => toggleRecordWebM(false);
   document.getElementById('btn-snap4km').onclick = () => capture4K(true, true);
@@ -11602,7 +11652,7 @@ function update(dt){
   // Poll optional browser microphone if enabled
   if(CFG.audioReactive && micAnalyser && micData){ micAnalyser.getFloatFrequencyData(micData); feedAudioBins(micData, 'mic'); }
   updateAudio(dt); updateSysLoad(dt);
-  if(panelOpen) updateSoundMeter();
+  if(panelOpen){ updateSoundMeter(); updateRgbStatus(); }
 
   S.spinBoost = approach(S.spinBoost, 0, 2.8, dt);
   const izSpin = S.izanagi > 0.05 ? Math.max(0.1, 1 - S.izanagi * 0.85) : 1.0;
@@ -11916,14 +11966,15 @@ canvas.addEventListener('webglcontextrestored', () => {
 /* ---------------- Loop, host pause and resource cleanup ---------------- */
 let raf = 0, rafTimer = 0, loopOn = false, last = -1, lastRender = -1, lastTick = -1, vsync = 1 / 60, directRaf = false;
 let offscreen = false; // embedded page scrolled out of view
-function stopLoop(){
+function stopLoop(goesOn){
   loopOn = false;
   if(raf){ cancelAnimationFrame(raf); raf = 0; }
   if(rafTimer){ clearTimeout(rafTimer); rafTimer = 0; }
+  if(!goesOn) releaseRgb();
 }
 function startLoop(){
   if(isDisposed || hostPaused || document.hidden || offscreen || (gl && gl.isContextLost())) return;
-  stopLoop(); loopOn = true; last = -1; lastRender = -1; lastTick = -1;
+  stopLoop(true); loopOn = true; last = -1; lastRender = -1; lastTick = -1;
   raf = requestAnimationFrame(loop);
 }
 // Waits for the next frame. When it is several display refreshes away (low FPS limit, 144 Hz screens, sleep mode),
@@ -12245,7 +12296,8 @@ function applyProp(name, val){
       case 'sleepSeconds': CFG.sleepSeconds = Math.round(safeNum(val, 45, 15, 300)); break;
       case 'systemStress': CFG.systemStress = toBool(val, false); break;
       case 'soundFx': setSoundFx(val); break;
-      case 'rgbSync': CFG.rgbSync = toBool(val, false); resetRgbSession(); if(CFG.rgbSync) pushRgbSync(true); break;
+      case 'rgbSync': CFG.rgbSync = toBool(val, false); rgbSettingChanged(); if(CFG.rgbSync) pushRgbSync(true); break;
+      case 'rgbBrightness': CFG.rgbBrightness = Math.round(safeNum(val, 100, 10, 100)); break;
       case 'density': CFG.density = Math.round(safeNum(val, 12, 6, 24)); resize(); break;
       case 'fps': CFG.fps = Math.round(safeNum(val, 60, 10, 144)); updateFpsCapNote(); break;
       case 'glow': CFG.glow = safeNum(val, 65, 0, 150) / 100; break;

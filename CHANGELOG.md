@@ -61,6 +61,24 @@ CPU / GPU reaction is no longer marked as beta.
   GPU load. A single busy reading does not count.
 - The effect ends when the readings stop. A broken reading is ignored; before, it could stop the pattern until a restart.
 
+### RGB sync (beta)
+
+- The bridge comes in its own package with its own copy of Python, `DOJUTSU-STUDIO-RGB-Bridge.zip`. Nothing needs to be
+  installed. `Autostart-On.bat` starts it with Windows, without a window; `Autostart-Off.bat` undoes this.
+- The devices get their own lighting back when the wallpaper pauses or closes, or when the sync is turned off. Before,
+  OpenRGB and WLED devices kept the last color, and Razer and SteelSeries devices kept it for about 15 seconds.
+- The Studio shows below the option whether the bridge runs and whether a program takes the colors.
+- New option *RGB brightness* (10 to 100 %) in the Studio, Lively and Wallpaper Engine.
+- OpenRGB, Synapse and SteelSeries GG can be opened and closed in any order. Before, the bridge stopped looking once it
+  had found one.
+- Razer keyboards and mice show the two eyes on their two halves.
+- With one wallpaper on each screen, the one you clicked last sets the colors. Before, the colors jumped between the two.
+- The LEDs flash at most three times per second, and less strongly with reduced motion.
+- While the eyes sleep in dual-eye mode, both keep their own color.
+- A slow device no longer delays the others, and a selection in the console window no longer stops the lights.
+- In the standalone window and the screen saver the LEDs follow without pauses. Before, the browser discarded the
+  bridge's answers there, so the page sent a color only every few seconds.
+
 ### Clicks and jutsu
 
 - Fast clicks no longer stop the picture while the shader of the next eye is compiled: the eye on screen stays until it is

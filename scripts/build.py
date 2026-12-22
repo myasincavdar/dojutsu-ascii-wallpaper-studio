@@ -21,10 +21,13 @@ The square Wallpaper Engine Workshop preview (wallpaper-engine/preview.gif) is r
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import json
 import re
 import shutil
 import sys
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -69,11 +72,29 @@ WINDOWS_ZIP_FILES = [
     ("dojutsu-studio/config.json", "dojutsu-studio/config.json"),
     ("rgb-bridge/dojutsu_rgb_bridge.py", "rgb-bridge/dojutsu_rgb_bridge.py"),
     ("rgb-bridge/Start-RGB-Bridge.bat", "rgb-bridge/Start-RGB-Bridge.bat"),
+    ("rgb-bridge/Autostart-On.bat", "rgb-bridge/Autostart-On.bat"),
+    ("rgb-bridge/Autostart-Off.bat", "rgb-bridge/Autostart-Off.bat"),
     ("rgb-bridge/README-RGB.md", "rgb-bridge/README-RGB.md"),
     ("gallery.html", "gallery.html"),
     ("LICENSE", "LICENSE"),
     ("NOTICE.md", "NOTICE.md"),
 ]
+
+# The RGB bridge with its own Python, for users of Lively and Wallpaper Engine who have no Python
+RGB_ZIP = "DOJUTSU-STUDIO-RGB-Bridge.zip"
+RGB_ZIP_FILES = [
+    ("rgb-bridge/Start-RGB-Bridge.bat", "Start-RGB-Bridge.bat"),
+    ("rgb-bridge/Autostart-On.bat", "Autostart-On.bat"),
+    ("rgb-bridge/Autostart-Off.bat", "Autostart-Off.bat"),
+    ("rgb-bridge/dojutsu_rgb_bridge.py", "dojutsu_rgb_bridge.py"),
+    ("rgb-bridge/README-RGB.md", "README-RGB.md"),
+    ("LICENSE", "LICENSE"),
+    ("NOTICE.md", "NOTICE.md"),
+]
+# "Windows embeddable package (64-bit)" of python.org. Its files are signed by the Python Software Foundation and packed
+# unchanged. To update it, copy the link and the SHA-256 from the release page of the new version.
+PYTHON_EMBED_URL = "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
+PYTHON_EMBED_SHA256 = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 
 # Wallpaper Engine Workshop preview: square GIF, <= 256x256, hard limit 1 MB (500 KB recommended)
 WE_PREVIEW_NAME = "preview.gif"
@@ -98,6 +119,7 @@ WE_CONDITIONS = {
     "nightStartHour": "dayNightMode.value == true",
     "sleepSeconds": "sleepMode.value == true",
     "audioSens": "audioReactive.value == true",
+    "rgbBrightness": "rgbSync.value == true",
 }
 
 # Wallpaper Engine shows no help text, so a label says what it needs to: its own FPS setting is the upper limit
@@ -483,6 +505,7 @@ def build_config_json(data: dict) -> dict:
             "nightStartHour": "0..23 hour when Night eye activates (when dayNightMode is true)",
             "clock12h": "true = 12-hour clock (9:41:05 PM), false = 24-hour clock (21:41:05)",
             "eyeGap": "25..75 spacing (%) between the eyes in dualEye mode (48 = default; higher for ultrawide/dual monitor)",
+            "rgbBrightness": "10..100 brightness (%) of the RGB sync",
             "audioSens": "25..200 sensitivity (%) of the audio reaction (100 = default); the volume does not matter",
             "sleepMode": "Auto-close eye and drop to 12 FPS after sleepSeconds of mouse inactivity",
             "availableEyes": [e["id"] for e in data["eyes"]],
@@ -831,6 +854,7 @@ def build_lively_properties(data: dict) -> dict:
             "help": "Send the eye colors to OpenRGB, Razer Chroma, SteelSeries GG or WLED through the local rgb-bridge (off by default). Beta: it works and is still being improved.",
             "value": False,
         },
+        "rgbBrightness": {"type": "slider", "text": "RGB brightness (%)", "help": "Brightness of the keyboard, mouse and LED colors", "value": 100, "min": 10, "max": 100, "step": 5},
         "density": {"type": "slider", "text": "Character size", "help": "Smaller means more characters and finer detail", "value": 12, "min": 8, "max": 20, "step": 1},
         "fps": {"type": "slider", "text": "FPS limit", "help": "60 is the smoothest; 30 or lower saves power", "value": 60, "min": 15, "max": 60, "step": 1},
         "glow": {"type": "slider", "text": "Glow", "help": "Soft glow behind the characters", "value": 65, "min": 0, "max": 100, "step": 1},
@@ -995,10 +1019,35 @@ def build_windows_zip() -> Path:
     return zip_path
 
 
+def python_embed_files(payload: bytes) -> list[tuple[bytes, str]]:
+    """The files of the embeddable Python, after a check that it is the expected download."""
+    digest = hashlib.sha256(payload).hexdigest()
+    check(digest == PYTHON_EMBED_SHA256, f"{PYTHON_EMBED_URL}: SHA-256 is {digest}, expected {PYTHON_EMBED_SHA256}")
+    with zipfile.ZipFile(io.BytesIO(payload)) as zf:
+        return [(zf.read(name), f"python/{name}") for name in zf.namelist()]
+
+
+def build_rgb_zip() -> Path:
+    cached = ROOT / ".build-cache" / PYTHON_EMBED_URL.rsplit("/", 1)[1]
+    if cached.exists():
+        python_files = python_embed_files(cached.read_bytes())
+    else:
+        with urllib.request.urlopen(PYTHON_EMBED_URL, timeout=60) as res:
+            payload = res.read()
+        python_files = python_embed_files(payload)
+        cached.parent.mkdir(exist_ok=True)
+        cached.write_bytes(payload)
+    zip_path = ROOT / RGB_ZIP
+    build_zip(zip_path, [(ROOT / src, arc) for src, arc in RGB_ZIP_FILES] + python_files)
+    return zip_path
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--windows-zip", action="store_true",
                     help=f"also package {WINDOWS_ZIP} (needs windows-standalone/DojutsuStudio.scr)")
+    ap.add_argument("--rgb-zip", action="store_true",
+                    help=f"also package {RGB_ZIP} (downloads the embeddable Python from python.org once)")
     args = ap.parse_args()
 
     data = parse_index_html()
@@ -1073,6 +1122,9 @@ def main() -> int:
     if args.windows_zip:
         win_zip = build_windows_zip()
         print(f"  -> {win_zip.name} ({win_zip.stat().st_size:,} bytes)")
+    if args.rgb_zip:
+        rgb_zip = build_rgb_zip()
+        print(f"  -> {rgb_zip.name} ({rgb_zip.stat().st_size:,} bytes)")
     return 0
 
 

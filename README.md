@@ -48,6 +48,7 @@ Downloads are on the [Releases](../../releases) page:
 - `DOJUTSU-STUDIO-Lively.zip`, or `DOJUTSU-STUDIO-Lively-Reactive.zip` if you want the audio and CPU effects (see below)
 - `DOJUTSU-STUDIO-WallpaperEngine.zip`
 - `DOJUTSU-STUDIO-Windows.zip`: screen saver and standalone window
+- `DOJUTSU-STUDIO-RGB-Bridge.zip`: bridge for the RGB keyboard and LED sync
 - a demo video and still images
 
 ## Eyes and jutsu
@@ -98,7 +99,7 @@ Every eye is listed in [The eyes](#the-eyes). You can try all of them in the [we
     spin, the glow and shock waves, voices and melody the flames, at any volume and with a sensitivity setting
   - reaction to CPU / GPU load above the usual level (Lively Reactive edition), and synthesized sound effects
   - RGB keyboard and LED sync through a local bridge (OpenRGB, Razer Chroma, SteelSeries GG, WLED), with the left and
-    right eye on the two halves of the keyboard (beta)
+    right eye on the two halves of the keyboard; the devices get their own lighting back when the wallpaper stops (beta)
   - character sets (ASCII, katakana, Braille, binary) and a high-contrast manga filter
   - 4K PNG snapshots and 6-second WebM clips, in 16:9 or 9:16 (browser and standalone window)
   - the frame on screen as text: plain `.txt` (characters by brightness), colored `.html` or `.ans` with ANSI colors
@@ -361,8 +362,10 @@ DOJUTSU.setPlaylist(['itachi-ms', 'sasuke-ems', 'rinnegan']);
 
 ## RGB keyboard and LED sync (optional)
 
-See [`rgb-bridge/README-RGB.md`](./rgb-bridge/README-RGB.md). The bridge listens on `127.0.0.1:17420`, needs Python 3.8
-or newer and no extra packages, and only accepts colors from the wallpaper itself.
+Download `DOJUTSU-STUDIO-RGB-Bridge.zip`, extract it, double-click `Start-RGB-Bridge.bat` and turn on *RGB keyboard / LED
+sync* in the wallpaper's settings. *RGB status* in the Studio shows whether it works. The package has its own copy of
+Python. The bridge listens on `127.0.0.1:17420` and only accepts colors from the wallpaper itself. Devices, options and
+starting it with Windows: [`rgb-bridge/README-RGB.md`](./rgb-bridge/README-RGB.md).
 
 ## Development
 

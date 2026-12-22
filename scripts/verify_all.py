@@ -32,6 +32,7 @@ import re
 import socket
 import socketserver
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -145,6 +146,8 @@ def run_static_checks() -> list[str]:
         WIN_DIR / "Install-ScreenSaver.bat",
         RGB_DIR / "dojutsu_rgb_bridge.py",
         RGB_DIR / "Start-RGB-Bridge.bat",
+        RGB_DIR / "Autostart-On.bat",
+        RGB_DIR / "Autostart-Off.bat",
         RGB_DIR / "README-RGB.md",
         ROOT / "gallery.html",
         ROOT / "index.html",
@@ -285,8 +288,8 @@ def run_static_checks() -> list[str]:
     assert "innerHTML" not in gallery_html, "Unexpected innerHTML usage in gallery.html"
     assert len(cfg["playlist"]) == EXPECTED_EYES, f"Expected {EXPECTED_EYES} eyes in config.json playlist, got {len(cfg['playlist'])}"
     assert len(cfg["_help"]["availableEyes"]) == EXPECTED_EYES
-    assert len(lprops) == 47 and len(r_props) == 50, f"Expected 47 (+3 Reactive) Lively props, got {len(lprops)} / {len(r_props)}"
-    assert len(we_props) == 47, f"Expected 47 WE props, got {len(we_props)}"
+    assert len(lprops) == 48 and len(r_props) == 51, f"Expected 48 (+3 Reactive) Lively props, got {len(lprops)} / {len(r_props)}"
+    assert len(we_props) == 48, f"Expected 48 WE props, got {len(we_props)}"
     assert len(lprops["singleEye"]["items"]) == EXPECTED_EYES + 1, "singleEye must have Auto + every eye"
     assert len(we_props["singleEye"]["options"]) == EXPECTED_EYES + 1
 
@@ -370,7 +373,7 @@ def run_static_checks() -> list[str]:
 
     notes.append(f"STATIC OK: {len(required)} required files | SHA-256 synced (studio <-> WE <-> 3 ZIPs) | no file > 100 MB")
     notes.append("COMPLIANCE OK: CSP active | 0 innerHTML | 0 prompt() | LICENSE+NOTICE shipped in every package")
-    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 47 (+3 Reactive) Lively & 47 WE props wired | {len(OPTIONAL_BOOLS)} optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
+    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 48 (+3 Reactive) Lively & 48 WE props wired | {len(OPTIONAL_BOOLS)} optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
     return notes
 
 
@@ -507,7 +510,7 @@ def run_security_checks() -> list[str]:
         for line in re.findall(r"pip install[^\n]*", text):
             assert "--require-hashes" in line, f"{wf.name}: unpinned pip install: {line}"
     release = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    for needle in ("SHA256SUMS.txt", "actions/attest-build-provenance@", "scripts/build.py --windows-zip", "--verify-tag"):
+    for needle in ("SHA256SUMS.txt", "actions/attest-build-provenance@", "--verify-tag"):
         assert needle in release, f"release.yml: missing {needle}"
     for wf_name in ("ci.yml", "release.yml"):
         assert "git status --porcelain" in (ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8"), (
@@ -519,10 +522,445 @@ def run_security_checks() -> list[str]:
             for src, arc in BUILD.WINDOWS_ZIP_FILES:
                 if not src.endswith(".scr"):
                     assert zf.read(arc) == (ROOT / src).read_bytes(), f"{win_zip.name}: {arc} is out of date"
+    # The bridge package with its own Python: only the file of python.org with the checksum in build.py is accepted
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("python.exe", b"x")
+    try:
+        BUILD.python_embed_files(buf.getvalue())
+        raise AssertionError("build.py accepts a Python package with another checksum")
+    except SystemExit:
+        pass
+    assert re.fullmatch(r"https://www\.python\.org/ftp/python/(3\.\d+\.\d+)/python-\1-embed-amd64\.zip", BUILD.PYTHON_EMBED_URL), BUILD.PYTHON_EMBED_URL
+    assert re.fullmatch(r"[0-9a-f]{64}", BUILD.PYTHON_EMBED_SHA256)
+    assert "scripts/build.py --windows-zip --rgb-zip" in release and release.count(BUILD.RGB_ZIP) == 3, "release.yml: checksums, provenance and upload must name the bridge package"
+    rgb_zip = ROOT / BUILD.RGB_ZIP
+    if rgb_zip.exists():   # only present after `build.py --rgb-zip` (release builds)
+        with zipfile.ZipFile(rgb_zip) as zf:
+            names = zf.namelist()
+            own = [arc for _, arc in BUILD.RGB_ZIP_FILES]
+            assert names[:len(own)] == own and all(re.fullmatch(r"python/[\w.-]+", n) for n in names[len(own):]), f"{rgb_zip.name} contents: {names}"
+            assert {"python/python.exe", "python/pythonw.exe", "python/LICENSE.txt"} <= set(names), f"{rgb_zip.name}: Python is incomplete"
+            for src, arc in BUILD.RGB_ZIP_FILES:
+                assert zf.read(arc) == (ROOT / src).read_bytes(), f"{rgb_zip.name}: {arc} is out of date"
     reqs = (ROOT / "requirements-ci.txt").read_text(encoding="utf-8")
     assert re.search(r"^pillow==\d", reqs, re.M) and "--hash=sha256:" in reqs
     notes.append("SECURITY OK (CI): actions pinned to SHAs | no persisted token | hash-checked pip | release checksums + provenance")
     return notes
+
+
+class RgbMocks:
+    """Stand-ins for Razer Chroma, SteelSeries GG, OpenRGB and WLED on free local ports. They record what they are sent."""
+
+    def __init__(self, folder: Path) -> None:
+        self.razer: list = []      # (method, path, body)
+        self.gg: list = []         # (path, body)
+        self.wled: list = []       # bodies of POST requests
+        self.orgb: list = []       # (packet id, data)
+        self.razer_result: dict = {}
+        self.gg_delay = 0.0
+        self.wled_state = {"on": False, "bri": 90, "ps": -1, "pl": -1, "seg": [{"id": 0, "col": [[1, 2, 3], [4, 5, 6], [7, 8, 9]], "fx": 5}]}
+        self.props = folder / "coreProps.json"
+        self.servers: dict = {}
+        self.orgb_conns: list = []
+        self.orgb_shown: list | None = None   # LED colors while the device is in custom mode
+        self.ports: dict = {}
+        mocks = self
+
+        class Http(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.0"
+
+            def log_message(self, *a) -> None:
+                pass
+
+            def _any(self) -> None:
+                raw = self.rfile.read(int(self.headers.get("Content-Length", "0") or 0))
+                body = json.loads(raw) if raw else None
+                self.send_reply(mocks.answer(self.server.kind, self.command, self.path, body, self.server.server_address[1]))
+
+            do_GET = do_POST = do_PUT = do_DELETE = _any
+
+            def send_reply(self, obj) -> None:
+                data = json.dumps(obj).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        self._http = Http
+
+    def answer(self, kind: str, method: str, path: str, body, port: int):
+        if kind == "razer":
+            self.razer.append((method, path, body))
+            if path == "/razer/chromasdk":
+                return {"sessionid": 1, "uri": f"http://localhost:{port}/chromasdk"}
+            return {"tick": 1} if path.endswith("/heartbeat") else {"result": self.razer_result.get(path.rsplit("/", 1)[-1], 0)}
+        if kind == "gg":
+            time.sleep(self.gg_delay)
+            self.gg.append((path, body))
+            return {}
+        if method == "POST":
+            self.wled.append(body)
+            return {"success": True}
+        return self.wled_state
+
+    def start(self, kind: str) -> None:
+        if kind == "orgb":
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            srv.bind(("127.0.0.1", self.ports.get(kind, 0)))
+            srv.listen(4)
+            self.ports[kind] = srv.getsockname()[1]
+            self.servers[kind] = srv
+            threading.Thread(target=self._orgb_loop, args=(srv,), daemon=True).start()
+            return
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", self.ports.get(kind, 0)), self._http)
+        srv.kind, srv.daemon_threads = kind, True
+        self.ports[kind] = srv.server_address[1]
+        self.servers[kind] = srv
+        threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        if kind == "gg":
+            self.props.write_text(json.dumps({"address": f"127.0.0.1:{self.ports[kind]}"}), encoding="utf-8")
+
+    def drop_orgb(self) -> None:
+        for conn in self.orgb_conns:
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            conn.close()
+        self.orgb_conns.clear()
+
+    def stop(self, kind: str) -> None:
+        srv = self.servers.pop(kind, None)
+        if srv is None:
+            return
+        if kind == "orgb":
+            srv.close()
+            self.drop_orgb()
+            return
+        srv.shutdown()
+        srv.server_close()
+
+    def stop_all(self) -> None:
+        for kind in list(self.servers):
+            self.stop(kind)
+
+    # A keyboard with 4 LEDs and two modes. "Breathing" (index 1) is active and has one color per LED.
+    ORGB_COLORS = [(9, 8, 7), (6, 5, 4), (3, 2, 1), (10, 11, 12)]
+
+    @staticmethod
+    def orgb_mode(name: bytes, value: int, color_mode: int) -> bytes:
+        return (struct.pack("<H", len(name) + 1) + name + b"\0" + struct.pack("<i", value)
+                + struct.pack("<11I", 7, 1, 9, 0, 100, 1, 2, 5, 80, 0, color_mode) + struct.pack("<H", 1) + bytes((1, 2, 3, 0)))
+
+    def orgb_controller(self) -> bytes:
+        def s(text: bytes) -> bytes:
+            return struct.pack("<H", len(text) + 1) + text + b"\0"
+        body = struct.pack("<i", 5) + s(b"Mock Keyboard") + s(b"v") + s(b"d") + s(b"1") + s(b"0001") + s(b"USB")
+        body += struct.pack("<Hi", 2, 0 if self.orgb_shown else 1) + self.orgb_mode(b"Direct", 0, 1) + self.orgb_mode(b"Breathing", 3, 1)
+        body += struct.pack("<H", 0) + struct.pack("<H", 4) + b"".join(s(b"Key") + struct.pack("<I", i) for i in range(4))
+        body += struct.pack("<H", 4) + b"".join(bytes((*c, 0)) for c in (self.orgb_shown or self.ORGB_COLORS))
+        return struct.pack("<I", len(body) + 4) + body
+
+    def _orgb_loop(self, srv: socket.socket) -> None:
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except OSError:
+                return
+            self.orgb_conns.append(conn)
+            threading.Thread(target=self._orgb_serve, args=(conn,), daemon=True).start()
+
+    def _orgb_serve(self, conn: socket.socket) -> None:
+        try:
+            stream = conn.makefile("rb")
+            while True:
+                hdr = stream.read(16)
+                if len(hdr) < 16:
+                    return
+                _, dev, pid, length = struct.unpack("<4sIII", hdr)
+                data = stream.read(length)
+                reply = {40: struct.pack("<I", 3), 0: struct.pack("<I", 1)}.get(pid) or (self.orgb_controller() if pid == 1 else None)
+                if reply is not None:
+                    conn.sendall(struct.pack("<4sIII", b"ORGB", dev, pid, len(reply)) + reply)
+                elif pid != 50:
+                    self.orgb.append((pid, data))
+                    if pid == 1101:
+                        self.orgb_shown = None
+                    elif pid == 1100 or self.orgb_shown:
+                        self.orgb_shown = [(50, 50, 50)] * 4
+        except (OSError, ValueError):
+            pass
+
+
+def run_rgb_bridge_checks() -> list[str]:
+    """The RGB bridge against stand-ins for every supported program. No real device is used."""
+    import tempfile
+    spec = importlib.util.spec_from_file_location("dojutsu_rgb_bridge_dev", RGB_DIR / "dojutsu_rgb_bridge.py")
+    assert spec is not None and spec.loader is not None
+    br = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(br)
+    RED, BLUE, GREEN = [200, 0, 0], [0, 0, 200], [0, 200, 0]
+    good: dict[str, bool] = {}
+    # Shorter waits than in real use, so that the checks take seconds
+    for cls in (br.OpenRGBBackend, br.RazerChromaBackend, br.SteelSeriesBackend):
+        cls.RETRY_S = 0.3
+    br.RazerChromaBackend.MISSING_S = 0.8
+    br.RGBBridgeState.SOURCE_HOLD_S = 0.6
+    br.RGBBridgeState.IDLE_RELEASE_S = 1.2
+
+    def until(cond, sec: float = 6.0) -> bool:
+        end = time.monotonic() + sec
+        while time.monotonic() < end:
+            if cond():
+                return True
+            time.sleep(0.02)
+        return bool(cond())
+
+    class Rig:
+        """A bridge and its stand-ins; send() acts as the wallpaper"""
+
+        def __init__(self, *kinds: str, backend: str = "auto", wled: bool = False) -> None:
+            self.dir = tempfile.TemporaryDirectory()
+            self.m = RgbMocks(Path(self.dir.name))
+            for kind in ("razer", "orgb"):   # reserve a port, so that a program can start later
+                self.m.start(kind)
+                self.m.stop(kind)
+            for kind in kinds:
+                self.m.start(kind)
+            self.st = br.RGBBridgeState(argparse.Namespace(
+                port=0, backend=backend, openrgb_host="127.0.0.1", openrgb_port=self.m.ports["orgb"],
+                wled=f"http://127.0.0.1:{self.m.ports['wled']}" if wled else "", brightness=1.0, preview=False, quiet=True))
+            # Nothing is contacted before the first color, so the addresses can be set now
+            self.st.razer.endpoint = f"http://localhost:{self.m.ports['razer']}/razer/chromasdk"
+            self.st.steelseries.props_path = str(self.m.props)
+
+        def send(self, main=RED, **more) -> dict:
+            return self.st.handle_packet({"id": "a", "main": main, "hot": [255, 255, 255], "ts": time.time() * 1000, **more}, wait_hw=False)
+
+        def stream(self, sec: float, main=RED, cond=None, **more) -> bool:
+            end = time.monotonic() + sec
+            while time.monotonic() < end:
+                self.send(main, **more)
+                if cond and cond():
+                    return True
+                time.sleep(0.05)
+            return cond is None
+
+        def close(self) -> None:
+            self.st.close()
+            self.m.stop_all()
+            self.dir.cleanup()
+
+    def razer_colors(m: RgbMocks, dev: str = "mouse") -> list:
+        return [b for meth, p, b in m.razer if meth == "PUT" and p.endswith("/" + dev)]
+
+    def gg_events(m: RgbMocks) -> list:
+        return [b["data"]["frame"] for p, b in m.gg if p == "/game_event"]
+
+    def last(items: list, default=None):
+        return items[-1] if items else default
+
+    def late_start() -> None:
+        # Programs that start later are found, in both orders; nothing is touched before the wallpaper sends a color
+        for first, second in (("gg", "razer"), ("razer", "gg")):
+            rig = Rig(first)
+            time.sleep(0.3)
+            good[f"no device is touched before the first color ({first})"] = not rig.m.razer and not rig.m.gg
+            seen = {"gg": lambda: bool(gg_events(rig.m)), "razer": lambda: bool(razer_colors(rig.m))}
+            ok = rig.stream(4, cond=seen[first])
+            rig.m.start(second)
+            good[f"{second} opened after {first} is found"] = ok and rig.stream(5, cond=seen[second])
+            rig.m.razer.clear(), rig.m.gg.clear()
+            rig.stream(0.4, GREEN)
+            good[f"both keep getting colors ({first} first)"] = seen["gg"]() and seen["razer"]()
+            rig.close()
+
+    def openrgb_later() -> None:
+        # OpenRGB opened later takes over and the others get their own lighting back; when it closes, they are used again
+        rig = Rig("gg", "razer")
+        rig.stream(4, cond=lambda: gg_events(rig.m) and razer_colors(rig.m))
+        rig.m.start("orgb")
+        took = rig.stream(5, cond=lambda: any(p == 1050 for p, _ in rig.m.orgb) and ("DELETE", "/chromasdk", None) in rig.m.razer
+                          and any(p == "/stop_game" for p, _ in rig.m.gg))
+        rig.m.stop("orgb"), rig.m.razer.clear(), rig.m.gg.clear()
+        good["OpenRGB takes over and hands back"] = took and rig.stream(5, GREEN, cond=lambda: gg_events(rig.m) and razer_colors(rig.m))
+        rig.close()
+
+    def hand_back() -> None:
+        # Handing the lights back: on a release message, when the colors stop, and when the bridge ends
+        rig = Rig("orgb", "wled", wled=True)
+        mode = struct.pack("<I", 8 + len(rig.m.orgb_mode(b"Breathing", 3, 1))) + struct.pack("<i", 1) + rig.m.orgb_mode(b"Breathing", 3, 1)
+        leds = struct.pack("<IH", 6 + 16, 4) + b"".join(bytes((*c, 0)) for c in rig.m.ORGB_COLORS)
+        restored = lambda: rig.m.orgb[-2:] == [(1101, mode), (1050, leds)]
+        wled_back = lambda: bool(rig.m.wled) and rig.m.wled[-1].get("on") is False and rig.m.wled[-1]["seg"][0]["col"][0] == [1, 2, 3]
+        lit = lambda: any(p == 1050 for p, _ in rig.m.orgb) and bool(rig.m.wled) and rig.m.wled[-1].get("on") is True
+        rig.stream(4, cond=lit)
+        good["custom mode before the first color"] = [p for p, _ in rig.m.orgb][:2] == [1100, 1050]
+        late = time.time() * 1000 - 50
+        rig.st.handle_packet({"id": "a", "release": True, "ts": time.time() * 1000}, wait_hw=False)
+        rig.send(ts=late)   # was on its way when the wallpaper let go
+        good["release message: OpenRGB mode, LED colors and WLED"] = until(lambda: restored() and wled_back())
+        time.sleep(0.3)
+        good["a late color does not take the lights again"] = restored() and wled_back()
+        rig.m.orgb.clear()
+        rig.stream(4, cond=lambda: any(p == 1050 for p, _ in rig.m.orgb))
+        rig.m.drop_orgb(), rig.m.orgb.clear()   # OpenRGB closes the connection while the devices show our colors
+        rig.stream(4, GREEN, cond=lambda: any(p == 1050 for p, _ in rig.m.orgb))
+        rig.st.handle_packet({"id": "a", "release": True, "ts": time.time() * 1000}, wait_hw=False)
+        good["the first mode is kept over a reconnect"] = until(restored)
+        rig.m.orgb.clear(), rig.m.wled.clear()
+        good["colors after a release work again"] = rig.stream(4, GREEN, cond=lit)
+        good["colors that stop hand the lights back"] = until(lambda: restored() and wled_back(), 4)
+        rig.m.orgb.clear(), rig.m.wled.clear()
+        rig.stream(4, cond=lit)
+        rig.st.close()
+        good["the end of the bridge hands the lights back"] = restored() and wled_back()
+        rig.close()
+        rig = Rig("gg", "razer")
+        rig.stream(4, cond=lambda: gg_events(rig.m) and razer_colors(rig.m))
+        rig.st.handle_packet({"id": "a", "release": True, "ts": time.time() * 1000}, wait_hw=False)
+        good["release message: Razer and SteelSeries"] = until(lambda: last(rig.m.razer, " ")[0] == "DELETE" and last(rig.m.gg, " ")[0] == "/stop_game")
+        rig.m.razer.clear(), rig.m.gg.clear()
+        good["Razer and SteelSeries after a release"] = rig.stream(4, GREEN, cond=lambda: gg_events(rig.m) and razer_colors(rig.m))
+
+        # Two wallpapers: one of them controls the lights, the one that was used last
+        rig.m.gg.clear()
+        now_ms = time.time() * 1000
+        states = {"a": set(), "b": set()}
+        for _ in range(12):
+            states["a"].add(rig.send(RED, used=now_ms - 5000)["state"])
+            states["b"].add(rig.send(BLUE, id="b", used=now_ms - 9000)["state"])
+            time.sleep(0.04)
+        mains = [f["main-color"] for f in gg_events(rig.m)]
+        good["two wallpapers do not alternate"] = "other" in states["b"] and "other" not in states["a"] and all(c["blue"] == 0 for c in mains)
+        rig.m.gg.clear()
+        for _ in range(12):
+            rig.send(RED, used=now_ms - 5000)
+            rig.send(BLUE, id="b", used=now_ms - 100)
+            time.sleep(0.04)
+        mains = [f["main-color"] for f in gg_events(rig.m)]
+        good["the wallpaper used last takes over"] = bool(mains) and mains[-1]["blue"] == 200 and sum(c["red"] == 200 for c in mains) <= 1
+        good["the other one follows when it stops"] = rig.stream(3, RED, cond=lambda: last(gg_events(rig.m), {"main-color": {"red": 0}})["main-color"]["red"] == 200)
+        good["a time in the future gives no lasting right"] = (rig.send(BLUE, id="b", used=9e15)["state"] != "other" and time.sleep(0.05) is None
+                                                              and rig.send(RED, used=time.time() * 1000 + 1)["state"] != "other")
+        rig.close()
+
+    def razer() -> None:
+        # Razer: left and right half, error results, no repeated requests, a slow program does not delay the others
+        rig = Rig("gg", "razer")
+        rig.stream(3, RED, dual=True, rightMain=BLUE, cond=lambda: razer_colors(rig.m) and razer_colors(rig.m, "keyboard") and razer_colors(rig.m, "chromalink"))
+        none = {"effect": "", "param": [[0] * 7] * 9}
+        kb, ms = last(razer_colors(rig.m, "keyboard"), none), last(razer_colors(rig.m), none)
+        good["Razer keyboard halves"] = kb["effect"] == "CHROMA_CUSTOM" and len(kb["param"]) == 6 and all(row == [200] * 11 + [200 << 16] * 11 for row in kb["param"])
+        good["Razer mouse halves"] = (ms["effect"] == "CHROMA_CUSTOM2" and [len(r) for r in ms["param"]] == [7] * 9 and ms["param"][2][0] == ms["param"][2][3] == 200
+                                      and ms["param"][2][6] == ms["param"][7][3] == 200 << 16)
+        good["other Razer devices get the main color"] = last(razer_colors(rig.m, "headset")) == {"effect": "CHROMA_STATIC", "param": {"color": 200}}
+        rig.m.razer.clear()
+        rig.stream(0.6, RED, dual=True, rightMain=BLUE)
+        good["an unchanged color is not sent again"] = len([1 for m, _, _ in rig.m.razer if m == "PUT"]) == 0
+        rig.m.razer_result = {"headset": 1168, "keypad": 1168}
+        rig.m.razer.clear()
+        for i in range(24):
+            rig.send([10 + i * 8, 0, 0])
+            time.sleep(0.05)
+        good["a missing Razer device does not end the session"] = len(razer_colors(rig.m)) > len(razer_colors(rig.m, "headset")) > 0 and all(m == "PUT" for m, _, _ in rig.m.razer)
+        rig.m.razer_result = {d: 1168 for d in ("keyboard", "mouse", "mousepad", "headset", "keypad", "chromalink")}
+        failed = rig.stream(4, GREEN, cond=lambda: any(m == "DELETE" for m, _, _ in rig.m.razer))
+        rig.m.razer_result = {}
+        rig.m.razer.clear()
+        good["refused colors open a new Razer session"] = failed and rig.stream(3, RED, cond=lambda: rig.st.razer.connected and razer_colors(rig.m))
+        rig.m.gg_delay = 0.4
+        rig.m.razer.clear(), rig.m.gg.clear()
+        for i in range(40):
+            rig.send([100 + i * 3, 0, 0])
+            time.sleep(0.05)
+        good["a slow program does not delay the others"] = len(razer_colors(rig.m)) > 2 * len(gg_events(rig.m)) > 0
+        rig.m.gg_delay = 0.0
+        rig.close()
+
+    def colors() -> None:
+        # Flashes, brightness and the colors of a sleeping pair
+        lum = lambda c: sum(w * ((v / 255 / 12.92) if v / 255 <= 0.04045 else ((v / 255 + 0.055) / 1.055) ** 2.4) for w, v in zip((0.2126, 0.7152, 0.0722), c))
+        most = 0
+        for name, period in (("flash", 2), ("lightning", 2), ("bass", 4), ("flash", 3)):
+            lim, low, up, rises = br.FlashLimiter(), 9.0, False, []
+            for k in range(120):
+                on = (k % period) < period / 2
+                c, _ = br.compute_frame_colors({"main": [120, 0, 0], "hot": [255, 220, 200], name: 1.0 if on else 0.0}, 1.0, lim, k / 12)
+                v = lum(c)
+                if up and v < low:
+                    up = False
+                    low = v
+                low = min(low, v) if not up else low
+                if not up and v > low + 0.1:
+                    rises.append(k / 12)
+                    up, low = True, v - 0.05
+            most = max(most, max(sum(1 for r in rises if s <= r < s + 1) for s in rises) if rises else 0)
+        good["at most three flashes per second"] = 1 <= most <= 3
+        one, _ = br.compute_frame_colors({"main": [120, 0, 0], "hot": [255, 220, 200], "flash": 1.0}, 1.0, br.FlashLimiter(), 0.0)
+        good["a single flash keeps its strength"] = one[1] > 100
+        half, _ = br.compute_frame_colors({"main": [200, 100, 0], "level": 0.5}, 1.0)
+        odd = [br.compute_frame_colors({"main": [200, 100, 0], "level": v}, 1.0)[0] for v in ("x", None, float("nan"), 7, True)]
+        good["brightness from the wallpaper"] = half == (100, 50, 0) and all(c == (200, 100, 0) for c in odd)
+        dim = br.compute_frame_colors({"main": RED, "deep": [100, 0, 0], "dual": True, "rightMain": BLUE, "rightDeep": [0, 0, 100], "asleep": True}, 1.0)
+        good["a sleeping pair keeps two colors"] = dim[0][0] > 0 and dim[0][2] == 0 and dim[1][2] > 0 and dim[1][0] == 0
+
+    def page() -> None:
+        # What the page is told, the exact Origin in the answer, and the stop request
+        rig = Rig()
+        quits: list = []
+        srv = br.ReusableTCPServer(("127.0.0.1", 0), br.make_handler(rig.st, on_quit=lambda: quits.append(1)))
+        threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+
+        def call(path: str, origin: str | None, body: dict) -> tuple[int, dict, str | None]:
+            req = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}{path}", data=json.dumps(body).encode("utf-8"), method="POST",
+                                         headers={"Content-Type": "text/plain", **({"Origin": origin} if origin else {})})
+            try:
+                with urllib.request.urlopen(req, timeout=5) as res:
+                    return res.status, json.loads(res.read()), res.headers.get("Access-Control-Allow-Origin")
+            except urllib.error.HTTPError as exc:
+                return exc.code, {}, exc.headers.get("Access-Control-Allow-Origin")
+
+        pkt = lambda: {"id": "a", "main": RED, "ts": time.time() * 1000}
+        good["the exact Origin comes back"] = all(call("/rgb", o, pkt())[2] == o for o in ("file://", "null", "https://AbC.localhost", "http://127.0.0.1:8080"))
+        status, reply, _ = call("/rgb", "null", pkt())
+        good["the page is told: searching"] = status == 200 and set(reply) == {"ok", "stale", "state"} and reply["state"] == "searching"
+        rig.m.start("gg")
+        rig.stream(4, cond=lambda: gg_events(rig.m))
+        good["the page is told: connected, other"] = (until(lambda: call("/rgb", "null", pkt())[1].get("state") == "connected")
+                                                     and call("/rgb", "null", {**pkt(), "id": "b"})[1]["state"] == "other")
+        good["pages cannot stop the bridge"] = call("/quit", "null", {})[0] == 403 and call("/quit", "http://127.0.0.1:8080", {})[0] == 403 and not quits
+        good["a local tool can stop the bridge"] = call("/quit", None, {})[0] == 200 and until(lambda: quits == [1], 2)
+        srv.shutdown()
+        srv.server_close()
+        rig.close()
+
+        # Start with Windows: full paths in quotes, the windowless Python, other options kept
+        cmd = br.autostart_command(r"C:\My Apps\py\python.exe", r"C:\My Apps\dojutsu_rgb_bridge.py", ["--backend", "auto", "--preview", "--autostart", "on", "--wled", "http://192.168.1.50"], lambda p: True)
+        good["autostart command"] = cmd == r'"C:\My Apps\py\pythonw.exe" "C:\My Apps\dojutsu_rgb_bridge.py" --quiet --backend auto --wled http://192.168.1.50'
+
+        # The real program: a second start says so and ends, --stop ends the first one
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = str(probe.getsockname()[1])
+        run = lambda *a: subprocess.run([sys.executable, str(RGB_DIR / "dojutsu_rgb_bridge.py"), "--port", port, *a], capture_output=True, text=True, timeout=20)
+        first = subprocess.Popen([sys.executable, str(RGB_DIR / "dojutsu_rgb_bridge.py"), "--port", port, "--backend", "preview", "--quiet"])
+        try:
+            until(lambda: br.running_bridge(int(port)), 10)
+            again, silent, stop = run("--backend", "preview"), run("--backend", "preview", "--quiet"), run("--stop")
+            good["a second start"] = again.returncode == 1 and "already running" in again.stdout and silent.returncode == 0
+            good["--stop ends a running bridge"] = stop.returncode == 0 and "stopped" in stop.stdout and first.wait(10) == 0
+        finally:
+            if first.poll() is None:
+                first.kill()
+
+    groups = (late_start, openrgb_later, hand_back, razer, colors, page)
+    with concurrent.futures.ThreadPoolExecutor(len(groups)) as pool:
+        for done in [pool.submit(g) for g in groups]:
+            done.result()
+    assert all(good.values()), f"RGB bridge: {[k for k, v in good.items() if not v]}"
+    return [f"RGB BRIDGE OK: {len(good)} checks with stand-ins | late start of every program | two wallpapers | lights handed back | Razer halves and errors | flash limit | page status | stop and autostart"]
 
 
 def start_mock_openrgb_and_bridge():
@@ -996,7 +1434,8 @@ def run_runtime_checks() -> list[str]:
             assert all(r.get("ok") for r in burst_results)
             delta_ok = rgb_state.packets - base_pkts
             delta_stale = rgb_state.dropped_stale - base_stale
-            assert delta_ok + delta_stale == 21, f"Lost packet under concurrency: ok={delta_ok}, stale={delta_stale}"
+            assert delta_ok + delta_stale == 21, f"Lost packet under concurrency: ok={delta_ok}, stale={delta_stale}, " \
+                f"states {[r.get('state') for r in [r_hi, *burst_results]]}"
             assert delta_stale >= 10, f"Expected >=10 stale packets dropped, got {delta_stale}"
             assert rgb_state.last_eye != "stale-eye", "Stale packet overwrote newer RGB state!"
 
@@ -1106,7 +1545,7 @@ def run_runtime_checks() -> list[str]:
               return { batchDualOk, batchGlowOk, batchJutsuOk, wePaused, weResumed, livelyPaused, livelyResumed, stereoOk };
             }""")
             assert all(host_res.values()), f"Lively/WE deep integration check failed: {host_res}"
-            notes.append("HOOKS OK: 50 Lively + 47 WE props | batch precedence | WE & Lively pause/resume stops the loop | WE stereo audio")
+            notes.append("HOOKS OK: 51 Lively + 48 WE props | batch precedence | WE & Lively pause/resume stops the loop | WE stereo audio")
 
             # ---- Test E3: 4K desktop and mobile PNG export, canvas restored afterwards ----
             export_res = page.evaluate("""() => {
@@ -1365,7 +1804,7 @@ def run_runtime_checks() -> list[str]:
                 assert res.headers.get("Access-Control-Allow-Origin") is None, "Bridge status must not be CORS-readable"
             req = urllib.request.Request(rgb_url, data=b'{"main":[1,2,3]}', method="POST", headers={"Content-Type": "text/plain", "Origin": "null"})
             with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
-                assert set(json.loads(res.read().decode("utf-8"))) == {"ok", "stale"}, "Browser POST response leaks bridge details"
+                assert set(json.loads(res.read().decode("utf-8"))) == {"ok", "stale", "state"}, "Browser POST response leaks bridge details"
             bridge_mod_check = importlib.util.module_from_spec(importlib.util.spec_from_file_location("b2", RGB_DIR / "dojutsu_rgb_bridge.py"))
             importlib.util.spec_from_file_location("b2", RGB_DIR / "dojutsu_rgb_bridge.py").loader.exec_module(bridge_mod_check)
             assert not bridge_mod_check.is_allowed_origin("null", frozenset(), allow_null=False), "--strict-origin must refuse null"
@@ -2122,6 +2561,70 @@ def run_runtime_checks() -> list[str]:
             notes.append(f"AUDIO OK: {len(good)} checks | same beats from x0.03 to x6 volume | steady bass, silence, hiss, stalled and broken feeds | load smoothed, constant load ignored")
             kctx.close()
 
+            # ---- Test M: RGB sync in the page (packets, status line, handing the lights back, file:// pages) ----
+            kctx, kp = k_page(640, 360)
+            rgb = kp.evaluate("""async () => { const D = DOJUTSU, S = D.state, calls = [], out = {}, wait = (ms) => new Promise(r => setTimeout(r, ms));
+              let state = 'connected', down = false; const real = window.fetch;
+              window.fetch = (u, o) => { if(!o || !o.body) return real(u, o); calls.push(Object.assign({url: u, keep: !!o.keepalive}, JSON.parse(o.body)));
+                return down ? Promise.reject(new TypeError('refused')) : Promise.resolve({ok: true, json: () => Promise.resolve(state === null ? {ok: true, stale: false} : {ok: true, stale: false, state})}); };
+              const run = async (n = 2) => { for(let i = 0; i < n; i++){ await wait(90); D.step(1 / 60); } await wait(5); }, last = () => calls[calls.length - 1];
+              const row = document.getElementById('rgb-row'), hint = document.getElementById('rgb-hint'), text = () => row.offsetHeight ? document.getElementById('v-rgb').textContent : null;
+              const url = 'http://127.0.0.1:17999/rgb'; D.resetDefaults(); D.openConfig(true); await run(); out.off = [calls.length, text()];
+              D.applyConfig({rgbSync: true, rgbBridgeUrl: url, dualEye: true, secondEye: 'sasuke-rinnegan', atmosphere: 'none'}); D.step(0.05); await run(3); const p = out.packet = last(); out.on = text(); out.hintOn = hint.offsetHeight;
+              for(const s of ['searching', 'other', 'preview', null]){ state = s; await run(3); (out.texts = out.texts || []).push([text(), hint.offsetHeight > 0]); }
+              state = 'connected'; const slider = document.getElementById('rng-rgblevel'); slider.value = 40; slider.oninput({target: slider}); await run(3); out.level = [last().level, D.cfg.rgbBrightness, document.getElementById('v-rgblevel').textContent];
+              const used = last().used; await wait(20); document.querySelector('canvas').dispatchEvent(new PointerEvent('pointerdown', {clientX: 5, clientY: 5, bubbles: true})); await run(3); out.used = last().used > used;
+              S.flash = 1; D.pushRgbSync(); await wait(90); out.flash = calls.slice(-1)[0].flash;
+              // Every way in which the wallpaper stops hands the lights back once, and colors follow when it goes on
+              const pause = (v) => window.livelyWallpaperPlaybackChanged({IsPaused: v}); await run(); let n = calls.length; pause(true); await wait(5); out.pause = [calls.length - n, last().release, last().id === p.id, last().keep, last().url === url];
+              n = calls.length; pause(true); await wait(5); out.pauseTwice = calls.length - n; pause(false); await run(3); out.goesOn = !last().release && last().main.length === 3;
+              n = calls.length; D.applyConfig({rgbBridgeUrl: 'http://127.0.0.1:17998/rgb'}); await wait(5); out.moved = calls.slice(n).some(c => c.release && c.url === url); await run(3); out.movedOn = last().url;
+              n = calls.length; const box = document.getElementById('chk-rgb'); box.checked = false; box.onchange({target: box}); await run(3); out.turnedOff = [calls.length - n, last().release, text()];
+              D.applyConfig({rgbSync: true}); await run(3); n = calls.length; D.resetDefaults(); await run(2); out.reset = [calls.length - n, last().release, D.cfg.rgbSync]; D.applyConfig({rgbBridgeUrl: url});
+              // Without a bridge: the status says so, no release is sent, and it is found again within seconds
+              down = true; D.applyConfig({rgbSync: true}); await run(3); out.down = [text(), hint.offsetHeight > 0]; n = calls.length; D.applyConfig({rgbSync: false}); await wait(5); out.downOff = calls.length - n;
+              // The clock runs ahead here, so 30 s without a bridge take about a second
+              const clock = performance.now.bind(performance); let ahead = 0; performance.now = () => clock() + ahead; const skip = async (ms) => { for(let k = 0; k < ms; k += 100){ ahead += 100; D.step(1 / 60); await wait(0); } };
+              D.applyConfig({rgbSync: true}); let seen = calls.length, at = 0; out.gaps = []; for(let k = 0; k < 300; k++){ await skip(100); if(calls.length > seen){ out.gaps.push((k - at) / 10); at = k; seen = calls.length; } }
+              down = false; await skip(5200); await run(3); out.back = text(); performance.now = clock;
+              // Closing the page hands the lights back too
+              n = calls.length; dispatchEvent(new Event('pagehide')); await wait(5); out.closed = [calls.length - n, last().release, last().keep]; window.fetch = real; return out; }""")
+            kctx.close()
+            kctx, kp = k_page(640, 360)
+            kp.emulate_media(reduced_motion="reduce")
+            calm = kp.evaluate("() => { const D = DOJUTSU; let pkt; D.on('rgbFrame', p => { pkt = p; }); D.state.flash = 1; D.state.lightning = 1; D.pushRgbSync(); return [pkt.flash, pkt.lightning]; }")
+            kctx.close()
+            # Pages opened from disk through the real bridge: a browser compares the allowed Origin letter by letter, and the
+            # standalone window and the screen saver use a flag that changes this Origin
+            files = {}
+            for flag in ([], ["--allow-file-access-from-files"]):
+                own = p.chromium.launch(**{**launch_kwargs, "args": [*launch_kwargs.get("args", []), *flag]})
+                fp = own.new_page()
+                fp.goto((ROOT / "dojutsu-studio" / "index.html").as_uri())
+                fp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                files["flag" if flag else "plain"] = fp.evaluate("""async (url) => { const D = DOJUTSU; D.applyConfig({rgbSync: true, rgbBridgeUrl: url}); const t = performance.now();
+                  while(D._stats().rgbSent < 3 && performance.now() - t < 8000) await new Promise(r => setTimeout(r, 50)); D.openConfig(true); await new Promise(r => setTimeout(r, 300)); return [D._stats().rgbSent >= 3, document.getElementById('v-rgb').textContent]; }""", rgb_url)
+                own.close()
+            pk = rgb["packet"]
+            good = {
+                "off: no request, no status": rgb["off"] == [0, None],
+                "packet": len(pk["id"]) >= 8 and pk["used"] > 1e12 and pk["level"] == 1 and pk["rightDeep"] != pk["deep"] and pk["dual"] is True,
+                "status texts": rgb["on"] == "connected" and rgb["hintOn"] == 0 and rgb["texts"] == [["no RGB program found", True], ["set by another wallpaper", False], ["console preview only", False], ["connected", False]],
+                "brightness": rgb["level"] == [0.4, 40, "40%"],
+                "a click marks this wallpaper as used": rgb["used"],
+                "flash": rgb["flash"] > 0.5 and 0 < calm[0] <= 0.3 and 0 < calm[1] <= 0.3,
+                "pause hands the lights back once": rgb["pause"] == [1, True, True, True, True] and rgb["pauseTwice"] == 0 and rgb["goesOn"],
+                "another address": rgb["moved"] and rgb["movedOn"] == "http://127.0.0.1:17998/rgb",
+                "off hands the lights back": rgb["turnedOff"] == [1, True, None],
+                "resetting the settings hands the lights back": rgb["reset"] == [1, True, False],
+                "closing hands the lights back": rgb["closed"] == [1, True, True],
+                "no bridge": rgb["down"] == ["bridge not running", True] and rgb["downOff"] == 0 and len(rgb["gaps"]) >= 6 and 4.5 < max(rgb["gaps"]) < 5.6 and rgb["back"] == "connected",
+                "pages from disk": files == {"plain": [True, "connected"], "flag": [True, "connected"]},
+            }
+            assert all(good.values()), f"RGB sync in the page: {[k for k, v in good.items() if not v]}\n{rgb}\n{calm}\n{files}"
+            assert not kerrors, f"Console errors during RGB sync: {kerrors}"
+            notes.append(f"RGB SYNC OK: {len(good)} checks | status line | brightness | lights handed back on pause, off and another address | found again within 5 s | file:// pages with and without the launcher's flag")
+
             # ---- Test F: gallery.html ----
             gctx = browser.new_context(viewport={"width": 1280, "height": 800})
             gpage = gctx.new_page()
@@ -2178,6 +2681,7 @@ def main() -> int:
 
     all_notes = run_static_checks()
     all_notes.extend(run_security_checks())
+    all_notes.extend(run_rgb_bridge_checks())
     if not args.static_only:
         all_notes.extend(run_runtime_checks())
 

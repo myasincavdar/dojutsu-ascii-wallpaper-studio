@@ -460,6 +460,15 @@
     "help": "Send the eye colors to OpenRGB, Razer Chroma, SteelSeries GG or WLED through the local rgb-bridge (off by default). Beta: it works and is still being improved.",
     "value": false
   },
+  "rgbBrightness": {
+    "type": "slider",
+    "text": "RGB brightness (%)",
+    "help": "Brightness of the keyboard, mouse and LED colors",
+    "value": 100,
+    "min": 10,
+    "max": 100,
+    "step": 5
+  },
   "density": {
     "type": "slider",
     "text": "Character size",

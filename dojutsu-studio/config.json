@@ -50,6 +50,7 @@
   "systemStress": false,
   "soundFx": false,
   "rgbSync": false,
+  "rgbBrightness": 100,
   "rgbBridgeUrl": "http://127.0.0.1:17420/rgb",
   "favorites": [],
   "dualPairs": [],
@@ -322,6 +323,7 @@
     "nightStartHour": "0..23 hour when Night eye activates (when dayNightMode is true)",
     "clock12h": "true = 12-hour clock (9:41:05 PM), false = 24-hour clock (21:41:05)",
     "eyeGap": "25..75 spacing (%) between the eyes in dualEye mode (48 = default; higher for ultrawide/dual monitor)",
+    "rgbBrightness": "10..100 brightness (%) of the RGB sync",
     "audioSens": "25..200 sensitivity (%) of the audio reaction (100 = default); the volume does not matter",
     "sleepMode": "Auto-close eye and drop to 12 FPS after sleepSeconds of mouse inactivity",
     "availableEyes": [

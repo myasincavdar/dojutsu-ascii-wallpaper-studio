@@ -12,6 +12,8 @@ DOJUTSU-STUDIO-Lively-Reactive.zip
 DOJUTSU-STUDIO-WallpaperEngine.zip
 *.zip.tmp
 DOJUTSU-STUDIO-Windows.zip
+DOJUTSU-STUDIO-RGB-Bridge.zip
+.build-cache/
 SHA256SUMS.txt
 
 # Windows screen saver binary (windows-standalone/build-scr.bat) -> attached to every GitHub Release

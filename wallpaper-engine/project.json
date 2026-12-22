@@ -1096,8 +1096,20 @@
         "type": "bool",
         "value": false
       },
-      "density": {
+      "rgbBrightness": {
         "order": 137,
+        "text": "RGB brightness (%)",
+        "type": "slider",
+        "value": 100,
+        "min": 10,
+        "max": 100,
+        "step": 5,
+        "fraction": false,
+        "editable": true,
+        "condition": "rgbSync.value == true"
+      },
+      "density": {
+        "order": 138,
         "text": "Character size",
         "type": "slider",
         "value": 12,
@@ -1108,7 +1120,7 @@
         "editable": true
       },
       "fps": {
-        "order": 138,
+        "order": 139,
         "text": "FPS limit (up to Wallpaper Engine's FPS)",
         "type": "slider",
         "value": 60,
@@ -1119,7 +1131,7 @@
         "editable": true
       },
       "glow": {
-        "order": 139,
+        "order": 140,
         "text": "Glow",
         "type": "slider",
         "value": 65,
@@ -1130,7 +1142,7 @@
         "editable": true
       },
       "spinSpeed": {
-        "order": 140,
+        "order": 141,
         "text": "Spin speed %",
         "type": "slider",
         "value": 100,
@@ -1141,19 +1153,19 @@
         "editable": true
       },
       "autoEvolve": {
-        "order": 141,
+        "order": 142,
         "text": "Auto-evolve when idle",
         "type": "bool",
         "value": false
       },
       "showHud": {
-        "order": 142,
+        "order": 143,
         "text": "Show title",
         "type": "bool",
         "value": true
       },
       "hudPos": {
-        "order": 143,
+        "order": 144,
         "text": "Title position",
         "type": "combo",
         "value": 0,
@@ -1186,7 +1198,7 @@
         "condition": "showHud.value == true"
       },
       "cfgOpacity": {
-        "order": 144,
+        "order": 145,
         "text": "CONFIG button opacity",
         "type": "slider",
         "value": 38,
@@ -1197,7 +1209,7 @@
         "editable": true
       },
       "background": {
-        "order": 145,
+        "order": 146,
         "text": "Background rain & dust",
         "type": "bool",
         "value": true
