@@ -777,6 +777,19 @@ def run_rgb_bridge_checks() -> list[str]:
             good[f"both keep getting colors ({first} first)"] = seen["gg"]() and seen["razer"]()
             rig.close()
 
+    def soon_again() -> None:
+        # Paused and played again within seconds: the lights come back at once, not at the next search
+        for kind, name in (("orgb", "openrgb"), ("razer", "razer")):
+            rig = Rig()
+            rig.m.start(kind)
+            backend = getattr(rig.st, name)
+            rig.stream(4, cond=lambda: backend.connected)
+            backend.RETRY_S = 60
+            rig.st.handle_packet({"id": "a", "release": True, "ts": time.time() * 1000}, wait_hw=False)
+            gone = until(lambda: not backend.connected)
+            good[f"{name} again soon after a release"] = gone and rig.stream(3, GREEN, cond=lambda: backend.connected)
+            rig.close()
+
     def openrgb_later() -> None:
         # OpenRGB opened later takes over and the others get their own lighting back; when it closes, they are used again
         rig = Rig("gg", "razer")
@@ -968,7 +981,7 @@ def run_rgb_bridge_checks() -> list[str]:
             if first.poll() is None:
                 first.kill()
 
-    groups = (late_start, openrgb_later, hand_back, razer, colors, page)
+    groups = (late_start, soon_again, openrgb_later, hand_back, razer, colors, page)
     with concurrent.futures.ThreadPoolExecutor(len(groups)) as pool:
         for done in [pool.submit(g) for g in groups]:
             done.result()
@@ -1426,6 +1439,11 @@ def run_runtime_checks() -> list[str]:
                 with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
                     return json.loads(res.read().decode("utf-8"))
 
+            # The reset above handed the lights back; until then the page is the one that sets the colors
+            released = time.monotonic() + 5 * SLOW
+            while rgb_state._source_seen is not None and time.monotonic() < released:
+                time.sleep(0.05)
+            assert rgb_state._source_seen is None, "The page did not hand the lights back after a settings reset"
             # First send a high-ts packet, then burst 20 concurrent threads (10 newer + 10 stale older ts)
             high_ts = int(time.time() * 1000) + 50000
             r_hi = post_rgb({"eye": "gojo-six-eyes", "main": [56, 242, 255], "ts": high_ts})
@@ -2592,6 +2610,8 @@ def run_runtime_checks() -> list[str]:
               n = calls.length; D.applyConfig({rgbBridgeUrl: 'http://127.0.0.1:17998/rgb'}); await wait(5); out.moved = calls.slice(n).some(c => c.release && c.url === url); await run(3); out.movedOn = last().url;
               n = calls.length; const box = document.getElementById('chk-rgb'); box.checked = false; box.onchange({target: box}); await run(3); out.turnedOff = [calls.length - n, last().release, text()];
               D.applyConfig({rgbSync: true}); await run(3); n = calls.length; D.resetDefaults(); await run(2); out.reset = [calls.length - n, last().release, D.cfg.rgbSync]; D.applyConfig({rgbBridgeUrl: url});
+              // Turned off before the bridge's first answer: it may have the colors already
+              late = 900; await wait(90); n = calls.length; D.applyConfig({rgbSync: true}); D.step(1 / 60); const early = calls.length - n; D.applyConfig({rgbSync: false}); await wait(5); late = 0; out.early = [early, calls.length - n, last().release];
               // Without a bridge: the status says so, no release is sent, and it is found again within seconds
               down = true; D.applyConfig({rgbSync: true}); await run(3); out.down = [text(), hint.offsetHeight > 0]; n = calls.length; D.applyConfig({rgbSync: false}); await wait(5); out.downOff = calls.length - n;
               // The clock runs ahead here, so 30 s without a bridge take about a second
@@ -2613,8 +2633,8 @@ def run_runtime_checks() -> list[str]:
                 fp = own.new_page()
                 fp.goto((ROOT / "dojutsu-studio" / "index.html").as_uri())
                 fp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-                files["flag" if flag else "plain"] = fp.evaluate("""async (url) => { const D = DOJUTSU; D.applyConfig({rgbSync: true, rgbBridgeUrl: url}); const t = performance.now();
-                  while(D._stats().rgbSent < 3 && performance.now() - t < 8000) await new Promise(r => setTimeout(r, 50)); D.openConfig(true); await new Promise(r => setTimeout(r, 300)); return [D._stats().rgbSent >= 3, document.getElementById('v-rgb').textContent]; }""", rgb_url)
+                files["flag" if flag else "plain"] = fp.evaluate("""async ([url, limit]) => { const D = DOJUTSU; D.applyConfig({rgbSync: true, rgbBridgeUrl: url}); const t = performance.now();
+                  while(D._stats().rgbSent < 3 && performance.now() - t < limit) await new Promise(r => setTimeout(r, 50)); D.openConfig(true); const label = document.getElementById('v-rgb'); while(label.textContent !== 'connected' && performance.now() - t < 2 * limit) await new Promise(r => setTimeout(r, 50)); return [D._stats().rgbSent >= 3, label.textContent]; }""", [rgb_url, 8000 * SLOW])
                 own.close()
             pk = rgb["packet"]
             good = {
@@ -2628,6 +2648,7 @@ def run_runtime_checks() -> list[str]:
                 "another address": rgb["moved"] and rgb["movedOn"] == "http://127.0.0.1:17998/rgb",
                 "off hands the lights back": rgb["turnedOff"] == [1, True, None],
                 "an answer that takes 0.9 s counts": rgb["late"] == "connected",
+                "off before the first answer hands the lights back": rgb["early"] == [1, 2, True],
                 "resetting the settings hands the lights back": rgb["reset"] == [1, True, False],
                 "closing hands the lights back": rgb["closed"] == [1, True, True],
                 "no bridge": rgb["down"] == ["bridge not running", True] and rgb["downOff"] == 0 and len(rgb["gaps"]) >= 6 and 3 < max(rgb["gaps"]) < 5.6 and rgb["back"] == "connected",

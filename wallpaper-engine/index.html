@@ -8542,7 +8542,7 @@ let rgbLastMs = 0, rgbBackoffMs = 0, rgbNextTryMs = 0, rgbInFlight = false, rgbS
 let rgbSessionGen = 0, rgbAbortCtrl = null;
 // With two wallpapers (one per screen) the bridge listens to the one that was used last: id and time of the last use
 const rgbId = Array.from(crypto.getRandomValues(new Uint32Array(2)), v => v.toString(36).padStart(7, '0')).join('');
-let rgbUsedAt = Date.now(), rgbLitUrl = '', rgbState = '';   // rgbLitUrl: the bridge that took colors; rgbState: its last answer
+let rgbUsedAt = Date.now(), rgbLitUrl = '', rgbState = '';   // rgbLitUrl: the bridge that may show our colors; rgbState: its last answer
 let configGen = 0, configAbortCtrl = null, configLoadKind = null, suppressSave = false;
 // A full config.json load (startup seed) must never overwrite host-provided values, so any host property cancels it.
 // A playlist-only load (host preset "config.json (Custom)") touches nothing else and must survive the property burst.
@@ -10291,6 +10291,7 @@ function pushRgbSync(force){
   const url = sanitizeLoopbackUrl(CFG.rgbBridgeUrl);
   const myGen = rgbSessionGen;
   rgbInFlight = true;
+  rgbLitUrl = url;   // from now on the bridge may show our colors, even if its answer comes late or never
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   rgbAbortCtrl = ctrl;
   // Long enough for a computer that is busy: the bridge answers at once, but the page may only get to the answer later
@@ -10306,11 +10307,12 @@ function pushRgbSync(force){
     return res.json();
   }).then((answer) => {
     if(myGen !== rgbSessionGen) return;
-    rgbBackoffMs = 0; rgbSentCount++; rgbLitUrl = url;
+    rgbBackoffMs = 0; rgbSentCount++;
     rgbState = typeof answer.state === 'string' ? answer.state : 'connected';   // bridges before v11.4 send no state
-  }).catch(() => {
+  }).catch((err) => {
     if(myGen !== rgbSessionGen) return;
-    rgbState = 'unreachable'; rgbLitUrl = '';
+    rgbState = 'unreachable';
+    if(!err || err.name !== 'AbortError') rgbLitUrl = '';   // refused, not just late
     rgbBackoffMs = rgbBackoffMs ? Math.min(5000, rgbBackoffMs * 2) : 1500;
     rgbNextTryMs = performance.now() + rgbBackoffMs;
   }).finally(() => {

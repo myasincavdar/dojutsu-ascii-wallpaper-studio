@@ -255,6 +255,11 @@ class Backend:
     def release(self) -> None:
         pass
 
+    def hand_back(self) -> None:
+        """release() for a wallpaper that stops: when it goes on, the program is looked for at once."""
+        self.release()
+        self._last_try = -math.inf
+
     def close(self) -> None:
         self.release()
 
@@ -1030,7 +1035,7 @@ class RGBBridgeState:
         if not self.openrgb:
             self._openrgb_tried.set()
         self._backends = [x for x in (self.openrgb, self.razer, self.steelseries, self.wled) if x]
-        self._workers = [DeviceWorker(x.name, self._updater(x), x.release, x.close) for x in self._backends]
+        self._workers = [DeviceWorker(x.name, self._updater(x), x.hand_back, x.close) for x in self._backends]
         # The console has its own thread too: selecting text in a console window stops programs that write to it
         if not args.quiet and (args.preview or b == "preview" or b == "auto"):
             self._workers.append(DeviceWorker("console", self._print_frame, lambda: None, lambda: None))
