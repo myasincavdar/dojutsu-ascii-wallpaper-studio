@@ -78,7 +78,7 @@ WINDOWS_ZIP_FILES = [
     ("gallery.html", "gallery.html"),
     ("LICENSE", "LICENSE"),
     ("NOTICE.md", "NOTICE.md"),
-]
+] + [(f"gallery/{p.name}", f"gallery/{p.name}") for p in sorted((ROOT / "gallery").glob("*.webp"))]   # pictures of the eyes
 
 # The RGB bridge with its own Python, for users of Lively and Wallpaper Engine who have no Python
 RGB_ZIP = "DOJUTSU-STUDIO-RGB-Bridge.zip"
@@ -273,8 +273,23 @@ JUTSU_LABELS = {
     25: "Domination (Makima)",
     26: "The Almighty (Yhwach)",
     27: "The Paths (Eren)",
-    28: "Sage Mode (Nature Energy)",
+    28: "Sage Art: Rasenshuriken (Naruto)",
     29: "Genjutsu (Sharingan)",
+    30: "Ohirume (Sarada)",
+    31: "Object Manipulation (Shin)",
+    32: "Blood Dragon Ascension (Chinoike)",
+    33: "Dimensional Path (Boruto)",
+    34: "Chakra Ghosts (Ranmaru)",
+    35: "Shrine Seal (Shion)",
+    36: "Clairvoyance (Kogan)",
+    37: "Genjutsu (Ketsuryugan)",
+    38: "Amenotejikara (Sasuke)",
+    39: "Ninjutsu Absorption (Momoshiki)",
+    40: "Chakra Fishing (Urashiki)",
+    41: "Eight Branches (Orochimaru)",
+    42: "Golden Wheel (Toneri)",
+    43: "Amenominaka (Kaguya)",
+    44: "White Rage (Kabuto)",
 }
 # Number of jutsu for descriptions: the override list (0 = Auto excluded) plus Izanagi (id 6), which is a state of the
 # Izanagi eyes and has no entry in the list

@@ -102,6 +102,8 @@ Every eye is listed in [The eyes](#the-eyes). You can try all of them in the [we
     right eye on the two halves of the keyboard; the devices get their own lighting back when the wallpaper stops (beta)
   - character sets (ASCII, katakana, Braille, binary) and a high-contrast manga filter
   - 4K PNG snapshots and 6-second WebM clips, in 16:9 or 9:16 (browser and standalone window)
+  - a link to the current look, to share it or to keep it (browser and standalone window, see
+    [Link to a look](#link-to-a-look))
   - the frame on screen as text: plain `.txt` (characters by brightness), colored `.html` or `.ans` with ANSI colors
     for a terminal, at the screen's size or smaller (160 to 40 characters wide), whole or cropped close on the eye as
     16:9, a 3:1 banner or a square (browser and standalone window)
@@ -179,9 +181,12 @@ casts that eye's jutsu; J and *Cast Jutsu* in the Studio let the two eyes take t
 2. Standalone window: run `windows-standalone\Launch-Dojutsu-Studio.bat` (add `--fullscreen` for full screen, and
    `--gpu high` or `--gpu low` to choose the graphics card, see below).
 3. Screen saver: run `windows-standalone\Install-ScreenSaver.bat`, then choose the wait time in the dialog that opens.
-   *Settings* in that dialog opens a small window with the graphics card choice and an *Open Studio* button; the
-   screen saver uses the same Studio settings. Remove it with `Install-ScreenSaver.bat --uninstall`.
-4. Google Chrome or Microsoft Edge is required. The screen saver shows the eye on the primary monitor.
+   *Settings* in that dialog opens a small window with the graphics card choice, *Show the eye on every monitor* and an
+   *Open Studio* button; the screen saver uses the same Studio settings. Remove it with
+   `Install-ScreenSaver.bat --uninstall`.
+4. Google Chrome or Microsoft Edge is required. With several monitors the eye is on the main one and the others are
+   black. *Show the eye on every monitor* (off by default) puts it on all of them; one browser then runs for each
+   monitor, which needs more memory and graphics power.
 5. The `.scr` file is not code-signed, so Windows SmartScreen may ask for confirmation. You can also build it yourself
    from `DojutsuStudio.cs` with `windows-standalone\build-scr.bat`, which uses the C# compiler included with Windows.
 
@@ -268,28 +273,28 @@ Studio. A short click still switches the eye. *Jutsu on long press* (on by defau
 default, because right-click also opens the desktop menu) are in the Studio; *Jutsu on long press* is also in Lively and
 Wallpaper Engine. Neither of them passes right-clicks to the wallpaper (they open the desktop menu), so hold the left
 button there. Lively passes keys only when keyboard input is turned on in its settings; Wallpaper Engine passes none. Each eye casts its own techniques in turn: Itachi casts Tsukuyomi,
-then Amaterasu, then Susanoo. *Signature Jutsu type* picks one jutsu for every eye instead. Amaterasu and Kamui
-happen where the mouse pointer is, or beside the eye when the mouse hasn't moved for a while. Susanoo and Sage Mode
-take the color of the eye's owner.
+then Amaterasu, then Susanoo. *Signature Jutsu type* picks one jutsu for every eye instead. Amaterasu, Kamui
+and Object Manipulation happen where the mouse pointer is, or beside the eye when the mouse hasn't moved for a while. Susanoo and the
+marks of the toad sage take the color of the eye's owner.
 
 <details>
 <summary>Which eye casts which jutsu</summary>
 
 | Jutsu | Cast by |
 |---|---|
-| Amaterasu (Black Flames) | `itachi-ms`, `sasuke-ms`, `sasuke-ems`, `sasuke-rinnegan` |
-| Tsukuyomi (Red Sky Genjutsu) | `itachi-ms`, `rinne-sharingan` |
+| Amaterasu (Black Flames) | `itachi-ms`, `sasuke-ms`, `sasuke-ems` |
+| Tsukuyomi (Red Sky Genjutsu) | `itachi-ms` |
 | Kamui (Space-Time Vortex) | `obito-ms` |
-| Shinra Tensei (Repulsion Wave) | `rinnegan`, `momoshiki-gold`, `momoshiki-red`, `urashiki-blue` |
-| Byakugan (360° Vision) | `byakugan`, `otsutsuki-byakugan`, `golden-byakugan`, `jougan`, `ranmaru` |
+| Shinra Tensei (Repulsion Wave) | `rinnegan` |
+| Byakugan (360° Vision) | `byakugan`, `otsutsuki-byakugan`, `golden-byakugan` |
 | Izanagi | `naka-ms`, `baru-ms`, `rai-ms` |
 | Kotoamatsukami (Shisui Genjutsu) | `shisui-ms` |
 | Izanami (Time Loop) | `naori-ms` |
 | Daikokuten (Black Cubes) | `kokugan` |
-| Omnipotence (Rewrite Wave) | `senrigan`, `shion`, `kogan` |
+| Omnipotence (Rewrite Wave) | `senrigan` |
 | Tailed Beast Bomb (Kurama) | `kurama`, `six-paths` |
 | Susanoo (Chakra Ribcage) | `itachi-ms`, `sasuke-ms`, `madara-ms`, `shisui-ms`, `indra-ms`, `sasuke-ems`, `madara-ems`, `sasuke-rinnegan` |
-| Chibaku Tensei (Gravity Sphere) | `rinnegan` |
+| Chibaku Tensei (Gravity Sphere) | `rinnegan`, `sasuke-rinnegan` |
 | Infinite Tsukuyomi (Rinne Moon) | `rinne-sharingan` |
 | Eight Trigrams Palm Rotation | `byakugan` |
 | Truth-Seeking Balls | `hagoromo-ms`, `tenseigan`, `six-paths` |
@@ -304,8 +309,48 @@ take the color of the eye's owner.
 | Domination (Makima) | `makima` |
 | The Almighty (Yhwach) | `almighty`, `soul-king` |
 | The Paths (Eren) | `eren-founding` |
-| Sage Mode (Nature Energy) | `sage-mode`, `snake-sage`, `orochimaru` |
-| Genjutsu (Sharingan) | `one-tomoe`, `two-tomoe`, `three-tomoe`, `izuna-ms`, `fugaku-ms`, `shin-ms`, `sarada-ms`, `ketsuryugan` |
+| Sage Art: Rasenshuriken (Naruto) | `sage-mode` |
+| Genjutsu (Sharingan) | `one-tomoe`, `two-tomoe`, `three-tomoe`, `izuna-ms`, `fugaku-ms` |
+| Ohirume (Sarada) | `sarada-ms` |
+| Object Manipulation (Shin) | `shin-ms` |
+| Blood Dragon Ascension (Chinoike) | `ketsuryugan` |
+| Genjutsu (Ketsuryugan) | `ketsuryugan` |
+| Dimensional Path (Boruto) | `jougan` |
+| Chakra Ghosts (Ranmaru) | `ranmaru` |
+| Shrine Seal (Shion) | `shion` |
+| Clairvoyance (Kogan) | `kogan` |
+| Amenotejikara (Sasuke) | `sasuke-rinnegan` |
+| Ninjutsu Absorption (Momoshiki) | `momoshiki-gold`, `momoshiki-red` |
+| Chakra Fishing (Urashiki) | `urashiki-blue` |
+| Eight Branches (Orochimaru) | `orochimaru` |
+| Golden Wheel (Toneri) | `tenseigan` |
+| Amenominaka (Kaguya) | `rinne-sharingan` |
+| White Rage (Kabuto) | `snake-sage` |
+
+</details>
+
+## Link to a look
+
+*Copy link to this look* in the Studio (section *Export*, in the browser and in the standalone window) copies a link that
+opens the web page with the eye, colors, size, atmosphere, characters, title and clock you see. A look in dual-eye mode
+keeps both eyes. The link does not contain your playlist, scenes, sound or RGB settings. Whoever opens it sees the look
+without losing their own settings: nothing is saved until they change something in the Studio.
+
+<details>
+<summary>What is in the link</summary>
+
+The link names only what differs from the default settings, for example `?eye=kurama&look=1&atmo=embers&glow=90`. With
+`look=1` the page starts from the defaults; without it, the other settings are the visitor's own.
+
+| Parameter | Setting |
+|---|---|
+| `eye`, `dual`, `second`, `gap` | eye ID, dual-eye mode (0 or 1), ID of the right eye, dual-eye spacing |
+| `theme`, or `main` and `hot` | theme ID, or two colors as `rrggbb` |
+| `density`, `glow`, `spin`, `charset`, `manga` | character size, glow and pattern speed in percent, character set, manga filter |
+| `atmo`, `behavior`, `bg` | atmosphere, eye movement, background on or off |
+| `escale`, `offx`, `offy` | eye size and position in percent |
+| `hud`, `hudpos`, `clock`, `clockpos`, `clock12` | title and clock, their positions, 12-hour clock |
+| `jtype` | jutsu ID for every eye |
 
 </details>
 
@@ -379,6 +424,7 @@ python scripts/build.py                      # config.json, Lively and WE manife
 python scripts/verify_all.py --static-only   # files, schemas, packages and security checks (pip install -r requirements-ci.txt)
 python scripts/verify_all.py                 # the above plus tests in Chrome on Windows (pip install -r requirements-test.txt)
 python scripts/render_previews.py            # renders wallpaper-engine/preview.gif, the square Workshop preview
+python scripts/render_previews.py --gallery  # draws the pictures of the eyes in gallery/ (add eye IDs to draw only those)
 ```
 
 The build and the quick checks run on any OS; the full suite needs Windows and Chrome. GitHub Actions runs both on
@@ -391,6 +437,7 @@ every push and pull request, and builds a draft release when a `v*` tag is pushe
 ├── rgb-bridge/            local RGB bridge (OpenRGB / Razer Chroma / SteelSeries GG / WLED), Python standard library only
 ├── scripts/               build.py, verify_all.py, render_previews.py
 ├── gallery.html           gallery of all eyes (index.html redirects here on GitHub Pages)
+├── gallery/               a small picture of each eye (render_previews.py --gallery), the picture for link previews
 ├── .github/               CI and release workflows, issue forms, pull request template, Dependabot, README images
 ├── CHANGELOG.md, NOTICE.md, LICENSE
 └── CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md

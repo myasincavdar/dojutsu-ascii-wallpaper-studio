@@ -1,5 +1,70 @@
 # Changelog
 
+## v11.5
+
+### Fifteen new jutsu
+
+These eyes shared a jutsu with others until now. Each has its own:
+
+- Sarada casts Ohirume: four black spheres with their own gravity pull the picture in, collapse and burst.
+- Shin casts Object Manipulation: his mark appears around the eye, its rays become blades, circle the eye and
+  fly to the mouse pointer.
+- The Ketsuryugan casts Blood Dragon Ascension: dragons of blood rise from the lower edge and fall apart. Its second jutsu
+  is a genjutsu of its own: the view is pulled into a blood vessel where blood cells stream past with the heartbeat, until
+  it bursts. Before, it cast the genjutsu of the Sharingan.
+- The Jougan casts Dimensional Path: the tunnel of blue strands that Boruto sees, with a bright thread that marks the way.
+- Ranmaru casts Chakra Ghosts: red dust in which figures made of a blue chakra network vanish and appear elsewhere.
+- Shion casts Shrine Seal: the oval seal of the shrine with its four lights holds back the dark smoke around it.
+- Kogan casts Clairvoyance, a design of this project: a ring with a scale opens around the eye, and a far landscape comes
+  closer in two steps.
+- Sasuke's six-tomoe Rinnegan casts Amenotejikara: the eye and his sword change places three times, then the sword,
+  with lightning running along the blade, cuts through the picture. It also casts Chibaku Tensei and Susanoo.
+- Momoshiki absorbs ninjutsu: fire, lightning and water are pulled into the iris and break out again many times as large.
+- Urashiki throws his fishing line at a person and pulls the chakra out of the body.
+- Orochimaru casts Eight Branches: eight white serpents with spiked crowns rise around the eye, open their
+  jaws and strike.
+- The Tenseigan casts Golden Wheel Reincarnation Explosion: a blade of golden light cuts the moon in half. Truth-Seeking
+  Balls stay its second jutsu.
+- Kaguya's Rinne-Sharingan casts Amenominaka as its second jutsu: the world around the eye changes to lava, ice, desert
+  and a sea of acid.
+- The snake sage casts White Rage, Kabuto's jutsu: a white dragon winds around the eye and lets go of a dark ball, which
+  grows spines and bursts into light that turns the picture into its negative. Before, it cast the jutsu of the toad sage.
+
+Some eyes cast a jutsu that is not theirs. This is corrected: the Jougan and Ranmaru no longer cast Byakugan, Orochimaru
+no longer Sage Mode, Momoshiki and Urashiki no longer Shinra Tensei, Kaguya no longer Tsukuyomi and Sasuke's Rinnegan no
+longer Amaterasu. In Izanami the white of the blind iris no longer runs over the lower lid.
+
+Truth-Seeking Balls (Hagoromo, Six Paths, Tenseigan) is drawn anew: nine black spheres that mirror the eye orbit it. Two
+of them become the sage's staff. When the staff strikes the ground, the others shoot through the eye as lances, and what
+they touch turns to dust and grows back.
+
+Two more are drawn anew. In the Tailed Beast Bomb (Nine-Tails, Six Paths) the view draws back from the eye until it is an
+eye of the Nine-Tails, who crouches in the dark with its head low between its shoulders and its nine tails behind it. It
+stares, bares its teeth, gathers the ball in its open mouth and fires it at the viewer; the blast burns away until the
+eye is back. With two eyes on screen they become both of its eyes. The toad sage no longer only gathers natural energy: a
+Rasenshuriken forms over the eye, comes down on it and opens into a sphere of wind full of needles.
+
+In Amaterasu and Getsuga Tensho the flames had a seam, a short straight line to the left of the middle. It is closed.
+
+All of the new jutsu are also in *Signature Jutsu type* in the Studio, Lively and Wallpaper Engine. Jutsu that are
+not named here look the same, and those drawn in characters need less graphics power than before.
+
+### Studio
+
+- *Copy link to this look* (section *Export*, browser and standalone window) copies a link that opens the web page with the
+  eye and the look on screen. Opening such a link does not change your own settings.
+- New URL parameters: `look`, `main`, `hot`, `hudpos` and `clockpos`. The README lists all of them.
+
+### Gallery
+
+- Every eye is shown with a picture.
+- Links to the gallery and to the Studio show a picture, a title and a description in chats and on social networks.
+
+### Screen saver
+
+- New option *Show the eye on every monitor* in the screen saver's *Settings* window, off by default. When it is off, the
+  eye is on the main monitor and the others are black, as before.
+
 ## v11.4
 
 ### Dual-eye mode

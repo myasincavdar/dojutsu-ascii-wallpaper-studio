@@ -16,7 +16,10 @@ Keep this folder next to ..\dojutsu-studio\ (the page the launcher and screen sa
    - Run "Install-ScreenSaver.bat", then choose the wait time in the Screen Saver Settings dialog.
    - "Settings..." in that dialog (or a double-click on DojutsuStudio.scr) opens a small window: choose the
      graphics card there, or click "Open Studio" to change how the screen saver looks.
-   - Move the mouse, press a key or click to exit. The screen saver runs on the primary monitor.
+   - With several monitors the eye is on the main one and the others are black. To have it on all of them, turn on
+     "Show the eye on every monitor" in the same window. One browser then runs for each monitor, which needs more
+     memory and graphics power.
+   - Move the mouse, press a key or click to exit.
    - The small picture in the Screen Saver Settings dialog stays black (no thumbnail preview); use "Preview".
    - Remove it with "Install-ScreenSaver.bat --uninstall".
    - DojutsuStudio.scr is not code-signed, so SmartScreen may ask for confirmation. To build it yourself from

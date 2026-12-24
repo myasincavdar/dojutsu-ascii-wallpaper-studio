@@ -319,7 +319,7 @@
   "jutsuHold": {
     "type": "checkbox",
     "text": "Jutsu on long press",
-    "help": "Holding the left mouse button (or a finger) for half a second casts the current eye's jutsu; a short click still switches the eye (on by default). J and the Studio's Cast Jutsu button always cast. Each eye casts its own techniques in turn (29 in total, for example Amaterasu, Tsukuyomi, Susanoo, Shinra Tensei and Unlimited Void).",
+    "help": "Holding the left mouse button (or a finger) for half a second casts the current eye's jutsu; a short click still switches the eye (on by default). J and the Studio's Cast Jutsu button always cast. Each eye casts its own techniques in turn (44 in total, for example Amaterasu, Tsukuyomi, Susanoo, Shinra Tensei and Unlimited Void).",
     "value": true
   },
   "jutsuOverride": {
@@ -355,8 +355,23 @@
       "Domination (Makima)",
       "The Almighty (Yhwach)",
       "The Paths (Eren)",
-      "Sage Mode (Nature Energy)",
-      "Genjutsu (Sharingan)"
+      "Sage Art: Rasenshuriken (Naruto)",
+      "Genjutsu (Sharingan)",
+      "Ohirume (Sarada)",
+      "Object Manipulation (Shin)",
+      "Blood Dragon Ascension (Chinoike)",
+      "Dimensional Path (Boruto)",
+      "Chakra Ghosts (Ranmaru)",
+      "Shrine Seal (Shion)",
+      "Clairvoyance (Kogan)",
+      "Genjutsu (Ketsuryugan)",
+      "Amenotejikara (Sasuke)",
+      "Ninjutsu Absorption (Momoshiki)",
+      "Chakra Fishing (Urashiki)",
+      "Eight Branches (Orochimaru)",
+      "Golden Wheel (Toneri)",
+      "Amenominaka (Kaguya)",
+      "White Rage (Kabuto)"
     ]
   },
   "mangaFilter": {

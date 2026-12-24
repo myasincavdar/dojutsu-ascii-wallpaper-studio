@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';">
 <title>Dojutsu ASCII Wallpaper Studio: eye gallery</title>
+<meta name="description" content="Dojutsu and other anime eyes drawn live in ASCII characters: a free animated wallpaper for Lively, Wallpaper Engine, the browser and the Windows screen saver.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Dojutsu ASCII Wallpaper Studio: eye gallery">
+<meta property="og:description" content="Dojutsu and other anime eyes drawn live in ASCII characters: a free animated wallpaper for Lively, Wallpaper Engine, the browser and the Windows screen saver.">
+<meta property="og:url" content="https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/gallery.html">
+<meta property="og:image" content="https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/gallery/social-preview.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Three ASCII eyes: Itachi's Mangekyo Sharingan, a Rinnegan and a Byakugan">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%2308080c' stroke='%23ff242e' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23ff242e' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23ff242e'/%3E%3C/svg%3E">
 <style>
   :root{--acc:#ff242e;--bg:#050508;--card:#0e0e14;--line:#22222c}
@@ -34,16 +44,18 @@
   .pill:hover,.pill.act{border-color:var(--acc);color:#fff;background:color-mix(in srgb,var(--acc) 18%,#12121a)}
 
   .grid{max-width:1280px;margin:18px auto 40px;padding:0 24px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:5px;padding:12px 13px;cursor:pointer;transition:.16s;display:flex;flex-direction:column;gap:4px;position:relative;
+  .card{background:var(--card);border:1px solid var(--line);border-radius:5px;padding:0 0 11px;overflow:hidden;cursor:pointer;transition:.16s;display:flex;flex-direction:column;gap:4px;position:relative;
         text-align:left;font:inherit;color:inherit;width:100%}
   .card:focus-visible,.pill:focus-visible,.btn:focus-visible{outline:1px solid var(--acc);outline-offset:2px}
   .card:hover{border-color:#555;transform:translateY(-1px)}
   .card.act{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 12%,var(--card))}
-  .card .dot{position:absolute;top:12px;right:12px;width:9px;height:9px;border-radius:50%;box-shadow:0 0 8px currentColor}
-  .card .nm,.card .sub,.card .cat{display:block}
-  .card .nm{font-size:13px;font-weight:700;color:#f2f2f7;padding-right:18px}
+  .card[hidden]{display:none}
+  .card img{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#000;margin-bottom:6px}
+  .card .nm,.card .sub,.card .cat{display:block;padding:0 13px}
+  .card .nm{font-size:13px;font-weight:700;color:#f2f2f7}
   .card .sub{font-size:10px;color:#888;letter-spacing:.08em}
   .card .cat{font-size:9px;color:#8a8a94;letter-spacing:.14em;text-transform:uppercase;margin-top:4px}
+  @media (max-width:520px){.grid{padding:0 12px;grid-template-columns:1fr 1fr;gap:8px}.card .nm,.card .sub,.card .cat{padding:0 9px}}
   footer{text-align:center;padding:18px;border-top:1px solid var(--line);color:#8a8a94;font-size:11px;letter-spacing:.1em}
   @media (prefers-reduced-motion:reduce){.card,.btn{transition:none}.card:hover{transform:none}}
 </style>
@@ -228,41 +240,46 @@ function renderCats(){
   });
 }
 
+// One card per eye, made once; searching and the category buttons only hide cards
+const grid = document.getElementById('grid'), cards = new Map();
+EYES.forEach(e => {
+  const card = document.createElement('button');
+  card.type = 'button';
+  const img = document.createElement('img');
+  img.loading = 'lazy'; img.decoding = 'async'; img.width = 320; img.height = 180; img.alt = '';
+  img.src = `./gallery/${encodeURIComponent(e[0])}.webp`;
+  const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = e[1];
+  const sub = document.createElement('span'); sub.className = 'sub'; sub.textContent = e[3];
+  const cat = document.createElement('span'); cat.className = 'cat'; cat.textContent = e[2];
+  card.append(img, nm, sub, cat);
+  card.onclick = () => selectEye(e);
+  cards.set(e[0], card);
+  grid.appendChild(card);
+});
+const emptyNote = document.createElement('div');
 function renderGrid(){
   const qIn = document.getElementById('q');
   const q = qIn.value.trim().toLowerCase();
   const qClr = document.getElementById('q-clear');
   if(qClr) qClr.style.display = q ? '' : 'none';
-  const grid = document.getElementById('grid');
-  grid.replaceChildren();
   let shown = 0;
   EYES.forEach(e => {
-    if(curCat !== 'All' && e[2] !== curCat) return;
-    if(q && !e.join(' ').toLowerCase().includes(q)) return;
-    shown++;
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'card' + (e[0] === curId ? ' act' : '');
-    card.setAttribute('aria-pressed', String(e[0] === curId));
-    const col = COLORS[e[4]] || '#ff242e';
-    const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = col; dot.style.color = col;
-    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = e[1];
-    const sub = document.createElement('span'); sub.className = 'sub'; sub.textContent = e[3];
-    const cat = document.createElement('span'); cat.className = 'cat'; cat.textContent = e[2];
-    card.append(dot, nm, sub, cat);
-    card.onclick = () => selectEye(e);
-    grid.appendChild(card);
+    const card = cards.get(e[0]), act = e[0] === curId;
+    card.className = 'card' + (act ? ' act' : '');
+    card.setAttribute('aria-pressed', String(act));
+    card.hidden = (curCat !== 'All' && e[2] !== curCat) || (!!q && !e.join(' ').toLowerCase().includes(q));
+    if(!card.hidden) shown++;
   });
+  emptyNote.remove();
   if(!shown){
-    const empty = document.createElement('div');
-    empty.style.cssText = 'grid-column:1/-1;text-align:center;padding:32px 16px;color:#888;border:1px dashed var(--line);border-radius:6px';
+    emptyNote.style.cssText = 'grid-column:1/-1;text-align:center;padding:32px 16px;color:#888;border:1px dashed var(--line);border-radius:6px';
     const p = document.createElement('p');
     p.style.marginBottom = '12px';
     p.textContent = `No eyes match "${qIn.value.trim()}" in ${curCat}.`;
     const rst = document.createElement('button'); rst.className = 'btn pri'; rst.textContent = 'Clear Filter';
     rst.onclick = () => { qIn.value = ''; curCat = 'All'; renderCats(); renderGrid(); };
-    empty.append(p, rst);
-    grid.appendChild(empty);
+    emptyNote.replaceChildren(p, rst);
+    grid.appendChild(emptyNote);
   }
 }
 

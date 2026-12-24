@@ -4,18 +4,23 @@
 //
 // Screen saver arguments (sent by Windows):
 //   /s        run full-screen
-//   /c[:hwnd] configure: a small settings window (graphics card) with a button that opens the Studio in an app window
+//   /c[:hwnd] configure: a small settings window (graphics card, monitors) with a button that opens the Studio in an
+//             app window
 //   /p <hwnd> small preview in Settings (not supported: exits cleanly)
 //
 // The page runs in Chrome or Edge in kiosk mode with a dedicated, persistent browser profile
 // (%LOCALAPPDATA%\DojutsuStudio\BrowserProfile), so settings saved in the Studio panel (/c or the
 // launcher) are also used by the screen saver.
 //
+// By default the eye is on the primary monitor and the others are black. With "Show the eye on every monitor" each other
+// monitor gets a browser of its own: a second window of the same browser would open on the primary monitor again. Those
+// browsers have profiles of their own (MonitorProfile-02, ...) that get a copy of the Studio settings at every start.
+//
 // Security: a password-protected screen saver only locks the session when it ends, and every window the browser
 // opens appears on the screen saver's desktop with the user's rights. Browser shortcuts (Ctrl+N new window, Ctrl+O
 // file dialog, ...) would therefore get past the lock screen. So the browser never receives input: top-most "input
-// shield" windows cover every monitor (practically invisible over the primary one, which shows the eye; black over
-// the others) and keep the keyboard focus and the mouse, and the first key, click, wheel or touch on them ends the
+// shield" windows cover every monitor (practically invisible over a monitor that shows the eye, black over the others)
+// and keep the keyboard focus and the mouse, and the first key, click, wheel or touch on them ends the
 // screen saver by terminating the browser at once. Mouse travel
 // beyond MoveThresholdPx (physical pixels, DPI-aware) ends it too, so small jitter never does. No global keyboard or
 // mouse hooks are used.
@@ -54,6 +59,11 @@ static class DojutsuScreenSaver {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr lpdwProcessId);
     [DllImport("user32.dll")] static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [StructLayout(LayoutKind.Sequential)]
+    struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
     const uint LSFW_LOCK = 1;
 
     const int MoveThresholdPx = 24;   // cursor travel (physical px) that ends the screen saver
@@ -132,8 +142,9 @@ static class DojutsuScreenSaver {
     static void CopyLocalStorage(string fromProfile, string toProfile) {
         try {
             string src = Path.Combine(fromProfile, "Default", "Local Storage", "leveldb");
-            if (!Directory.Exists(src)) return;
             string dst = Path.Combine(toProfile, "Default", "Local Storage", "leveldb");
+            if (Directory.Exists(dst)) Directory.Delete(dst, true);   // an older copy: its files must not mix with the new ones
+            if (!Directory.Exists(src)) return;
             Directory.CreateDirectory(dst);
             foreach (string f in Directory.GetFiles(src)) {
                 string name = Path.GetFileName(f);
@@ -179,9 +190,20 @@ static class DojutsuScreenSaver {
         return "auto";
     }
 
-    static void WriteGpuPreference(string v) {
+    // Value AllMonitors (DWORD): 1 = the eye on every monitor, otherwise only on the primary one
+    internal static bool ReadAllMonitors() {
+        try {
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(SettingsKey)) {
+                object v = k == null ? null : k.GetValue("AllMonitors");
+                return v is int && (int)v == 1;
+            }
+        } catch { return false; }
+    }
+
+    static void WriteSettings(string gpu, bool allMonitors) {
         using (RegistryKey k = Registry.CurrentUser.CreateSubKey(SettingsKey)) {
-            k.SetValue("GpuPreference", v, RegistryValueKind.String);
+            k.SetValue("GpuPreference", gpu, RegistryValueKind.String);
+            k.SetValue("AllMonitors", allMonitors ? 1 : 0, RegistryValueKind.DWord);
         }
     }
 
@@ -250,20 +272,89 @@ static class DojutsuScreenSaver {
         if (attached) AttachThreadInput(me, other, false);
     }
 
-    // Terminate at once, without a graceful close, so the browser can't act on anything in between.
-    static void KillBrowser(Process proc) {
-        if (proc == null) return;
-        try { if (!proc.HasExited) { proc.Kill(); proc.WaitForExit(3000); } } catch {}
+    // Terminate at once, without a graceful close, so the browsers can't act on anything in between: first all of them,
+    // then wait for each one.
+    static void KillBrowsers(string browser, params Eye[] eyes) {
+        // One that is restarting itself without elevation at this moment has no process yet: it is looked for below
+        var restarting = new List<Eye>();
+        foreach (Eye eye in eyes) if (!eye.Tracked && eye.Gone) restarting.Add(eye);
+        foreach (Eye eye in eyes) try { if (!eye.Gone) eye.Proc.Kill(); } catch {}
+        foreach (Eye eye in eyes) try { if (!eye.Gone) eye.Proc.WaitForExit(3000); } catch {}
+        var wait = Stopwatch.StartNew();
+        while (restarting.Count > 0 && wait.ElapsedMilliseconds < 3000) {
+            foreach (Eye eye in restarting.ToArray()) {
+                Process again = FindBrowserProcess(browser, eye.Profile);
+                if (again == null) continue;
+                try { again.Kill(); again.WaitForExit(3000); } catch {}
+                again.Dispose();
+                restarting.Remove(eye);
+            }
+            if (restarting.Count > 0) Thread.Sleep(150);
+        }
     }
 
-    static void RunScreenSaver(string browser, string url, string profile) {
-        // The primary monitor shows the eye through a practically invisible shield; other monitors get black shields
-        using (var shield = new InputShield(Screen.PrimaryScreen.Bounds, true))
+    // The browser that shows the eye on one monitor
+    sealed class Eye {
+        public Rectangle Bounds;
+        public string Profile;
+        public Process Proc;
+        public bool Tracked;      // Proc is the browser that stays (it can relaunch itself, see Follow)
+        public bool Placed;       // its window covers the monitor
+
+        public void Start(string browser, string url) {
+            Proc = Process.Start(new ProcessStartInfo {
+                FileName = browser,
+                Arguments = "--kiosk --window-position=" + Bounds.X + "," + Bounds.Y + " " + Quote(url + "?screensaver=1") + " " + CommonArgs(Profile),
+                UseShellExecute = false
+            });
+        }
+
+        // Started from an elevated process (UAC off, or an admin console), Chrome / Edge relaunch themselves
+        // un-elevated and the process we started exits at once: follow the relaunched browser instead.
+        public void Follow(string browser, long ms) {
+            if (Tracked) return;
+            if (Proc == null || Proc.HasExited) {
+                Process relaunched = FindBrowserProcess(browser, Profile);
+                if (relaunched != null) { if (Proc != null) Proc.Dispose(); Proc = relaunched; Tracked = true; }
+            } else if (ms >= GraceMs) {
+                Tracked = true;
+            }
+        }
+
+        public bool Gone { get { try { return Proc == null || Proc.HasExited; } catch { return true; } } }
+
+        // --window-position counts in scaled pixels, so with a scaled display the window can open on another monitor:
+        // move it over its own one
+        public void Place() {
+            if (Placed || Gone) return;
+            try {
+                Proc.Refresh();
+                IntPtr h = Proc.MainWindowHandle;
+                RECT r;
+                if (h == IntPtr.Zero || !GetWindowRect(h, out r)) return;
+                if (Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom) == Bounds) Placed = true;
+                else SetWindowPos(h, IntPtr.Zero, Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+            } catch {}
+        }
+    }
+
+    // Profiles for the eyes on the other monitors, with the settings of `profile` (null: still used by another browser)
+    static string MonitorProfile(string profile, int number) {
+        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DojutsuStudio", "MonitorProfile-" + number.ToString("00"));
+        if (ProfileInUse(dir)) return null;
+        CopyLocalStorage(profile, dir);
+        return dir;
+    }
+
+    static void RunScreenSaver(string browser, string url, string profile, bool allMonitors) {
+        // A monitor that shows the eye gets a practically invisible shield, the others get black ones
+        using (var shield = new InputShield(Screen.PrimaryScreen.Bounds, true, true))
         using (var timer = new System.Windows.Forms.Timer { Interval = 50 }) {
-            Process proc = null;
-            bool ending = false, tracked = false, baselineSet = false;
+            var main = new Eye { Bounds = Screen.PrimaryScreen.Bounds, Profile = profile };
+            var eyes = new List<Eye>();      // on the other monitors
+            bool ending = false, baselineSet = false;
             POINT startPt = new POINT();
-            int tick = 0;
+            int tick = 0, looks = 0;
             var sw = Stopwatch.StartNew();
             var others = new List<InputShield>();
 
@@ -272,9 +363,16 @@ static class DojutsuScreenSaver {
             Action fitShields = () => {
                 closeOthers();
                 shield.Bounds = Screen.PrimaryScreen.Bounds;
+                // An eye whose monitor was removed, moved or became the primary one ends; that monitor stays black
+                foreach (Eye eye in eyes.ToArray()) {
+                    bool there = false;
+                    foreach (Screen sc in Screen.AllScreens) if (!sc.Primary && sc.Bounds == eye.Bounds) there = true;
+                    if (!there) { eyes.Remove(eye); KillBrowsers(browser, eye); }
+                }
                 foreach (Screen sc in Screen.AllScreens) {
                     if (sc.Primary) continue;
-                    var o = new InputShield(sc.Bounds, false);
+                    bool showsEye = eyes.Exists(x => x.Bounds == sc.Bounds);
+                    var o = new InputShield(sc.Bounds, showsEye, false);
                     o.UserInput += (s2, e2) => end();
                     o.Show(shield);   // owned by the primary shield: stays above it, never takes the keyboard for long
                     others.Add(o);
@@ -284,17 +382,7 @@ static class DojutsuScreenSaver {
                 if (ending) return;
                 ending = true;
                 timer.Stop();
-                bool relaunching = !tracked && (proc == null || proc.HasExited);
-                KillBrowser(proc);
-                if (relaunching) {
-                    // The browser was restarting itself without elevation when the input came: find and end that one too
-                    var wait = Stopwatch.StartNew();
-                    while (wait.ElapsedMilliseconds < 3000) {
-                        Process again = FindBrowserProcess(browser, profile);
-                        if (again != null) { KillBrowser(again); again.Dispose(); break; }
-                        Thread.Sleep(150);
-                    }
-                }
+                KillBrowsers(browser, new List<Eye>(eyes) { main }.ToArray());
                 closeOthers();
                 shield.Close();
             };
@@ -304,33 +392,33 @@ static class DojutsuScreenSaver {
             shield.UserInput += (s, e) => end();   // keys, clicks, wheel and touch count from the start
             shield.DisplayChanged += (s, e) => { if (!ending) fitShields(); };
             shield.Shown += (s, e) => {
+                if (allMonitors) {
+                    foreach (Screen sc in Screen.AllScreens) {
+                        if (sc.Primary) continue;
+                        string p = MonitorProfile(profile, eyes.Count + 2);
+                        if (p != null) eyes.Add(new Eye { Bounds = sc.Bounds, Profile = p });
+                    }
+                }
                 fitShields();
                 ForceForeground(shield.Handle);
-                LockSetForegroundWindow(LSFW_LOCK);    // the browser window can't take the foreground (and keyboard) away
-                try {
-                    proc = Process.Start(new ProcessStartInfo {
-                        FileName = browser,
-                        Arguments = "--kiosk --window-position=0,0 " + Quote(url + "?screensaver=1") + " " + CommonArgs(profile),
-                        UseShellExecute = false
-                    });
-                } catch { end(); return; }
+                LockSetForegroundWindow(LSFW_LOCK);    // the browser windows can't take the foreground (and keyboard) away
+                try { main.Start(browser, url); } catch { end(); return; }
+                foreach (Eye eye in eyes) try { eye.Start(browser, url); } catch {}
                 timer.Start();
             };
             timer.Tick += (s, e) => {
                 if (ending) return;
                 long ms = sw.ElapsedMilliseconds;
-                if (!tracked) {
-                    // Started from an elevated process (UAC off, or an admin console), Chrome / Edge relaunch themselves
-                    // un-elevated and the process we started exits at once: follow the relaunched browser instead.
-                    if (proc == null || proc.HasExited) {
-                        Process relaunched = FindBrowserProcess(browser, profile);
-                        if (relaunched != null) { if (proc != null) proc.Dispose(); proc = relaunched; tracked = true; }
-                        else if (ms > 6000) { end(); return; }
-                    } else if (ms >= GraceMs) {
-                        tracked = true;
-                    }
+                main.Follow(browser, ms);
+                if (!main.Tracked && ms > 6000) { end(); return; }
+                bool eyeLost = false, look = ++looks % 10 == 0;   // looking for a relaunched browser takes a while
+                foreach (Eye eye in eyes.ToArray()) {
+                    if (!eye.Gone || look) eye.Follow(browser, ms);
+                    if (eye.Gone && (eye.Tracked || ms > 9000)) { eyes.Remove(eye); eyeLost = true; }   // its monitor turns black
+                    else eye.Place();
                 }
-                if (!tracked || ms < GraceMs) {
+                if (eyeLost) fitShields();
+                if (!main.Tracked || ms < GraceMs) {
                     // While the full-screen window appears: mouse travel is ignored, the shield stays in front
                     if (GetForegroundWindow() != shield.Handle) ForceForeground(shield.Handle);
                     return;
@@ -342,7 +430,7 @@ static class DojutsuScreenSaver {
                     baselineSet = true;
                     return;
                 }
-                if (proc.HasExited) { end(); return; }
+                if (main.Gone) { end(); return; }
                 IntPtr fg = GetForegroundWindow();
                 bool ours = fg == shield.Handle;
                 foreach (InputShield o in others) if (fg == o.Handle) ours = true;
@@ -350,14 +438,15 @@ static class DojutsuScreenSaver {
                 POINT cur;
                 GetCursorPos(out cur);
                 if (Math.Abs(cur.X - startPt.X) > MoveThresholdPx || Math.Abs(cur.Y - startPt.Y) > MoveThresholdPx) { end(); return; }
-                if (++tick % 4 == 0 && PageRequestedExit(proc)) end();
+                if (++tick % 4 == 0 && PageRequestedExit(main.Proc)) end();
             };
             try {
                 Application.Run(shield);
             } finally {
                 end();
                 Application.ThreadException -= onError;
-                if (proc != null) proc.Dispose();
+                foreach (Eye eye in eyes) if (eye.Proc != null) eye.Proc.Dispose();
+                if (main.Proc != null) main.Proc.Dispose();
             }
         }
     }
@@ -394,11 +483,11 @@ static class DojutsuScreenSaver {
             // app window with the same profile as the screen saver
             Application.EnableVisualStyles();
             bool openStudio;
-            using (var dlg = new SettingsDialog(ReadGpuPreference())) {
+            using (var dlg = new SettingsDialog(ReadGpuPreference(), ReadAllMonitors())) {
                 IntPtr parent = ConfigureParent(args);
                 DialogResult r = parent != IntPtr.Zero ? dlg.ShowDialog(new WindowHandle(parent)) : dlg.ShowDialog();
                 if (r != DialogResult.OK) return 0;
-                try { WriteGpuPreference(dlg.Choice); }
+                try { WriteSettings(dlg.Choice, dlg.AllMonitors); }
                 catch (Exception ex) { MessageBoxW(IntPtr.Zero, "The setting could not be saved:\n" + ex.Message, Title, 0x10); }
                 openStudio = dlg.OpenStudio;
             }
@@ -428,19 +517,20 @@ static class DojutsuScreenSaver {
                 CopyLocalStorage(profile, tempProfile);
                 profile = tempProfile;
             }
-            RunScreenSaver(browser, url, profile);
+            RunScreenSaver(browser, url, profile, ReadAllMonitors());
         }
         return 0;
     }
 }
 
-// The /c window: graphics card choice, and a button that opens the Studio. Sized by its contents, so it follows
+// The /c window: graphics card choice, the eye on every monitor, and a button that opens the Studio. Sized by its contents, so it follows
 // the system font size and DPI.
 sealed class SettingsDialog : Form {
     readonly RadioButton auto, low, high;
+    readonly CheckBox monitors;
     public bool OpenStudio;
 
-    public SettingsDialog(string current) {
+    public SettingsDialog(string current, bool allMonitors) {
         Text = "Dojutsu ASCII Wallpaper Studio";
         Font = SystemFonts.MessageBoxFont;
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -471,6 +561,12 @@ sealed class SettingsDialog : Form {
                    "Windows Settings > System > Display > Graphics, Windows uses that one instead. A Studio window that " +
                    "is already open keeps its graphics card until you close it." };
 
+        monitors = new CheckBox { AutoSize = true, Checked = allMonitors, Margin = new Padding(em / 2, em / 2, 3, 0),
+            Text = "Show the eye on every monitor" };
+        var monitorsNote = new Label { AutoSize = true, MaximumSize = new Size(em * 30, 0), Margin = new Padding(3, 3, 3, em / 2),
+            Text = "Screen saver only. Off: the eye is on the main monitor and the others are black. On: one browser runs for " +
+                   "each monitor, which needs more memory and graphics power." };
+
         var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoSize = true,
                                             AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Right };
         var open = new Button { Text = "Open Studio", AutoSize = true, DialogResult = DialogResult.OK };
@@ -481,16 +577,18 @@ sealed class SettingsDialog : Form {
         AcceptButton = ok;
         CancelButton = cancel;
 
-        root.Controls.AddRange(new Control[] { group, note, buttons });
+        root.Controls.AddRange(new Control[] { group, note, monitors, monitorsNote, buttons });
         Controls.Add(root);
     }
+
+    public bool AllMonitors { get { return monitors.Checked; } }
 
     public string Choice { get { return high.Checked ? "high" : (low.Checked ? "low" : "auto"); } }
 }
 
-// A top-most window over one monitor. Over the primary monitor it is practically invisible (1/255 opacity: still
-// hit-tested, and browsers do not treat such a window as covering them, so the animation keeps running) and holds the
-// keyboard focus; over the other monitors it is black and never takes the focus. It hides the pointer, and every key,
+// A top-most window over one monitor. Over a monitor that shows the eye it is practically invisible (1/255 opacity: still
+// hit-tested, and browsers do not treat such a window as covering them, so the animation keeps running), otherwise it is
+// black. The one over the primary monitor holds the keyboard focus, the others never take it. It hides the pointer, and every key,
 // click, wheel or touch is swallowed and reported once through UserInput.
 sealed class InputShield : Form {
     [DllImport("user32.dll")] static extern IntPtr SetCursor(IntPtr hCursor);
@@ -498,11 +596,11 @@ sealed class InputShield : Form {
     public event EventHandler DisplayChanged;
     bool fired;
 
-    // seeThrough: 1/255 opacity over the monitor that shows the eye; otherwise an opaque black cover
-    readonly bool cover;
+    readonly bool passive;
 
-    public InputShield(Rectangle bounds, bool seeThrough) {
-        cover = !seeThrough;
+    // seeThrough: 1/255 opacity over a monitor that shows the eye; otherwise an opaque black cover
+    public InputShield(Rectangle bounds, bool seeThrough, bool takesFocus) {
+        passive = !takesFocus;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
@@ -517,12 +615,12 @@ sealed class InputShield : Form {
         get {
             CreateParams cp = base.CreateParams;
             cp.ExStyle |= 0x00000080;   // WS_EX_TOOLWINDOW: not listed in Alt+Tab
-            if (cover) cp.ExStyle |= 0x08000000;   // WS_EX_NOACTIVATE: a click on another monitor doesn't move the focus
+            if (passive) cp.ExStyle |= 0x08000000;   // WS_EX_NOACTIVATE: a click on another monitor doesn't move the focus
             return cp;
         }
     }
 
-    protected override bool ShowWithoutActivation { get { return cover; } }
+    protected override bool ShowWithoutActivation { get { return passive; } }
 
     void Fire() {
         if (fired) return;

@@ -950,12 +950,72 @@
             "value": 26
           },
           {
-            "label": "Sage Mode (Nature Energy)",
+            "label": "Sage Art: Rasenshuriken (Naruto)",
             "value": 27
           },
           {
             "label": "Genjutsu (Sharingan)",
             "value": 28
+          },
+          {
+            "label": "Ohirume (Sarada)",
+            "value": 29
+          },
+          {
+            "label": "Object Manipulation (Shin)",
+            "value": 30
+          },
+          {
+            "label": "Blood Dragon Ascension (Chinoike)",
+            "value": 31
+          },
+          {
+            "label": "Dimensional Path (Boruto)",
+            "value": 32
+          },
+          {
+            "label": "Chakra Ghosts (Ranmaru)",
+            "value": 33
+          },
+          {
+            "label": "Shrine Seal (Shion)",
+            "value": 34
+          },
+          {
+            "label": "Clairvoyance (Kogan)",
+            "value": 35
+          },
+          {
+            "label": "Genjutsu (Ketsuryugan)",
+            "value": 36
+          },
+          {
+            "label": "Amenotejikara (Sasuke)",
+            "value": 37
+          },
+          {
+            "label": "Ninjutsu Absorption (Momoshiki)",
+            "value": 38
+          },
+          {
+            "label": "Chakra Fishing (Urashiki)",
+            "value": 39
+          },
+          {
+            "label": "Eight Branches (Orochimaru)",
+            "value": 40
+          },
+          {
+            "label": "Golden Wheel (Toneri)",
+            "value": 41
+          },
+          {
+            "label": "Amenominaka (Kaguya)",
+            "value": 42
+          },
+          {
+            "label": "White Rage (Kabuto)",
+            "value": 43
           }
         ],
         "condition": "jutsuOn.value == true"

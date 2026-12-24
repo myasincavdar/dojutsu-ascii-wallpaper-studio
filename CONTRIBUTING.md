@@ -67,7 +67,8 @@ Wallpaper Engine editor. The screen saver is built with `windows-standalone\buil
    in Lively and Wallpaper Engine, which store the position in the list) and, if it fits, to a preset in
    `DEFAULT_PRESETS`.
 4. Optionally give it a shorter dropdown label in `EYE_DROPDOWN_LABELS` in `scripts/build.py`.
-5. Run the build and the full test suite: every eye must compile and render without errors.
+5. Draw its picture for the gallery: `python scripts/render_previews.py --gallery <id>`.
+6. Run the build and the full test suite: every eye must compile and render without errors.
 
 ## Adding a jutsu
 
@@ -75,8 +76,9 @@ Wallpaper Engine editor. The screen saver is built with `windows-standalone\buil
    `<script id="fsj-<name>" type="x-shader/x-jutsu" data-jutsu="<id>">`. The code is added to the compositing shader
    and defines `jutsuWarp()` (moves the cell that is read, before the glyphs are drawn) and `jutsuOverlay()` (paints
    over the finished image). The existing blocks show the uniforms (`uJutsuT`, `uJutsuTarget`, `uJutsuCol` and so on)
-   and the helpers (`jIn`, `jOut`, `jInk` for drawing in characters). Each jutsu is compiled into its own program, the
-   first time an eye that can cast it is shown.
+   and the helpers (`jIn`, `jOut`, `jInk` for drawing in characters, `jLoop` for noise around a circle, which has no
+   seam where the angle jumps). Each jutsu is compiled into its own program, the first time an eye that can cast it is
+   shown.
 2. Add the id to the `JUTSU` catalog (name, length, `'eye'` or `'gaze'` for where it happens, shake and flash) and to
    the lists of the eyes that cast it in `EYE_JUTSUS`.
 3. Append the id to `LIVELY_JUTSU_OVERRIDES` (only at the end: the hosts store the position in that list), add an

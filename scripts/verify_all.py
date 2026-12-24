@@ -61,6 +61,7 @@ SLOW = max(1.0, float(os.environ.get("DOJUTSU_TEST_SLOWDOWN", "1")))
 # DOJUTSU_TEST_SCALE=0.5 renders at half the device pixel ratio (a quarter of the pixels). CI runners have no GPU, and
 # software WebGL in the shared GPU process otherwise holds up page loads and CSS transitions for tens of seconds.
 TEST_SCALE = min(1.0, max(0.25, float(os.environ.get("DOJUTSU_TEST_SCALE", "1"))))
+PAGES_URL = "https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/"   # GitHub Pages
 
 OPTIONAL_BOOLS = [
     "customColorEnabled",
@@ -359,10 +360,36 @@ def run_static_checks() -> list[str]:
         f"gallery.html eye mismatch: {len(gal_ids)}"
     )
 
+    # One picture per eye in the gallery, and nothing else but the link preview image
+    pics = {p.name for p in (ROOT / "gallery").iterdir()}
+    assert pics == {f"{e}.webp" for e in gal_ids} | {"social-preview.jpg"}, (
+        f"gallery/ pictures (python scripts/render_previews.py --gallery): {sorted(pics ^ ({f'{e}.webp' for e in gal_ids} | {'social-preview.jpg'}))}")
+    for e in gal_ids:
+        raw = (ROOT / "gallery" / f"{e}.webp").read_bytes()
+        assert raw[:4] == b"RIFF" and raw[8:12] == b"WEBP" and 1500 < len(raw) < 40_000, f"gallery/{e}.webp: {len(raw):,} bytes"
+    # Link previews: each page names itself and a picture that is in the repository (link previews need full addresses)
+    for page_path, page_html in (("", (ROOT / "index.html").read_text(encoding="utf-8")), ("gallery.html", gallery_html), ("dojutsu-studio/index.html", html)):
+        og = dict(re.findall(r'<meta (?:property|name)="((?:og|twitter):[\w:]+|description)" content="([^"]*)">', page_html))
+        assert og.get("og:url") == PAGES_URL + page_path, f"/{page_path}: og:url is {og.get('og:url')}"
+        assert og.get("og:image", "").startswith(PAGES_URL) and (ROOT / og["og:image"][len(PAGES_URL):]).stat().st_size < 300_000, f"/{page_path}: og:image"
+        assert og.get("og:title") and og.get("twitter:card") == "summary_large_image", f"/{page_path}: link preview tags"
+        assert og.get("description") and og["description"] == og.get("og:description"), f"/{page_path}: description"
+    assert f'<link rel="canonical" href="{PAGES_URL}dojutsu-studio/index.html">' in html, "The link to the look needs the canonical address"
+
     # All getElementById(...) targets exist in index.html
     dom_ids = set(re.findall(r'\bid="([^"]+)"', html))
     for ref_id in set(re.findall(r"document\.getElementById\(\s*'([^']+)'\s*\)", html)):
         assert ref_id in dom_ids, f"Dangling getElementById('{ref_id}') in index.html"
+
+    # LID_CURVES in JS repeats the constants of lidShapeU / lidShapeL (almighty, soul king, Bleach lids, all others)
+    num = r"(-?[\d.]+)"
+    curves = [tuple(float(x) for x in re.findall(num, row)) for row in re.findall(r"(?:4\d|5\d|LID_CURVES\[53\] =|LID_DEFAULT =):? ?\[([^\]]+)\]", html)]
+    shapes = []
+    for up, low in re.findall(r"float lidShapeU\(float x\)\{(.*?)\n?\}\nfloat lidShapeL\(float x\)\{(.*?)\n?\}\n", html, re.S):
+        u, l = (re.search(r"uOpen[UL] \* ([\d.]+) \* pow\(.*?, ([\d.]+)\) \* \(1\.0 ([+-]) ([\d.]+) \* t\)", part) for part in (up, low))
+        slant = re.search(r"slant = ([\d.]+) \* t", up)
+        shapes.append(tuple(float(x) for x in (u[1], u[2], u[3] + u[4], l[1], l[2], l[3] + l[4], slant[1] if slant else 0)))
+    assert len(shapes) == 4 and sorted(curves) == sorted(shapes), f"LID_CURVES differs from the lid curves of the eye shaders: {curves} / {shapes}"
 
     # Shader portability: no pow(x, 2.0) (undefined for x < 0) and no smoothstep with edge0 >= edge1 (undefined)
     shader_src = html[html.index('<script id="fs-scene"'):html.index("<script>", html.index('<script id="fs-comp"'))]
@@ -1049,16 +1076,16 @@ def start_mock_openrgb_and_bridge():
                 return bytes(buf)
 
             try:
-                while not stop_flag.is_set():
+                while not stop_flag.is_set():   # `break` waits for the next connection: the bridge closes this one when it hands the lights back
                     hdr = recv_n(16)
                     if hdr is None:
-                        return
+                        break
                     magic, dev_idx, pkt_id, length = struct.unpack("<4sIII", hdr)
                     if magic != b"ORGB":
-                        return
+                        break
                     data = recv_n(length)
                     if data is None:
-                        return
+                        break
                     if pkt_id == 40:  # protocol version
                         conn.sendall(struct.pack("<4sIIII", b"ORGB", 0, 40, 4, 3))
                     elif pkt_id == 0:  # controller count
@@ -2036,6 +2063,40 @@ def run_runtime_checks() -> list[str]:
             plain = ip.evaluate("() => ({atmo: window.DOJUTSU.cfg.atmosphere, hud: window.DOJUTSU.cfg.hud, glow: Math.round(window.DOJUTSU.cfg.glow * 100)})")
             assert linked == {"eye": "kurama", "atmo": "bloodmoon", "hud": False}, f"URL parameters not applied: {linked}"
             assert plain == {"atmo": "rain", "hud": True, "glow": 20}, f"A shared link changed the saved settings: {plain}"
+            # "Copy link to this look": the link opens the same look for a visitor with other settings and leaves those alone
+            look_js = """() => { const D = window.DOJUTSU, c = D.cfg, s = D.state; return [s.curEntry.eye.id, s.main.map(v => v.toFixed(3)).join(), s.hot.map(v => v.toFixed(3)).join(),
+              c.density, c.glow, c.spinSpeed, c.hud, c.hudPos, c.bg, c.offsetX, c.offsetY, c.eyeScale, c.dualEye, c.secondEye, c.eyeGap, c.atmosphere, c.behavior, c.charset,
+              c.mangaFilter, c.showClock, c.clockPos, c.clock12h, c.jutsuOverride, c.dayNightMode, c.mediaTheme]; }"""
+            looks = [
+                {"atmosphere": "embers", "glow": 90, "density": 10, "dualEye": True, "secondEye": "mirror"},
+                {"dualEye": True, "secondEye": "rinnegan", "eyeGap": 60, "charset": "katakana", "eyeScale": 85, "offsetX": -12, "offsetY": 7, "useEyeTheme": False, "theme": "gold"},
+                {"customColorEnabled": True, "customMainColor": "#12ab9f", "customHotColor": "#fedcba", "showClock": True, "clockPos": "top-left", "clock12h": True, "hudPos": "bottom-right",
+                 "background": False, "mangaFilter": True, "behavior": "predator", "spinSpeed": 40, "jutsuOverride": 32},
+                {"showHud": False},
+            ]
+            ictx.grant_permissions(["clipboard-read", "clipboard-write"])
+            for eye_, look in zip(("shion", "kurama", "itachi-ms", "jougan"), looks):
+                ip.goto(studio_url + "?embed=1", wait_until="domcontentloaded")
+                ip.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                ip.evaluate("([eye, look]) => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig(look); D.setEye(eye, true); D.openConfig(true); document.getElementById('btn-share').click(); }", [eye_, look])
+                sent = ip.evaluate(look_js)
+                link = ip.evaluate("() => document.getElementById('share-url').value")
+                ip.wait_for_function("(l) => navigator.clipboard.readText().then(t => t === l)", arg=link, timeout=5000 * SLOW)
+                assert link.startswith("https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/dojutsu-studio/index.html?eye=" + eye_ + "&look=1"), f"Link to the look: {link}"
+                assert len(link) < 420, f"Link to the look is too long: {link}"
+                # The visitor: every shared setting has another value, and this eye has its own color and speed in the playlist
+                visitor = {"playlist": [{"eye": eye_, "theme": "tenseigan", "spinSpeed": 250}, "byakugan"], "glow": 33, "density": 16, "dualEye": True, "secondEye": "kaneki", "eyeGap": 30, "eyeScale": 120,
+                           "atmosphere": "bloodmoon", "charset": "binary", "customColorEnabled": True, "customMainColor": "#00ff00", "showClock": True, "clockPos": "top-right", "hudPos": "bottom-left",
+                           "dayNightMode": True, "mangaFilter": True, "background": False, "offsetX": 20, "behavior": "hypnotic", "jutsuOverride": 5, "spinSpeed": 210, "schemaVersion": 3}
+                ip.goto(studio_url + "?manual=1", wait_until="domcontentloaded")
+                ip.evaluate("(cfg) => localStorage.setItem('dojutsu_studio_v1', JSON.stringify({schemaVersion: 3, idx: 1, cfg}))", visitor)
+                ip.goto(studio_url + link[link.index("?"):], wait_until="domcontentloaded")
+                ip.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                got = ip.evaluate(look_js)
+                assert got == sent, f"The link shows another look: {link}\n  sent {sent}\n  got  {got}"
+                ip.wait_for_timeout(400 * SLOW)
+                kept = ip.evaluate(stored_js)
+                assert all(kept[k] == visitor[k] for k in ("glow", "density", "atmosphere", "secondEye", "customMainColor", "dayNightMode")), f"Opening a link changed the visitor's saved settings: {kept}"
             # 4) The closed panel is out of the tab order; [C] CONFIG stays available with the title hidden
             panel_state = ip.evaluate("""() => {
               const D = window.DOJUTSU, panel = document.getElementById('panel'), btn = document.getElementById('cfg-btn');
@@ -2472,6 +2533,8 @@ def run_runtime_checks() -> list[str]:
             # ---- Test L: audio and CPU / GPU reaction (any volume, steady sounds, silence, stalled feeds) ----
             kctx, kp = k_page(640, 360)
             kp.evaluate("""() => { const D = DOJUTSU, S = D.state;
+              // The same random numbers in every run: a voice that happens to start with a silent reading gives one beat
+              let seed = 7; Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
               // The levels a host sends, src: 'lively' (raw FFT amplitudes, 20 per second) or 'we' (levels per channel, 30 per second)
               window.bins = (src, bass, mid) => { const a = new Array(128).fill(0), j = () => 1 + (Math.random() - 0.5) * 1e-3;   // no two readings of real sound are equal
                 if(src === 'we') for(const c of [0, 64]){ for(let i = 0; i < 6; i++) a[c + i] = bass * j(); for(let i = 9; i < 37; i++) a[c + i] = mid * j(); }
@@ -2666,7 +2729,7 @@ def run_runtime_checks() -> list[str]:
             gpage.on("console", lambda m: gerrors.append(f"gallery console.{m.type}: {m.text}") if m.type == "error" else None)
 
             gpage.goto(f"{base_url}/gallery.html", wait_until="networkidle")
-            card_count = gpage.locator(".card").count()
+            card_count = gpage.locator(".card:visible").count()
             assert card_count == EXPECTED_EYES, f"gallery.html expected {EXPECTED_EYES} cards, found {card_count}"
             # Deep link (?eye=itachi-ms) must survive the first-run config.json seed (it used to reset to One Tomoe)
             gpage.wait_for_function("() => window.frames[0] && window.frames[0].DOJUTSU && window.frames[0].DOJUTSU.state.curEntry")
@@ -2691,9 +2754,12 @@ def run_runtime_checks() -> list[str]:
             gpage.evaluate("() => localStorage.removeItem('dojutsu_studio_v1')")
             # Test empty-search state + Clear Filter button in gallery.html
             gpage.fill("#q", "zzz-nonexistent")
-            assert gpage.locator(".card").count() == 0
+            assert gpage.locator(".card:visible").count() == 0
             gpage.locator("#grid button", has_text="Clear Filter").click()
-            assert gpage.locator(".card").count() == EXPECTED_EYES
+            assert gpage.locator(".card:visible").count() == EXPECTED_EYES
+            # Every card shows its picture once it is on screen
+            gpage.locator(".card img").last.scroll_into_view_if_needed()
+            gpage.wait_for_function("() => { const i = [...document.querySelectorAll('.card img')].pop(); return i.complete && i.naturalWidth === 320 && i.naturalHeight === 180; }", timeout=10000 * SLOW)
             gpage.wait_for_timeout(250 * SLOW)
             assert not gerrors, f"Runtime errors detected in gallery.html:\n" + "\n".join(gerrors)
             notes.append(f"GALLERY OK: {EXPECTED_EYES} cards | deep link survives config seed | empty-search & Clear Filter | parent-only postMessage bridge | embed never persists")
