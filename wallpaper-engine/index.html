@@ -8010,8 +8010,8 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
         float nd = (1.0 - smoothstep(w - 0.05, w + 0.02, abs(e.y))) * step(abs(e.x), 0.48);
         col = mix(col, white * (0.35 + 0.85 * jInk(gc, lp, 0.85)), nd * on1 * jOut(3.5, 4.3));
       }
-      vec3 wc = mix(vec3(0.20, 0.52, 1.05), white, smoothstep(0.35, 0.95, front));
-      float cover = clamp(front, 0.0, 1.0) * mix(0.50, 0.92, smoothstep(0.35, 0.95, r / R));
+      vec3 wc = mix(vec3(0.20, 0.52, 1.05), mix(pale, white, 0.35), smoothstep(0.35, 0.95, front));
+      float cover = clamp(front, 0.0, 1.0) * mix(0.42, 0.78, smoothstep(0.35, 0.95, r / R));
       col = mix(col, wc * (0.42 + 0.78 * jInk(gc, lp, 0.30 + 0.60 * front)), cover * on1);
       col += pale * rim * (0.55 + 0.35 * jLoop(a, 38.0, t * 9.0)) * (1.0 - gone) * on1 * (0.25 + 0.95 * jInk(gc, lp, 0.65));
     } else {
