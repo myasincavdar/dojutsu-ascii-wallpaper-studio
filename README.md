@@ -6,7 +6,7 @@
 
 **Anime eyes, drawn live in ASCII characters.**
 
-A live wallpaper for Lively Wallpaper and Wallpaper Engine, a Windows screen saver and a web page.<br>
+A free, open-source live wallpaper for Lively Wallpaper and Wallpaper Engine, a Windows screen saver and a web page.<br>
 Click to switch eyes. Hold the mouse button to cast a jutsu.
 
 [![Latest release](https://img.shields.io/github/v/release/myasincavdar/dojutsu-ascii-wallpaper-studio?style=flat-square&label=release&color=c8102e)](https://github.com/myasincavdar/dojutsu-ascii-wallpaper-studio/releases/latest)
@@ -22,7 +22,7 @@ Click to switch eyes. Hold the mouse button to cast a jutsu.
 
 <sub>Recorded from the wallpaper. Everything you see is made of text characters.</sub>
 
-[Quick start](#quick-start) · [Eyes and jutsu](#eyes-and-jutsu) · [Features](#features) · [Installation](#installation) · [Keyboard shortcuts](#keyboard-shortcuts) · [Privacy](#privacy)
+[Quick start](#quick-start) · [Eyes and jutsu](#eyes-and-jutsu) · [Features](#features) · [Installation](#installation) · [Keyboard shortcuts](#keyboard-shortcuts) · [Questions](#questions-and-answers) · [Privacy](#privacy)
 
 </div>
 
@@ -30,9 +30,9 @@ Click to switch eyes. Hold the mouse button to cast a jutsu.
 
 Animated anime eyes drawn live in ASCII characters with WebGL2: the Sharingan, Mangekyo, Rinnegan, Byakugan and other
 dojutsu from Naruto and Boruto, plus eyes from Jujutsu Kaisen, Bleach, Code Geass, Hunter x Hunter, Tokyo Ghoul,
-Chainsaw Man and Attack on Titan. Each eye has its own pattern, colors and movement: it looks around, blinks, and its
-pattern turns. It runs as a live wallpaper in Lively Wallpaper and Wallpaper Engine, as a Windows screen saver, and in
-the browser.
+Chainsaw Man and Attack on Titan. Each eye has its own pattern, colors and movement: it follows the mouse, blinks, and
+its pattern turns. When the mouse rests, it looks around by itself. It runs as a live wallpaper in Lively Wallpaper and
+Wallpaper Engine, as a Windows screen saver, and in the browser.
 
 ## Quick start
 
@@ -69,6 +69,9 @@ Downloads are on the [Releases](../../releases) page:
 </table>
 
 Hold the left mouse button for half a second to cast the eye's jutsu. Each eye has its own, see [Jutsu](#jutsu).
+
+Some jutsu and the *Amegakure* background contain flashing light. If you are sensitive to it, turn *Jutsu* off in the
+Studio and choose another background.
 
 <table>
 <tr>
@@ -252,6 +255,16 @@ Shortcuts are ignored while you type in the Studio's text fields. They follow th
 non-Latin layouts (Cyrillic, Greek, Arabic, Hebrew and others) they use the key positions of a US keyboard.
 
 ## The eyes
+
+- Sharingan with one, two and three tomoe
+- Mangekyo Sharingan of Itachi, Sasuke, Obito / Kakashi, Madara, Izuna, Shisui, Fugaku, Shin, Indra, Sarada, Naori,
+  Naka, Baru, Rai and Hagoromo; Eternal Mangekyo of Sasuke and Madara
+- Rinnegan, also of Sasuke, Momoshiki and Urashiki; Rinne-Sharingan
+- Byakugan (Hyuga, Otsutsuki, golden), Tenseigan, Jougan, Kokugan, Senrigan
+- Toad Sage, Snake Sage, Orochimaru, Nine-Tails, Six Paths
+- Ketsuryugan, Ranmaru, Shion, Kogan
+- Jujutsu Kaisen: Gojo, Sukuna. Bleach: Yhwach, Ichigo, Soul King, Ulquiorra, Rukia. Code Geass: Lelouch.
+  Hunter x Hunter: Kurapika. Tokyo Ghoul: Kaneki. Chainsaw Man: Makima. Attack on Titan: Eren.
 
 <details>
 <summary>All eye IDs</summary>
@@ -471,6 +484,18 @@ every push and pull request, and builds a draft release when a `v*` tag is pushe
 ```
 
 </details>
+
+## Questions and answers
+
+**Is it free?** Yes, and the source code is open (GPL-3.0). Lively Wallpaper is free too. Wallpaper Engine is a paid
+program on Steam.
+
+**Is it heavy on the PC?** It runs at 60 FPS by default, and every jutsu was measured on Intel UHD integrated graphics.
+
+**Does it work on macOS, Linux or a phone?** The wallpaper and the screen saver are for Windows. The web page needs only
+a current browser with WebGL2.
+
+**Is it official?** No, it is an unofficial fan project.
 
 ## Contributing and support
 
