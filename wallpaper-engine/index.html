@@ -56,7 +56,10 @@
   body:hover #cfg-btn,body:hover #fs-btn{opacity:var(--cfg-op,.38)}
   #cfg-btn:focus-visible,#fs-btn:focus-visible{opacity:1}
   @media (hover:none){#cfg-btn,#fs-btn{opacity:max(var(--cfg-op,.38),.3)}} /* touch screens have no hover */
-  #cfg-btn:hover,#fs-btn:hover,#cfg-btn.open{opacity:1!important;background:rgba(20,8,10,.92);border-color:var(--c);box-shadow:0 0 12px color-mix(in srgb,var(--c) 40%,transparent)}
+  #cfg-btn.open{opacity:1!important;background:rgba(20,8,10,.92);border-color:var(--c);box-shadow:0 0 12px color-mix(in srgb,var(--c) 40%,transparent)}
+  @media not all and (hover:none){ /* after a tap a touch screen would keep the highlight */
+    #cfg-btn:hover,#fs-btn:hover{opacity:1!important;background:rgba(20,8,10,.92);border-color:var(--c);box-shadow:0 0 12px color-mix(in srgb,var(--c) 40%,transparent)}
+  }
   #cfg-btn.hidden,#fs-btn.hidden{display:none!important}
 
   /* Toast notification: below the title, clear of the clock and track line at the bottom (and of the taskbar) */
@@ -135,7 +138,7 @@
   .pl-act button:hover{border-color:var(--c);color:#fff}
 
   .cat-lbl{font-size:10px;letter-spacing:.14em;color:#8a8a94;margin:10px 0 5px;text-transform:uppercase}
-  .lib-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+  .lib-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
   .lib-card{display:flex;align-items:center;justify-content:space-between;gap:4px;background:#101015;border:1px solid #23232c;
             padding:0 3px 0 0;border-radius:3px;font-size:11px;transition:border-color .15s}
   .lib-card:hover{border-color:#444}
@@ -197,6 +200,7 @@
     .btn{padding:8px 11px}
     .pl-act button{width:30px;height:28px}
     .lib-fav,.lib-add{width:30px;height:30px}
+    .lib-info{height:auto;min-height:30px} .lib-n{white-space:normal;line-height:1.15}
     .ctrl input[type=checkbox]{width:20px;height:20px}
     .rail{width:26px} .rail-btn{height:26px}
     #cfg-btn{padding:11px 13px} #fs-btn{padding:0 11px} #fs-btn svg{width:13px;height:13px}
@@ -209,7 +213,7 @@
     #panel select{height:34px}
   }
   /* Small screens: the title goes under the buttons (not in a small embedded preview, which has no buttons) */
-  @media (max-width:600px) and (min-height:361px){
+  @media (max-width:600px) and (min-height:361px), (orientation:portrait) and (hover:none) and (pointer:coarse){
     :root{--hud-top:calc(max(4.2vh,62px) + var(--sat))}
     #hud.h-r.v-t{top:var(--hud-top)}
     #clock.v-t{top:var(--hud-top)}
@@ -217,20 +221,26 @@
     #media.v-t{top:calc(var(--hud-top) + 52px)}
     #media.v-t.stack{top:calc(var(--hud-top) + 130px)}
   }
+  /* A phone's browser in "desktop site" mode: --z undoes the shrinking of the page (see syncShrink) */
+  html.shrunk :is(#corner,#hud,#clock,#media,#toast,#panel){zoom:var(--z)}
+  html.shrunk{--hud-top:62px}
+  html.shrunk :is(#hud.pair,#media,#toast){max-width:calc(90vw / var(--z))}
   /* Phones: the Studio opens as a sheet at the bottom (upright) or beside the picture (sideways). The picture moves into
      the part that stays free, and two eyes also get smaller. scenePoint() undoes this for the pointer. */
-  @media (max-width:600px){
-    #panel{top:auto;left:0;width:auto;height:56vh;height:56dvh;border-left:0;border-top:1px solid color-mix(in srgb,var(--c) 35%,#222);
+  @media (max-width:600px), (orientation:portrait) and (hover:none) and (pointer:coarse){
+    #panel{top:auto;left:0;width:auto;height:calc(56vh / var(--z,1));height:calc(56dvh / var(--z,1));border-left:0;border-top:1px solid color-mix(in srgb,var(--c) 35%,#222);
            border-radius:10px 10px 0 0;transform:translateY(102%);box-shadow:0 -12px 40px rgba(0,0,0,.85)}
     #panel.open{transform:none}
-    html.studio-open #c{transform:translateY(-22%)}
+    .p-head h2{letter-spacing:.2em;white-space:nowrap}
+    html.studio-open #c{transform:translateY(-19.5%)}
+    html.studio-open #hd{visibility:hidden}
     html.studio-open.stacked #c{transform:translateY(-21%) scale(.4)}
     .p-body{padding-bottom:calc(28px + var(--sab))}
   }
-  @media (min-width:601px) and (max-width:960px) and (max-height:600px){
-    html.studio-open #c{transform:translateX(-205px)}
-    html.studio-open.dual #c{transform:translateX(-205px) scale(.45)}
-    html.studio-open :is(#hud,#clock,#media,#toast):not(.h-l):not(.h-r){left:calc(50% - 205px);max-width:calc(100vw - 430px)}
+  @media (min-width:601px) and (max-width:1000px) and (max-height:600px){
+    html.studio-open #c{transform:translateX(calc(-205px * var(--z,1)))}
+    html.studio-open.dual #c{transform:translateX(calc(-205px * var(--z,1))) scale(.45)}
+    html.studio-open :is(#hud,#clock,#media,#toast):not(.h-l):not(.h-r){left:calc(50% - 205px);max-width:calc(100vw / var(--z,1) - 430px)}
     .p-body{padding-bottom:calc(28px + var(--sab))}
   }
   #c{transition:transform .28s cubic-bezier(.22,1,.36,1)}
@@ -12257,8 +12267,7 @@ let atlasSmooth = false; // glyphs are read with smoothing below full resolution
 
 function buildAtlas(){
   const cs = CHARSETS[CFG.charset] || CHARSETS.ascii;
-  const base = CFG.density > 0 ? CFG.density : (Math.min(innerWidth, innerHeight) < 600 ? 6 : 12);
-  const fontPx = Math.max(6, Math.round(base * dpr));
+  const fontPx = Math.max(6, Math.round((CFG.density || 12) * charK * dpr));
   const key = `${CFG.charset}|${fontPx}`;
   if(atlasTex && atlasKey === key) return;
   atlasKey = key; atlasBuilds++;
@@ -12351,8 +12360,22 @@ function eyeSideAt(xd, yd){
 const hasOwnRight = () => !!CFG.secondEye && CFG.secondEye !== 'mirror';
 const rightIsOwn = () => !!CFG.dualEye && hasOwnRight();
 
-function resize(customW, customH, customDpr){
-  dpr = customDpr !== undefined ? customDpr : Math.min(window.devicePixelRatio || 1, 2);
+// A phone's browser in "desktop site" mode lays the page out about 980 px wide and shows it smaller. Title, buttons and
+// Studio grow by the same factor (--z), and the picture gets no more pixels than the screen has.
+let shrink = 1;
+function syncShrink(){
+  const v = window.visualViewport, k = v && touchOnly() ? v.width * v.scale / innerWidth : 1;   // the same while the user zooms in
+  shrink = k > 0 && k < 0.9 ? k : 1;
+  document.documentElement.classList.toggle('shrunk', shrink < 1);
+  document.documentElement.style.setProperty('--z', (1 / shrink).toFixed(3));
+}
+// Next to an eye as small as on a phone, characters of the usual size hide its pattern: there every size is smaller.
+// Snapshots and clips have a fixed size and use the usual one (fixed).
+let charK = 1;
+function resize(customW, customH, customDpr, fixed){
+  syncShrink();
+  charK = !fixed && touchOnly() && Math.min(innerWidth, innerHeight) < 600 ? 7 / 12 : 1;
+  dpr = customDpr !== undefined ? customDpr : Math.min((window.devicePixelRatio || 1) * shrink, 2);
   Wd = customW !== undefined ? customW : Math.max(1, Math.round(innerWidth * dpr));
   Hd = customH !== undefined ? customH : Math.max(1, Math.round(innerHeight * dpr));
   canvas.width = Wd; canvas.height = Hd;
@@ -12763,7 +12786,7 @@ function capture4K(download, mobile){
     }
     settleView();
     fullRes = true;
-    resize(tw, th, 2);
+    resize(tw, th, 2, true);
     render();
     const dataUrl = canvas.toDataURL('image/png');
     if(download !== false){
@@ -13040,7 +13063,7 @@ function toggleRecordWebM(mobile){
     fullRes = true;
     if(mobile){
       recRestore = {w: Wd, h: Hd, d: dpr};
-      resize(1080, 1920, 1);
+      resize(1080, 1920, 1, true);
     }
     render();
     const stream = canvas.captureStream(30);
@@ -14599,9 +14622,14 @@ function onFullscreenChange(){
   const on = fullscreenOn();
   fsBtn.title = (on ? 'Leave full screen' : 'Full screen') + ' (F)';
   fsBtn.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen');
+  syncFsButton();
   syncWakeLock();
 }
-fsBtn.classList.toggle('hidden', !canFullscreen);
+// Not needed where the page already fills the screen without it: the app from the home screen, or F11
+const fsQuery = matchMedia('(display-mode: fullscreen)');
+const syncFsButton = () => fsBtn.classList.toggle('hidden', !canFullscreen || (fsQuery.matches && !fullscreenOn()));
+fsQuery.addEventListener('change', syncFsButton);
+syncFsButton();
 fsBtn.onclick = (e) => { e.stopPropagation(); fsBtn.blur(); toggleFullscreen(); };
 document.addEventListener('fullscreenchange', onFullscreenChange);
 document.addEventListener('webkitfullscreenchange', onFullscreenChange);
@@ -15732,7 +15760,7 @@ window.DOJUTSU = {
   _track: feedCurrentTrack,
   _stats(){
     return {
-      atlasBuilds,
+      atlasBuilds, cols,
       cachedShaders: PROG_CACHE.size,
       running: loopOn,
       paused: hostPaused,

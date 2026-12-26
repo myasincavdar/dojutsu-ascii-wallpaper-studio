@@ -74,6 +74,7 @@ jobs:
           - os: ubuntu-latest
             engines: firefox,chromium
             install: --with-deps firefox chromium
+            screen: xvfb-run -a   # a virtual screen, see check_engine
           - os: macos-latest
             engines: webkit
             install: webkit
@@ -93,4 +94,4 @@ jobs:
       - name: Test the page in these browsers
         env:
           DOJUTSU_TEST_SLOWDOWN: "4"
-        run: python scripts/verify_all.py --engines ${{ matrix.engines }}
+        run: ${{ matrix.screen }} python scripts/verify_all.py --engines ${{ matrix.engines }}

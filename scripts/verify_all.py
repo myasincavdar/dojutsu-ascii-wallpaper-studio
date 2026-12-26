@@ -114,6 +114,7 @@ class SilentHandler(http.server.SimpleHTTPRequestHandler):
 
 class QuietTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     daemon_threads = True
+    request_queue_size = 128   # with the usual 5, a busy computer refuses connections when a page asks for many files
 
     def handle_error(self, request, client_address) -> None:
         # Chrome aborting a request it no longer needs (navigation, cancelled fetch) is not a test failure
@@ -2911,7 +2912,7 @@ def run_runtime_checks() -> list[str]:
             oerrors: list[str] = []
             watch = lambda p_: (p_.on("pageerror", lambda e: oerrors.append(f"pageerror: {e}")),
                                 p_.on("console", lambda m: oerrors.append(m.text) if m.type == "error" else None))
-            octx = browser.new_context(viewport={"width": 390, "height": 664}, has_touch=True, is_mobile=True, device_scale_factor=max(TEST_SCALE, 0.5))
+            octx = browser.new_context(viewport={"width": 390, "height": 664}, has_touch=True, is_mobile=True, device_scale_factor=1)
             octx.add_init_script("""
               window.__locks = [];
               Object.defineProperty(navigator, 'wakeLock', {value: {request: () => { const l = new EventTarget(); l.on = true;
@@ -2926,6 +2927,10 @@ def run_runtime_checks() -> list[str]:
             # The whole eye is on the screen: half its width is 0.98 of its scale
             wide_eye = op.evaluate("() => { const e = window.DOJUTSU._eyeBox(); return [e.x - 0.98 * e.scale, e.x + 0.98 * e.scale, document.getElementById('c').width]; }")
             assert wide_eye[0] >= 0 and wide_eye[1] <= wide_eye[2], f"The eye does not fit on a phone: {wide_eye}"
+            # Characters are smaller on a phone, so the pattern of the eye shows; a snapshot keeps its usual ones
+            chars = op.evaluate("""() => { const D = window.DOJUTSU, n = () => D._stats().cols;
+              const out = {cols: n()}; D.applyConfig({density: 20}); out.large = n(); D.applyConfig({density: 12}); return out; }""")
+            assert 85 <= chars["cols"] <= 125 and 50 <= chars["large"] <= 75, f"Characters across a phone: {chars}"
             settled = "() => Math.abs(document.getElementById('panel').getBoundingClientRect().bottom - innerHeight) < 1.5 && !document.getAnimations().some(a => a.effect.target && a.effect.target.id === 'c')"
             op.touchscreen.tap((shut["cfg"][0] + shut["cfg"][2]) / 2, (shut["cfg"][1] + shut["cfg"][3]) / 2)
             op.wait_for_function(settled, timeout=5000 * SLOW)
@@ -2947,6 +2952,32 @@ def run_runtime_checks() -> list[str]:
             op.wait_for_function("() => !document.fullscreenElement && !window.__locks[0].on", timeout=5000 * SLOW)
             assert op.evaluate("() => !document.querySelector('link[rel=manifest]') && navigator.serviceWorker.getRegistrations().then(r => r.length === 0)"), \
                 "A page on a local server must not install the offline copy by itself"
+            octx.close()
+            # Narrow phone, opened from the home screen: nothing in the Studio is wider than the screen, no full-screen button
+            octx = browser.new_context(viewport={"width": 360, "height": 747}, has_touch=True, is_mobile=True)
+            octx.add_init_script("const real = window.matchMedia; window.matchMedia = (q) => q === '(display-mode: fullscreen)' ? real.call(window, 'all') : real.call(window, q);")
+            op = open_page(octx, studio_url, watch)
+            op.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            assert op.evaluate("() => document.getElementById('fs-btn').offsetWidth === 0 && document.getElementById('cfg-btn').offsetWidth > 0"), "The app from the home screen fills the screen already"
+            op.evaluate("() => document.getElementById('cfg-btn').click()")
+            wide = op.evaluate("""() => [...document.querySelectorAll('.p-tab')].map(t => { t.click(); const b = document.querySelector('.p-body');
+              return [t.textContent.trim(), b.scrollWidth - b.clientWidth]; }).filter(r => r[1] > 0)""")
+            assert not wide, f"Studio tabs wider than a phone (px): {wide}"
+            octx.close()
+            # "Desktop site" in a phone's browser ignores the viewport setting: 980 px shown on 360
+            octx = browser.new_context(viewport={"width": 360, "height": 600}, has_touch=True, is_mobile=True, device_scale_factor=2)
+            octx.route("**/index.html*", lambda r: r.fulfill(body=re.sub(r'<meta name="viewport"[^>]*>', "", r.fetch().text()), content_type="text/html; charset=utf-8"))
+            op = open_page(octx, studio_url, watch)
+            op.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            shut = op.evaluate(boxes)
+            k = op.evaluate("() => visualViewport.scale")
+            assert k < 0.5 and (shut["cfg"][3] - shut["cfg"][1]) * k >= 32 and shut["hud"][1] >= shut["cfg"][3], f"Buttons and title with 'desktop site': {k} {shut}"
+            assert op.evaluate("() => document.getElementById('c').width") <= 722, "More pixels than the screen has"
+            op.evaluate("() => document.getElementById('cfg-btn').click()")
+            op.wait_for_function(settled, timeout=5000 * SLOW)
+            sheet, height = op.evaluate(boxes), op.evaluate("() => innerHeight")
+            mid = (sheet["pic"][1] + sheet["pic"][3]) / 2
+            assert sheet["panel"][0] == 0 and 0.4 < sheet["panel"][1] / height < 0.5 and 0.2 < mid / height < 0.35, f"The Studio hides the eye with 'desktop site': {sheet}"
             octx.close()
             # Offline copy: starts without a server, keeps the address of a link, and shows a new version at once
             with tempfile.TemporaryDirectory() as td:
@@ -2990,7 +3021,7 @@ def run_runtime_checks() -> list[str]:
                     srv.shutdown()
                     srv.server_close()
             assert not oerrors, "Errors in the phone tests:\n" + "\n".join(oerrors[:8])
-            notes.append("PHONE OK: title clear of the buttons | whole eye on a narrow screen | Studio as a sheet under the eye | pointer in the moved picture | full screen keeps the display on | offline copy starts without a server and takes updates")
+            notes.append("PHONE OK: title clear of the buttons | whole eye on a narrow screen | smaller characters | Studio as a sheet under the eye | pointer in the moved picture | full screen keeps the display on | no tab wider than the screen | 'desktop site' | offline copy starts without a server and takes updates")
 
             # ---- Test F: gallery.html ----
             gctx = browser.new_context(viewport={"width": 1280, "height": 800})
@@ -3065,13 +3096,18 @@ ENGINE_HELPERS = """() => {
 }"""
 
 
+class LostContext(AssertionError):
+    """The graphics driver took the WebGL context away, as it does on a busy computer"""
+
+
 def check_engine(name: str, part: str, url: str, jutsu_ids: list[int]) -> str:
     """One part of run_engine_checks in a browser of its own; returns the browser version."""
     from playwright.sync_api import sync_playwright
 
     errors: list[str] = []
     with sync_playwright() as p:
-        browser = getattr(p, name).launch()
+        # Without a graphics card Firefox on Linux has WebGL2 only in a window (without a screen: xvfb-run)
+        browser = getattr(p, name).launch(headless=not (name == "firefox" and sys.platform.startswith("linux")))
 
         def open_studio(query: str, **ctx_args):
             ctx = browser.new_context(**ctx_args)
@@ -3080,7 +3116,9 @@ def check_engine(name: str, part: str, url: str, jutsu_ids: list[int]) -> str:
             pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
             pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
             pg.goto(url + query, wait_until="domcontentloaded")
-            pg.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            pg.wait_for_function("() => (window.DOJUTSU && window.DOJUTSU._stats) || document.getElementById('err').getClientRects().length")
+            shown = pg.evaluate("() => window.DOJUTSU && window.DOJUTSU._stats ? '' : document.getElementById('err').innerText")
+            assert not shown, f"{name}: the page does not start: {shown}"
             return pg
 
         if part == "phone":   # tap = next eye, and the Studio opens as a sheet that leaves the eye in view
@@ -3098,13 +3136,18 @@ def check_engine(name: str, part: str, url: str, jutsu_ids: list[int]) -> str:
         else:                 # the shaders compile, the picture is neither black nor plain, a jutsu shows and ends
             pg = open_studio("?manual=1", viewport={"width": 480, "height": 270})
             pg.evaluate(ENGINE_HELPERS)
+            lost = lambda bad: any(r[-1] == 0x9242 for r in bad)   # CONTEXT_LOST_WEBGL
             if part == "eyes":
                 ids = pg.evaluate("() => window.DOJUTSU.eyes.map(e => e.id)")
                 bad = [r for i in range(0, len(ids), 9) for r in pg.evaluate("(a) => eyeCheck(a)", ids[i:i + 9])]
+                if lost(bad):
+                    raise LostContext(f"{name}: the WebGL context was lost: {bad}")
                 assert len(ids) == EXPECTED_EYES and not bad, f"{name}: eyes that do not draw [id, visible, GL error]: {bad}"
             else:
                 ids = jutsu_ids[int(part)::2]
                 bad = [r for i in range(0, len(ids), 4) for r in pg.evaluate("(a) => jutsuCheck(a)", ids[i:i + 4])]
+                if lost(bad):
+                    raise LostContext(f"{name}: the WebGL context was lost: {bad}")
                 assert not bad, f"{name}: jutsu [id, started, difference, ended, GL error]: {bad}"
         version = browser.version
         browser.close()
@@ -3126,10 +3169,18 @@ def run_engine_checks(engines: list[str], required: bool) -> list[str]:
     jutsu_ids = [j for j in BUILD.parse_js_array((STUDIO_DIR / "index.html").read_text(encoding="utf-8"), "LIVELY_JUTSU_OVERRIDES", numeric=True) if j]
     httpd, port = start_http_server(ROOT)
     url = f"http://127.0.0.1:{port}/dojutsu-studio/index.html"
+
+    def check(*part) -> str:
+        try:
+            return check_engine(*part)
+        except LostContext as exc:   # once is the computer, twice is the page
+            print(f"  [NOTE] {exc}\n         Trying again.")
+            return check_engine(*part)
+
     try:
         # The parts don't depend on each other: each one gets a browser and a thread (Playwright needs one per thread)
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
-            jobs = {n: [pool.submit(check_engine, n, part, url, jutsu_ids) for part in ("0", "1", "eyes", "phone")] for n in present}
+            jobs = {n: [pool.submit(check, n, part, url, jutsu_ids) for part in ("0", "1", "eyes", "phone")] for n in present}
             for n, parts in jobs.items():
                 version = [f.result() for f in parts][0]
                 notes.append(f"ENGINE OK: {n} {version} | {EXPECTED_EYES} eyes and {len(jutsu_ids)} jutsu draw | tap and Studio at phone size")

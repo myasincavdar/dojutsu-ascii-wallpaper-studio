@@ -8,8 +8,12 @@
   moves into the free part, so changes are visible while the Studio is open.
 - The whole eye fits on narrow and portrait screens. Before, its corners were cut off. On a monitor
   with 1080 x 1920 the eye is 10 % smaller than before.
+- The characters are smaller on a phone, so the pattern of the eye is easier to see. *Look → Character size* still changes
+  them.
 - The title no longer touches the *CONFIG* button on narrow screens, the buttons are larger on touch screens, and
   nothing is hidden under a phone's camera or home bar.
+- All of this also works while a phone's browser shows the page as a "desktop site". The picture then has no more pixels than
+  the screen.
 - Full screen: a button next to *CONFIG* and the key F, in the browser and the standalone window. The display stays on
   during full screen.
 - The web page can be added to the home screen. It then opens without the browser's bars and also without a connection.
