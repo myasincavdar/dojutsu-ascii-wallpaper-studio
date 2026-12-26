@@ -41,6 +41,7 @@ Wallpaper Engine, as a Windows screen saver, and in the browser.
 | Wallpaper Engine | [Steam Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3859034786) | Subscribe. To install by hand instead, see [Wallpaper Engine](#wallpaper-engine-steam). |
 | Lively Wallpaper | `DOJUTSU-STUDIO-Lively.zip` | Drag the ZIP onto the Lively window. See [Lively Wallpaper](#lively-wallpaper-windows-free). |
 | Windows screen saver | `DOJUTSU-STUDIO-Windows.zip` | Extract it and run `Install-ScreenSaver.bat`. See [the screen saver](#windows-screen-saver-and-standalone-window). |
+| macOS or Linux | a free program such as Plash or Hidamari | Show the Studio page as the wallpaper. See [macOS and Linux](#macos-and-linux). |
 | Browser | nothing | Open the [web gallery](https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/). |
 | Phone or tablet | nothing | Open the [Studio page](https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/dojutsu-studio/index.html) and use *Add to Home Screen* in the browser's share or menu button. |
 
@@ -227,6 +228,28 @@ enough: every jutsu was measured on Intel UHD Graphics. It also uses less power.
 Tested on Windows 11 with Chrome, Lively 2.2.1, Wallpaper Engine 2.9.72 and an NVIDIA GeForce RTX laptop GPU.
 
 </details>
+
+### macOS and Linux
+
+There is no package for macOS or Linux. A program that shows a web page as the wallpaper can open the Studio page instead:
+
+```
+https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/dojutsu-studio/
+```
+
+For a look of your own, set it up in the browser and use *Copy link to this look* (see [Link to a look](#link-to-a-look)).
+
+| System | Free program | Steps |
+|---|---|---|
+| macOS | [Plash](https://sindresorhus.com/plash) | Add the address as a website. Clicks reach the page only in Plash's *Browsing Mode*, so turn it on to open the Studio. There are [older versions](https://sindresorhus.com/plash#older-versions) for macOS 15 and earlier. |
+| Linux with GNOME | [Hidamari](https://flathub.org/apps/io.github.jeffshee.Hidamari) | Install it with `flatpak install flathub io.github.jeffshee.Hidamari` and enter the address as a web page. The eye follows the mouse, a click shows the next eye and *CONFIG* opens the Studio. |
+| Linux with KDE Plasma 6, Hyprland or Sway | [wewa](https://github.com/ownself/wewa) | Run `wewa` followed by the address in a terminal. |
+
+Only Hidamari was tested with this wallpaper so far, on a virtual screen in Ubuntu 24.04 and not on a real GNOME desktop.
+Plash and wewa were not tested. An [issue](../../issues) that says what works on your computer helps.
+
+Hidamari does not pause a web page behind full-screen programs. *Performance profile → Power saver* in the Studio lowers
+the load.
 
 ### Web gallery
 
@@ -502,7 +525,8 @@ program on Steam.
 **Does it work on macOS, Linux or a phone?** In the browser, yes: the page needs only a current browser with WebGL2, and
 every eye and jutsu is tested in the engines of Chrome, Firefox and Safari. On a phone, a tap shows the next eye and
 holding casts the jutsu. Added to the home screen, the page opens without the browser's bars and also without a
-connection. It is not a phone wallpaper. The desktop wallpaper and the screen saver are for Windows.
+connection. It is not a phone wallpaper. The packages and the screen saver are for Windows. On macOS and Linux another
+program can show the page as the wallpaper, see [macOS and Linux](#macos-and-linux).
 The RGB bridge also runs on Linux.
 
 **Is it official?** No, it is an unofficial fan project.
