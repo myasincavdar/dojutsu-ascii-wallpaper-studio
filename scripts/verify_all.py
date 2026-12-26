@@ -2583,6 +2583,9 @@ def run_runtime_checks() -> list[str]:
 
             # ---- Test L: audio and CPU / GPU reaction (any volume, steady sounds, silence, stalled feeds) ----
             kctx, kp = k_page(640, 360)
+            # These checks read numbers only. Without this, the frames they step through queue up faster than software rendering
+            # draws them, and the next page waits minutes for its turn (it timed out on GitHub)
+            kp.evaluate("() => { for(const k of ['drawArrays', 'clear', 'generateMipmap']) WebGL2RenderingContext.prototype[k] = () => {}; }")
             kp.evaluate("""() => { const D = DOJUTSU, S = D.state;
               // The same random numbers in every run: a voice that happens to start with a silent reading gives one beat
               let seed = 7; Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
