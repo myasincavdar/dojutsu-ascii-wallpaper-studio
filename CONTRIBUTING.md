@@ -79,6 +79,10 @@ Wallpaper Engine editor. The screen saver is built with `windows-standalone\buil
    and the helpers (`jIn`, `jOut`, `jInk` for drawing in characters, `jLoop` for noise around a circle, which has no
    seam where the angle jumps). Each jutsu is compiled into its own program, the first time an eye that can cast it is
    shown.
+   Two options make a jutsu faster. When costly values depend only on the character cell, work them out in
+   `jutsuCells()` below a `#define JUTSU_CELLS` and read them with `jCells()`: they are then computed once per cell
+   instead of once per pixel (see `fsj-byakugan`). `data-noise-table` on the script tag lets `n2()` read a table; it
+   repeats after 512 cells and does not help every jutsu, so measure it (`n2h()` never uses the table).
 2. Add the id to the `JUTSU` catalog (name, length, `'eye'` or `'gaze'` for where it happens, shake and flash) and to
    the lists of the eyes that cast it in `EYE_JUTSUS`.
 3. Append the id to `LIVELY_JUTSU_OVERRIDES` (only at the end: the hosts store the position in that list), add an

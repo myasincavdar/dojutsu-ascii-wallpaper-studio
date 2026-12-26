@@ -275,7 +275,8 @@ Wallpaper Engine. Neither of them passes right-clicks to the wallpaper (they ope
 button there. Lively passes keys only when keyboard input is turned on in its settings; Wallpaper Engine passes none. Each eye casts its own techniques in turn: Itachi casts Tsukuyomi,
 then Amaterasu, then Susanoo. *Signature Jutsu type* picks one jutsu for every eye instead. Amaterasu, Kamui
 and Object Manipulation happen where the mouse pointer is, or beside the eye when the mouse hasn't moved for a while. Susanoo and the
-marks of the toad sage take the color of the eye's owner.
+marks of the toad sage take the color of the eye's owner. Susanoo also carries its owner's weapons: a burning sword and a
+round mirror (Itachi), a sword and black flames (Sasuke, Indra), two swords (Madara) or a lance (Shisui).
 
 <details>
 <summary>Which eye casts which jutsu</summary>
@@ -293,10 +294,10 @@ marks of the toad sage take the color of the eye's owner.
 | Daikokuten (Black Cubes) | `kokugan` |
 | Omnipotence (Rewrite Wave) | `senrigan` |
 | Tailed Beast Bomb (Kurama) | `kurama`, `six-paths` |
-| Susanoo (Chakra Ribcage) | `itachi-ms`, `sasuke-ms`, `madara-ms`, `shisui-ms`, `indra-ms`, `sasuke-ems`, `madara-ems`, `sasuke-rinnegan` |
+| Susanoo | `itachi-ms`, `sasuke-ms`, `madara-ms`, `shisui-ms`, `indra-ms`, `sasuke-ems`, `madara-ems`, `sasuke-rinnegan` |
 | Chibaku Tensei (Gravity Sphere) | `rinnegan`, `sasuke-rinnegan` |
 | Infinite Tsukuyomi (Rinne Moon) | `rinne-sharingan` |
-| Eight Trigrams Palm Rotation | `byakugan` |
+| Eight Trigrams Palm Rotation (Kaiten) | `byakugan` |
 | Truth-Seeking Balls | `hagoromo-ms`, `tenseigan`, `six-paths` |
 | Unlimited Void (Gojo) | `gojo-six-eyes` |
 | Malevolent Shrine (Sukuna) | `sukuna` |

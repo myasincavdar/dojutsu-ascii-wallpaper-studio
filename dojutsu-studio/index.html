@@ -373,10 +373,10 @@
         <option value="9">Daikokuten (Black Cubes)</option>
         <option value="10">Omnipotence (Rewrite Wave)</option>
         <option value="11">Tailed Beast Bomb (Kurama)</option>
-        <option value="12">Susanoo (Chakra Ribcage)</option>
+        <option value="12">Susanoo</option>
         <option value="13">Chibaku Tensei (Gravity Sphere)</option>
         <option value="14">Infinite Tsukuyomi (Rinne Moon)</option>
-        <option value="15">Eight Trigrams Palm Rotation</option>
+        <option value="15">Eight Trigrams Palm Rotation (Kaiten)</option>
         <option value="16">Truth-Seeking Balls</option>
         <option value="17">Unlimited Void (Gojo)</option>
         <option value="18">Malevolent Shrine (Sukuna)</option>
@@ -1839,15 +1839,31 @@ uniform vec4 uAtmoEyes;       // centers of the two eyes (single eye: the same p
 uniform float uAtmoEyeScale;
 uniform vec2 uIzanagi;        // left and right eye
 uniform vec3 uHot, uHotR, uMain; // uHot / uHotR: left and right eye; uMain: the casting eye
+#ifdef CELL_PASS
+layout(location = 0) out vec4 oA; layout(location = 1) out vec4 oB; layout(location = 2) out vec4 oC; layout(location = 3) out vec4 oD;
+#else
 out vec4 o;
+#endif
 // This hash function only: "Hash without Sine" by David Hoskins, MIT License (see NOTICE.md)
 float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float ringf(float r, float c, float w){ float d = (r - c) / w; return exp(-d * d); }
 #ifdef FULL_COMP
-float n2(vec2 p){
+// Value noise. n2() reads its random numbers from a table where that is faster (NOISE_TABLE, see makeNoiseTable); the
+// table repeats after 512 lattice cells. n2h() always works them out, for coordinates that leave -256 to 255.
+float n2h(vec2 p){
   vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(h12(i), h12(i + vec2(1.0, 0.0)), u.x), mix(h12(i + vec2(0.0, 1.0)), h12(i + vec2(1.0, 1.0)), u.x), u.y);
 }
+#ifdef NOISE_TABLE
+uniform highp sampler2D uNoise;   // h12() at the four corners of each lattice cell
+float n2(vec2 p){
+  vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  vec4 c = texelFetch(uNoise, ivec2(i) & 511, 0);
+  return mix(mix(c.x, c.y, u.x), mix(c.z, c.w, u.x), u.y);
+}
+#else
+#define n2 n2h
+#endif
 float fbm2(vec2 p){
   float s = 0.0, a = 0.5;
   for(int i = 0; i < 4; i++){ s += a * n2(p); p = p * 2.07 + vec2(3.7, 1.9); a *= 0.5; }
@@ -1903,8 +1919,25 @@ float jLoop(float a, float n, float y){
 float jSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
 // The active jutsu (one program per jutsu, see the x-shader/x-jutsu scripts): jutsuWarp moves the cell that is read
 // before the glyph pass, jutsuOverlay paints over the finished glyphs
+// Some jutsu work out their costly values once per character cell: jutsuCells() runs in a small pass of its own (CELL_PASS)
+// with one pixel per cell and 16 more on each side, because jutsuWarp and the glitch also read cells beside the grid.
+// Without float targets it is called for every pixel instead; the picture is the same.
+void jCells(vec2 cell, out vec4 a, out vec4 b, out vec4 c, out vec4 d);
 __JUTSU_CODE__
+#ifdef CELL_TEX
+uniform highp sampler2D uCellA, uCellB, uCellC, uCellD;
+void jCells(vec2 cell, out vec4 a, out vec4 b, out vec4 c, out vec4 d){
+  ivec2 i = clamp(ivec2(cell) + 16, ivec2(0), textureSize(uCellA, 0) - 1);
+  a = texelFetch(uCellA, i, 0); b = texelFetch(uCellB, i, 0); c = texelFetch(uCellC, i, 0); d = texelFetch(uCellD, i, 0);
+}
+#elif defined(JUTSU_CELLS)
+void jCells(vec2 cell, out vec4 a, out vec4 b, out vec4 c, out vec4 d){ jutsuCells(cell, a, b, c, d); }
 #endif
+#endif
+
+#ifdef CELL_PASS
+void main(){ jutsuCells(floor(gl_FragCoord.xy) - 16.0, oA, oB, oC, oD); }
+#else
 
 void main(){
   vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
@@ -2043,6 +2076,7 @@ void main(){
   col *= 1.0 - dot(q, q) * 0.95;
   o = vec4(col, 1.0);
 }
+#endif
 </script>
 
 <script id="fsj-amaterasu" type="x-shader/x-jutsu" data-jutsu="3">
@@ -2154,10 +2188,14 @@ void jutsuWarp(inout vec2 cell, vec2 px, inout vec3 jTint){
   }
 }
 
-vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
+// Once per cell: the flame outline (f before the cling at the eye) and its helpers
+// a = (f, macroD, activeH, rise), b = (billow, ridge, shimmer, haze), c = (back curtain and its noise, smoke, swirl),
+// d = (vein, where veins show, bed of embers, height of the base)
+#define JUTSU_CELLS
+void jutsuCells(vec2 c0, out vec4 a4, out vec4 b4, out vec4 c4, out vec4 d4){
+  a4 = b4 = c4 = d4 = vec4(0.0);
   float t = uJutsuT;
-  float fade = smoothstep(0.0, 0.25, uJutsu);
-  vec2 c0 = floor(px / uCell) + amaJolt();
+  if(t < AMA_IGN) return;
   vec2 cp = (c0 + 0.5) * uCell;
   float aspect = uRes.x / uRes.y;
   vec2 sc = cp / uRes.y;
@@ -2166,60 +2204,10 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   float tx = uJutsuTarget.x / uRes.y;
   float ty = uJutsuTarget.y / uRes.y;          // y down (0 top, 1 bottom)
   float tyFloor = 1.0 - ty;                    // gaze target height above bottom edge
-  vec2 u = (cp - uJutsuTarget) / uRes.y;
-  u.y = -u.y;                                  // y up from gaze target
-  float r = length(u);
-
-  // Palette: Itachi = dark crimson backlight with scarlet and amber rims; Sasuke adds dark violet
-  float purp = clamp(uJutsuCol.b - uJutsuCol.g, 0.0, 1.0);
-  vec3 crim = mix(vec3(0.98, 0.07, 0.04), vec3(0.92, 0.06, 0.38), purp * 0.52);
-  vec3 deepRed = mix(vec3(0.46, 0.014, 0.012), vec3(0.38, 0.016, 0.14), purp * 0.45);
-  vec3 ember = mix(vec3(1.0, 0.48, 0.07), vec3(1.0, 0.34, 0.20), purp * 0.28);
-  vec3 hotTip = vec3(1.0, 0.92, 0.66);
-  vec3 veinCol = mix(vec3(0.56, 0.02, 0.025), vec3(0.50, 0.07, 0.90), purp * 0.85);
-  vec3 coreTint = mix(vec3(0.016, 0.003, 0.004), vec3(0.018, 0.004, 0.030), purp * 0.75);
-
-  float onEye = smoothstep(0.05, 0.28, s.a);
   float eDist = amaEyeDist(cp);
-
-  // 0. Ocular strain & Mangekyo focus lock: tightens vignette and flares the eye crimson on cast
-  float prePulse = jIn(0.02, 0.24) * jOut(AMA_IGN + 0.16, AMA_IGN + 0.85) * fade;
-  if(prePulse > 0.005){
-    float irisGlow = exp(-sq(eDist / 0.62)) * prePulse;
-    float strainRing = exp(-sq((eDist - mix(0.88, 0.42, jIn(0.0, AMA_IGN))) / 0.085)) * jOut(AMA_IGN - 0.02, AMA_IGN + 0.12) * fade;
-    col += mix(crim, vec3(1.0, 0.16, 0.08), 0.35) * (irisGlow * onEye * 0.58 + strainRing * 0.48 * (0.25 + amaInk(c0, lp, 0.55)));
-    float vig = smoothstep(0.18, 0.68, r) * (1.0 - onEye) * jIn(0.05, AMA_IGN) * jOut(AMA_IGN, AMA_IGN + 0.22);
-    col *= 1.0 - 0.48 * vig;
-  }
-
-  // 1. Focus Lock at uJutsuTarget (0 .. AMA_IGN + 0.14 s): air scorches inward and punches a pitch-black seed
-  if(t < AMA_IGN + 0.14){
-    float k = jIn(0.0, AMA_IGN);
-    float pre = jOut(AMA_IGN - 0.02, AMA_IGN + 0.12) * fade;
-    float R = mix(0.25, 0.008, k * k);
-    float ang = atan(u.y, u.x);
-    float jag = jLoop(ang, 31.0, t * 18.0 + uJutsuSeed * 9.0);
-    float ring = exp(-sq((r - R) / (0.006 + 0.018 * (1.0 - k)))) * (0.35 + 0.65 * jag) * jIn(0.0, 0.07) * (0.35 + 0.65 * k);
-    float glint = (exp(-abs(u.y) / 0.0055) * exp(-abs(u.x) / (0.04 + 0.18 * k))
-                 + exp(-abs(u.x) / 0.0055) * exp(-abs(u.y) / (0.02 + 0.10 * k))) * jIn(0.10, AMA_IGN) * 0.72;
-    float pin = exp(-sq(r / (0.009 + 0.018 * k))) * jIn(0.04, 0.30);
-    float halo = exp(-r / (0.06 + 0.045 * k)) * k * 0.78;
-    float seedR = mix(0.004, 0.032, jIn(0.26, AMA_IGN));
-    float seed = (1.0 - smoothstep(seedR * 0.62, seedR, r)) * jIn(0.26, 0.40);
-    float seedRim = exp(-sq((r - seedR) / 0.0075)) * jIn(0.26, AMA_IGN);
-    col = mix(col, vec3(0.0), max(seed, pin * 0.75) * pre);
-    float gPin = 0.32 + 1.35 * amaInk(c0, lp, 0.88);
-    col += (crim * (ring * (0.22 + amaInk(c0, lp, 0.45 + 0.4 * ring)) + halo * (0.22 + amaInk(c0, lp, 0.32)))
-          + mix(crim, hotTip, 0.58) * (pin + glint) * gPin * (1.0 - seed)
-          + mix(ember, hotTip, 0.68) * seedRim * (0.45 + 1.25 * amaInk(c0, lp, 0.92))) * pre;
-  }
-  if(t < AMA_IGN) return col;
-
   float ti = t - AMA_IGN;
   float ext = smoothstep(uJutsuDur - 1.15, uJutsuDur - 0.10, t);
-  float live = (1.0 - ext) * fade;
   float tt = t + uJutsuSeed * 37.0;
-
   // 2. Signed flame envelope (in h units: > 0 inside, 0 on the outline, < 0 outside; continuous, without seams)
   float shrink = 1.0 - 0.62 * ext;
   float burst = 1.0 + 0.15 * exp(-ti * 5.0);
@@ -2310,31 +2298,113 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   float ero = dis * (0.045 + 0.12 * (1.0 - fn.x)) + dis * dis * 0.13;
   f -= ero;
 
-  // Cling subtly only along the outermost fringes of the eye silhouette, never over the iris or lids
-  f += 0.008 * smoothstep(0.10, 0.45, s.a) * (1.0 - smoothstep(0.0, 0.04, -f)) * (1.0 - eyeKeep) * (1.0 - ext);
-
-  // Crimson back curtain behind the black flames (cleared over the eye). Its noise term adds at most 0.086, so inside
-  // the core or below macroD = -0.2 backGlow is 0 and the noise is skipped
-  float core = step(0.0, f);
+  // Crimson back curtain behind the black flames (cleared over the eye). Its noise term adds at most 0.086, so below
+  // macroD = -0.2 backGlow is 0 and the noise is skipped
   float backGlow = 0.0, backN = 0.0;
-  if(core < 0.5 && macroD > -0.2){
+  if(macroD > -0.2){
     vec3 fnB = amaFlameNoise(vec2((sx - curlX * 0.65) * 7.8 + 2.7, yFloor * 2.2), tt * 2.6 + 4.1 + ext * 1.4);
     float fBack = macroD + 0.085 * smoothstep(0.04, 0.20, activeH) + (fnB.x * 0.52 + fnB.y * 0.48 - 0.46) * 0.16 - eyeTaper * 1.15 - ero * 0.85;
     backGlow = smoothstep(-0.025, 0.085, fBack);
     backN = fnB.x;
   }
 
-  // 4. Crimson backlight behind the black flames
   float shim = n2(vec2(c0.x * 0.28 + swirl1 * 1.4, c0.y * 0.38 + tt * 8.5));
+  float hazeNoise = 0.50 + 0.50 * n2(vec2(sx * 3.8 + swirl1 * 0.8, yFloor * 2.5 - tt * 1.4));
+  float groundBed = exp(-sq(yFloor / 0.032)) * smoothstep(0.03, 0.14, wH);
+  float plumeBed = (pBase > 0.01 && tgtOnEye < 0.99) ? exp(-sq((yFloor - pBot) / 0.025)) * exp(-dxP * dxP * 1.5) * (1.0 - tgtOnEye) * smoothstep(0.04, 0.14, pPeak) : 0.0;
+  float smN = n2(vec2(sx * 4.8 + swirl1 * 1.1, yFloor * 3.1 - tt * 1.15 - ext * 2.1));
+  float veinN = n2(vec2(wx * 11.5 + swirl1 * 1.8, yFloor * 3.4 - tt * 4.5));
+  float veinGate = smoothstep(0.48, 0.84, n2(vec2(wx * 4.2 + 2.1, yFloor * 1.8 - tt * 2.3)));
+  a4 = vec4(f, macroD, activeH, rise);
+  b4 = vec4(fn.x, fn.y, shim, hazeNoise);
+  c4 = vec4(backGlow, backN, smN, swirl1);
+  d4 = vec4(veinN, veinGate, max(groundBed, plumeBed * 0.85), yRefBase);
+}
 
+vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
+  float t = uJutsuT;
+  float fade = smoothstep(0.0, 0.25, uJutsu);
+  vec2 c0 = floor(px / uCell) + amaJolt();
+  vec2 cp = (c0 + 0.5) * uCell;
+  vec2 sc = cp / uRes.y;
+  float yFloor = 1.0 - sc.y;                   // 0 at bottom edge, 1 at top edge
+  vec2 u = (cp - uJutsuTarget) / uRes.y;
+  u.y = -u.y;                                  // y up from gaze target
+  float r = length(u);
+
+  // Palette: Itachi = dark crimson backlight with scarlet and amber rims; Sasuke adds dark violet
+  float purp = clamp(uJutsuCol.b - uJutsuCol.g, 0.0, 1.0);
+  vec3 crim = mix(vec3(0.98, 0.07, 0.04), vec3(0.92, 0.06, 0.38), purp * 0.52);
+  vec3 deepRed = mix(vec3(0.46, 0.014, 0.012), vec3(0.38, 0.016, 0.14), purp * 0.45);
+  vec3 ember = mix(vec3(1.0, 0.48, 0.07), vec3(1.0, 0.34, 0.20), purp * 0.28);
+  vec3 hotTip = vec3(1.0, 0.92, 0.66);
+  vec3 veinCol = mix(vec3(0.56, 0.02, 0.025), vec3(0.50, 0.07, 0.90), purp * 0.85);
+  vec3 coreTint = mix(vec3(0.016, 0.003, 0.004), vec3(0.018, 0.004, 0.030), purp * 0.75);
+
+  float onEye = smoothstep(0.05, 0.28, s.a);
+  float eDist = amaEyeDist(cp);
+
+  // 0. Ocular strain & Mangekyo focus lock: tightens vignette and flares the eye crimson on cast
+  float prePulse = jIn(0.02, 0.24) * jOut(AMA_IGN + 0.16, AMA_IGN + 0.85) * fade;
+  if(prePulse > 0.005){
+    float irisGlow = exp(-sq(eDist / 0.62)) * prePulse;
+    float strainRing = exp(-sq((eDist - mix(0.88, 0.42, jIn(0.0, AMA_IGN))) / 0.085)) * jOut(AMA_IGN - 0.02, AMA_IGN + 0.12) * fade;
+    col += mix(crim, vec3(1.0, 0.16, 0.08), 0.35) * (irisGlow * onEye * 0.58 + strainRing * 0.48 * (0.25 + amaInk(c0, lp, 0.55)));
+    float vig = smoothstep(0.18, 0.68, r) * (1.0 - onEye) * jIn(0.05, AMA_IGN) * jOut(AMA_IGN, AMA_IGN + 0.22);
+    col *= 1.0 - 0.48 * vig;
+  }
+
+  // 1. Focus Lock at uJutsuTarget (0 .. AMA_IGN + 0.14 s): air scorches inward and punches a pitch-black seed
+  if(t < AMA_IGN + 0.14){
+    float k = jIn(0.0, AMA_IGN);
+    float pre = jOut(AMA_IGN - 0.02, AMA_IGN + 0.12) * fade;
+    float R = mix(0.25, 0.008, k * k);
+    float ang = atan(u.y, u.x);
+    float jag = jLoop(ang, 31.0, t * 18.0 + uJutsuSeed * 9.0);
+    float ring = exp(-sq((r - R) / (0.006 + 0.018 * (1.0 - k)))) * (0.35 + 0.65 * jag) * jIn(0.0, 0.07) * (0.35 + 0.65 * k);
+    float glint = (exp(-abs(u.y) / 0.0055) * exp(-abs(u.x) / (0.04 + 0.18 * k))
+                 + exp(-abs(u.x) / 0.0055) * exp(-abs(u.y) / (0.02 + 0.10 * k))) * jIn(0.10, AMA_IGN) * 0.72;
+    float pin = exp(-sq(r / (0.009 + 0.018 * k))) * jIn(0.04, 0.30);
+    float halo = exp(-r / (0.06 + 0.045 * k)) * k * 0.78;
+    float seedR = mix(0.004, 0.032, jIn(0.26, AMA_IGN));
+    float seed = (1.0 - smoothstep(seedR * 0.62, seedR, r)) * jIn(0.26, 0.40);
+    float seedRim = exp(-sq((r - seedR) / 0.0075)) * jIn(0.26, AMA_IGN);
+    col = mix(col, vec3(0.0), max(seed, pin * 0.75) * pre);
+    float gPin = 0.32 + 1.35 * amaInk(c0, lp, 0.88);
+    col += (crim * (ring * (0.22 + amaInk(c0, lp, 0.45 + 0.4 * ring)) + halo * (0.22 + amaInk(c0, lp, 0.32)))
+          + mix(crim, hotTip, 0.58) * (pin + glint) * gPin * (1.0 - seed)
+          + mix(ember, hotTip, 0.68) * seedRim * (0.45 + 1.25 * amaInk(c0, lp, 0.92))) * pre;
+  }
+  if(t < AMA_IGN) return col;
+
+  float ti = t - AMA_IGN;
+  float ext = smoothstep(uJutsuDur - 1.15, uJutsuDur - 0.10, t);
+  float live = (1.0 - ext) * fade;
+  float tt = t + uJutsuSeed * 37.0;
+
+  // 2. - 3. The flames, worked out once per cell
+  vec4 cA, cB, cC, cD; jCells(c0, cA, cB, cC, cD);
+  float f = cA.x, macroD = cA.y, activeH = cA.z, rise = cA.w, shim = cB.z, hazeNoise = cB.w, swirl1 = cC.w, yRefBase = cD.w;
+  vec2 fn = cB.xy;
+  float eyeKeep = 1.0 - smoothstep(0.62, 1.02, eDist);
+  float eyeCore = 1.0 - smoothstep(0.42, 0.78, eDist);
+  float dis = smoothstep(0.28, 1.0, ext);
+  float ero = dis * (0.045 + 0.12 * (1.0 - fn.x)) + dis * dis * 0.13;
+
+  // Cling subtly only along the outermost fringes of the eye silhouette, never over the iris or lids
+  f += 0.008 * smoothstep(0.10, 0.45, s.a) * (1.0 - smoothstep(0.0, 0.04, -f)) * (1.0 - eyeKeep) * (1.0 - ext);
+
+  // The back curtain shows outside the core only
+  float core = step(0.0, f);
+  float backGlow = core < 0.5 ? cC.x : 0.0, backN = cC.y;
+
+  // 4. Crimson backlight behind the black flames
   // Tight orange-crimson proximity glow + wide dark blood-crimson backlit furnace sky
   float near = exp(min(f, 0.0) / 0.024) * (1.0 - core);
   float mid = exp(min(f, 0.0) / 0.095) * (1.0 - core);
   float spreadFill = smoothstep(0.02, 0.16, activeH);
   float skyBand = exp(-max(-macroD, 0.0) / 0.28) * spreadFill * smoothstep(-0.08, 0.04, yFloor - yRefBase);
   float burstGlow = 1.0 + 0.65 * exp(-ti * 4.5);
-
-  float hazeNoise = 0.50 + 0.50 * n2(vec2(sx * 3.8 + swirl1 * 0.8, yFloor * 2.5 - tt * 1.4));
   // Crimson behind the tongues, fading to dark red smoke higher up
   float G = clamp(0.95 * near + 0.52 * mid + 0.52 * backGlow * (0.60 + 0.40 * backN) + 0.38 * skyBand * hazeNoise, 0.0, 1.0);
   // The wide backlight stays dark crimson; orange only on the narrow hot edge
@@ -2354,9 +2424,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   vec3 soft = furnaceCol * (0.24 * G + 0.16 * backGlow + 0.12 * skyBand * hazeNoise) * burstGlow * live * bgClear;
 
   // Scorched ember glow along the grounded base only where the ground wall has actually caught fire
-  float groundBed = exp(-sq(yFloor / 0.032)) * smoothstep(0.03, 0.14, wH) * (1.0 - core) * live;
-  float plumeBed = (pBase > 0.01 && tgtOnEye < 0.99) ? exp(-sq((yFloor - pBot) / 0.025)) * exp(-dxP * dxP * 1.5) * (1.0 - tgtOnEye) * smoothstep(0.04, 0.14, pPeak) * (1.0 - core) * live : 0.0;
-  float bed = max(groundBed, plumeBed * 0.85) * (1.0 - eyeCore);
+  float bed = cD.z * (1.0 - core) * live * (1.0 - eyeCore);
   ink += mix(crim, ember, 0.55) * bed * (0.55 + 0.45 * shim);
   dens = mix(dens, 0.48 + 0.28 * shim, bed * 0.68);
   soft += crim * 0.18 * bed;
@@ -2381,7 +2449,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   float ashRem = step(0.0, f + ero * 0.85) * dis;
   float smMask = max(max(smBand * 0.55, smExt * 0.86), ashRem) * smFade * (1.0 - eyeCore * 0.85);
   if(smMask > 0.02){
-    float smN = n2(vec2(sx * 4.8 + swirl1 * 1.1, yFloor * 3.1 - tt * 1.15 - ext * 2.1));
+    float smN = cC.z;
     float smk = smoothstep(0.48, 0.82, smN) * smMask * (1.0 - core);
     dark = max(dark, 0.62 * smk);
     ink = mix(ink, mix(vec3(0.08, 0.016, 0.020), vec3(0.10, 0.025, 0.12), purp * 0.6) * smFade, smk * 0.70);
@@ -2435,8 +2503,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   // 9. Black core: dark body, red scorch fringe and a few curling flame lines inside
   if(core > 0.5){
     float fringe = 1.0 - smoothstep(0.002, 0.015, f);
-    float veinN = n2(vec2(wx * 11.5 + swirl1 * 1.8, yFloor * 3.4 - tt * 4.5));
-    float veinGate = smoothstep(0.48, 0.84, n2(vec2(wx * 4.2 + 2.1, yFloor * 1.8 - tt * 2.3)));
+    float veinN = cD.x, veinGate = cD.y;
     float veinRidge = 1.0 - abs(veinN * 2.0 - 1.0);
     float vein = pow(max(veinRidge, 0.0), 10.0) * veinGate * smoothstep(0.016, 0.065, f) * (0.45 + 0.55 * fn.y);
     vec3 body = coreTint * (0.60 + 0.45 * fn.x) + veinCol * vein * (0.95 + 0.45 * shim);
@@ -2997,7 +3064,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   return col;
 }
 </script>
-<script id="fsj-getsuga" type="x-shader/x-jutsu" data-jutsu="20">
+<script id="fsj-getsuga" type="x-shader/x-jutsu" data-noise-table data-jutsu="20">
 // Getsuga Tensho: black energy with red sparks gathers on the eye (0-0.35 s), then a huge crescent wave, black inside
 // with a red outline, launches toward one side of the screen and grows as it flies (0.35-1.5 s). It tears a trail
 // through the scene (displaced characters, dust) and leaves a glowing red cut line along its path that fades
@@ -3036,7 +3103,7 @@ void jutsuWarp(inout vec2 cell, vec2 px, inout vec3 jTint){
   float band = (1.0 - smoothstep(width * 0.6,  width,  abs(b))) * behind;
   float passed = max(uJutsuT - (GET_T0 + 0.1 + a * 0.6), 0.0);
   float heal = exp(-passed * 1.6) * smoothstep(0.0,  0.5,  uJutsu);
-  float tear = (n2(vec2(a * 30.0, floor(uTime * 12.0))) - 0.5) * 7.0 * band * heal;
+  float tear = (n2h(vec2(a * 30.0, floor(uTime * 12.0))) - 0.5) * 7.0 * band * heal;
   // The wave front pushes the characters in front of it forward
   float R = getRad(tau);
   float front = exp(-sq((a - L - 0.02) / 0.04)) * (1.0 - smoothstep(R * 0.7,  R,  abs(b))) * step(tau, 1.6);
@@ -3564,7 +3631,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   return col;
 }
 </script>
-<script id="fsj-tsukuyomi" type="x-shader/x-jutsu" data-jutsu="2">
+<script id="fsj-tsukuyomi" type="x-shader/x-jutsu" data-noise-table data-jutsu="2">
 // Tsukuyomi (Itachi): a red ripple ring spreads from the eye and the world behind it becomes the Tsukuyomi realm:
 // a blood-red sky with slow black clouds, a black moon with a thin red rim, and the eye shown as a negative (its
 // white goes dark, its pupil and pattern turn pale). Realm glyphs do not flicker, so time looks stopped.
@@ -3826,7 +3893,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   return col;
 }
 </script>
-<script id="fsj-shinra" type="x-shader/x-jutsu" data-jutsu="4">
+<script id="fsj-shinra" type="x-shader/x-jutsu" data-noise-table data-jutsu="4">
 // Shinra Tensei (Pain): a short charge pulls the space in while lavender Rinnegan rings close on the eye, then a
 // repulsion blast throws everything outward: a shock ring races to the screen edges, a grey-white dust wave and
 // debris glyphs fly with it, and an empty crater with a rubble rim is left around the eye before it settles.
@@ -5164,9 +5231,8 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
 <script id="fsj-byakugan" type="x-shader/x-jutsu" data-jutsu="5">
 // Byakugan 360-degree vision (Hyuga): the veins at the eye corners swell into thick branching lines toward the temples
 // with one pulse. A sphere of sight then grows out of the eye over the whole screen; inside it the world turns into a
-// pale inverted X-ray in which a branching network of bright chakra channels with bright tenketsu points shows, and a
-// narrow notch above the eye stays blind. Veins 0-0.6 s, sphere 0.45-1.7 s, hold, the sphere shrinks back into the eye
-// 3.0-3.7 s, then the veins relax.
+// pale inverted X-ray in which a branching network of bright chakra channels with bright tenketsu points shows.
+// Veins 0-0.6 s, sphere 0.45-1.7 s, hold, the sphere shrinks back into the eye 3.0-3.7 s, then the veins relax.
 
 const float BYK_OPEN = 0.45;   // the sphere starts to grow
 const float BYK_FULL = 1.7;    // it covers the screen
@@ -5340,7 +5406,36 @@ void jutsuWarp(inout vec2 cell, vec2 px, inout vec3 jTint){
   cell += floor(d / max(r, 1.0) * rip * 1.6 + 0.5);
 }
 
+// Once per cell: a = (veins, distance to the next line on the sphere), b = the chakra network
+#define JUTSU_CELLS
+void jutsuCells(vec2 cell, out vec4 a, out vec4 b, out vec4 c, out vec4 d4){
+  a = vec4(-9.0, 9.0, 0.0, 0.0); b = c = d4 = vec4(0.0);
+  vec2 cpx = (cell + 0.5) * uCell;
+  vec3 E = bykEye(cpx);
+  vec2 d = cpx - uJutsuTarget;
+  float r = length(d), T = uJutsuT, front = bykFront();
+  vec2 e = (cpx - E.xy) / E.z;
+  float vFlip = uDual > 0.5 && E.x < uJutsuTarget.x ? -1.0 : 1.0;
+  vec2 qv = vec2(e.x * vFlip, -e.y);
+  if(abs(qv.x) < 2.25 && abs(qv.y) < 0.98){
+    float grow = jIn(0.0, 0.46) * mix(1.0, 0.65, jIn(3.4, 4.1));
+    float reach = 1.15 * grow;
+    float innerReach = (uDual > 0.5 ? 0.46 : 0.72) * grow;
+    a.x = bykVeins(qv, reach, innerReach, mix(-0.1, 1.15, clamp((T - 0.08) / 0.52, 0.0, 1.0)), uCell.y / E.z);
+  }
+  if(r < front) b = bykNet(d, r, 0.5 * E.z);
+  if(r < front + 1.5 * uCell.y && r > front * 0.8){
+    float q = min(r / max(front, 1.0), 1.0), z = sqrt(1.0 - q * q);
+    // the sphere tilted toward the viewer a little and turning about its vertical axis
+    vec3 p3 = vec3(d.x, -d.y, z * front) / max(front, 1.0);
+    p3 = vec3(p3.x, 0.94 * p3.y - 0.34 * p3.z, 0.34 * p3.y + 0.94 * p3.z);
+    float lat = asin(clamp(p3.y, -1.0, 1.0)), lon = atan(p3.x, p3.z) + T * 0.6;
+    a.y = min(abs(fract(lat * 2.546 + 0.5) - 0.5) / 2.546, abs(fract(lon * 1.273 + 0.5) - 0.5) / 1.273 * sqrt(max(1.0 - p3.y * p3.y, 0.0)));
+  }
+}
+
 vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
+  vec4 cA, cB, cC, cD; jCells(cell, cA, cB, cC, cD);
   vec2 cpx = (cell + 0.5) * uCell;             // shapes are measured at the cell center so they draw as whole glyphs
   vec3 E = bykEye(cpx);
   vec2 d = cpx - uJutsuTarget;
@@ -5349,17 +5444,10 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   float jit = (h12(cell + floor(uTime * 9.0) * 1.37) - 0.5) * 0.10;
   float onEye = smoothstep(0.3,  0.6,  s.a);
 
-  // Blind spot: a narrow wedge straight above the eye that the sight never reaches
-  float tu = abs(d.x) / max(-d.y, 1e-3);
-  // Angle from straight up: atan(tu) is tu - tu^3 / 3 to within 0.0003 below 0.3; beyond that only "large" matters
-  float upAng = d.y < 0.0 ? (tu < 0.4 ? tu * (1.0 - tu * tu * 0.3333) : tu) : 9.0;
-  float blind = (1.0 - smoothstep(0.1,  0.13,  upAng)) * smoothstep(0.3 * E.z,  0.45 * E.z,  r);
-  float blindEdge = exp(-sq((upAng - 0.115) * r / (0.6 * uCell.x))) * smoothstep(0.4 * E.z,  0.6 * E.z,  r);
-
   // The sphere of sight and what lies inside it
   float front = bykFront();
   float inside = (1.0 - smoothstep(front - 0.6 * uCell.y,  front + 0.6 * uCell.y,  r)) * jIn(BYK_OPEN, BYK_OPEN + 0.05);
-  float xray = inside * fade * (1.0 - blind);
+  float xray = inside * fade;
 
   // Veins (around each eye in dual-eye mode): raised pale tubes with a dark groove along the edge; they swell
   // out from the temple, brow and cheekbone with one chakra surge, and slowly relax at the end
@@ -5368,10 +5456,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   float vFlip = uDual > 0.5 && E.x < uJutsuTarget.x ? -1.0 : 1.0;
   vec2 qv = vec2(e.x * vFlip, -e.y);
   if(veinA > 0.001 && onEye < 1.0 && abs(qv.x) < 2.25 && abs(qv.y) < 0.98){
-    float grow = jIn(0.0, 0.46) * mix(1.0, 0.65, jIn(3.4, 4.1));
-    float reach = 1.15 * grow;
-    float innerReach = (uDual > 0.5 ? 0.46 : 0.72) * grow;
-    float vv = bykVeins(qv, reach, innerReach, mix(-0.1, 1.15, clamp((T - 0.08) / 0.52, 0.0, 1.0)), uCell.y / E.z);
+    float vv = cA.x;
     if(vv > -1.1){
       float tube = smoothstep(0.0,  0.38,  vv) * (1.0 - onEye);
       float crest = smoothstep(0.45,  0.95,  vv) * (1.0 - onEye);
@@ -5403,7 +5488,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   float netA = xray * smoothstep(0.0,  0.08 * H,  front - r) * jIn(BYK_OPEN + 0.1, BYK_OPEN + 0.3);
   float inEye = smoothstep(0.2,  0.45,  s.a);
   if(netA > 0.001 && inEye < 1.0){
-    vec4 nw = bykNet(d, r, 0.5 * E.z);
+    vec4 nw = cB;
     float k = max(nw.x, nw.y) * netA * (1.0 - inEye);
     // a dark gap around each channel keeps it readable on the pale field
     col = mix(col, col * 0.2, nw.z * netA * (1.0 - inEye) * 0.9);
@@ -5418,27 +5503,18 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   }
 
   // The surface of the sphere: a bright rim with a soft glow just inside it and faint lines of latitude and longitude
-  // that turn slowly, strongest near the rim where the surface is seen edge-on. The blind notch cuts through it.
-  float sphA = jIn(BYK_OPEN, BYK_OPEN + 0.08) * step(1.0, front) * fade * (1.0 - blind);
+  // that turn slowly, strongest near the rim where the surface is seen edge-on.
+  float sphA = jIn(BYK_OPEN, BYK_OPEN + 0.08) * step(1.0, front) * fade;
   if(sphA > 0.001 && r < front + 1.5 * uCell.y && r > front * 0.8){
     float rim = exp(-sq((r - front) / (0.75 * uCell.y)));
     float q = min(r / max(front, 1.0), 1.0);
     float z = sqrt(1.0 - q * q);
     float shell = (1.0 - smoothstep(0.0,  0.55,  z)) * step(r, front);
-    // the sphere tilted toward the viewer a little and turning about its vertical axis
-    vec3 p3 = vec3(d.x, -d.y, z * front) / max(front, 1.0);
-    p3 = vec3(p3.x, 0.94 * p3.y - 0.34 * p3.z, 0.34 * p3.y + 0.94 * p3.z);
-    float lat = asin(clamp(p3.y, -1.0, 1.0)), lon = atan(p3.x, p3.z) + T * 0.6;
-    float dl = min(abs(fract(lat * 2.546 + 0.5) - 0.5) / 2.546, abs(fract(lon * 1.273 + 0.5) - 0.5) / 1.273 * sqrt(max(1.0 - p3.y * p3.y, 0.0)));
-    float grid = (1.0 - smoothstep(0.5 * uCell.y,  1.1 * uCell.y,  dl * front * max(z, 0.25))) * shell;
+    float grid = (1.0 - smoothstep(0.5 * uCell.y,  1.1 * uCell.y,  cA.y * front * max(z, 0.25))) * shell;
     float k = rim * 1.3 + shell * 0.25 + grid * 0.55;
     if(k > 0.003) col += mix(vec3(0.6, 0.78, 1.0), vec3(1.0, 0.98, 0.94), rim) * k * sphA * (0.25 + 1.0 * bykInk(lp, 0.3 + 0.6 * max(rim, grid), jit));
   }
 
-  // The blind spot stays dark, with its two edges marked
-  float bA = inside * fade;
-  col = mix(col, col * 0.12, blind * bA);
-  if(blindEdge * bA > 0.002) col += vec3(0.55, 0.68, 0.95) * blindEdge * bA * bykInk(lp, 0.45, jit);
   return col;
 }
 </script>
@@ -5607,7 +5683,123 @@ void jutsuWarp(inout vec2 cell, vec2 px, inout vec3 jTint){
   cell.x += floor(a * (1.0 + band) * 1.2 * sign(u.y * KAI_CA + sqrt(1.0 - q) * KAI_SA) + 0.5);
 }
 
+// Once per cell: a = (veins, cracks, dust, wind lines), b = (streak and dust of the near wall, spiral arms, latitude),
+// c = (streak and dust of the far wall, stones: how much and how bright)
+#define JUTSU_CELLS
+void jutsuCells(vec2 cell, out vec4 a4, out vec4 b4, out vec4 c4, out vec4 d4){
+  a4 = vec4(-9.0, 0.0, 0.0, 0.0); b4 = c4 = d4 = vec4(0.0);
+  vec2 cpx = (cell + 0.5) * uCell;             // shapes are measured at the cell center so they draw as whole glyphs
+  vec4 D = kaiDome(cpx);
+  float R = D.z, T = uJutsuT, fade = uJutsu;
+  vec2 v = vec2(cpx.x - D.x, D.y - cpx.y) / R;            // from the base center, y up, in dome radii
+  vec2 gp = vec2(v.x, -v.y / KAI_SA);                    // the ground point seen here: x, and z toward the viewer
+  float rho = length(gp);
+  float psi = atan(gp.x, gp.y);                          // 0 straight toward the viewer, growing to the right
+  float sps = sin(psi), cps = cos(psi);
+  float spin = kaiSpin(T);
+  float omega = 2.2 + 1.3 * clamp(T - KAI_RISE, 0.0, KAI_BURST - KAI_RISE);
+  float bt = max(T - KAI_BURST, 0.0);
+  float eK = KAI_SA * inversesqrt(KAI_SA * KAI_SA * sps * sps + cps * cps) * R;     // px per unit of rho across a ring
+  if(rho < 2.4 && T > KAI_RISE){
+    // Cracks: up to 16 jagged cracks that grow outward from the lip
+    float crack = 0.0;
+    if(rho > 1.2 && rho < 2.35 && T > 0.9){
+      float w = 6.28318 / 16.0;
+      float k = floor((psi + 3.14159) / w);
+      vec4 h = kaiH4(k + 80.0);
+      float len = (0.35 + 0.8 * h.y) * smoothstep(0.9,  2.0,  T - 0.4 * h.z) * step(0.3, h.x);
+      float a = (k + 0.5 + 0.5 * (h.z - 0.5)) * w - 3.14159 + (kaiN1(rho * 7.0, k) - 0.5) * 0.09 / rho;
+      float dpx = abs(kaiWrap(psi - a)) * rho * R * sqrt(cps * cps + KAI_SA * KAI_SA * sps * sps);
+      crack = (1.0 - smoothstep(0.3 * uCell.x,  0.85 * uCell.x,  dpx)) * (1.0 - smoothstep(1.2 + 0.7 * len,  1.2 + len + 0.001,  rho)) * fade * 0.6;
+    }
+    a4.y = crack;
+  }
+  vec2 Ec = vec2(D.x, D.y - 0.3 * R);
+  vec2 e = (cpx - Ec) / D.w;
+  float vFlip = uDual > 0.5 && D.x < uJutsuTarget.x ? -1.0 : 1.0;
+  vec2 qv = vec2(e.x * vFlip, -e.y);
+  if(abs(qv.x) < 2.25 && abs(qv.y) < 0.98){
+    float grow = jIn(0.0, 0.42);
+    float vv = kaiVeins(qv, 1.12 * grow, (uDual > 0.5 ? 0.46 : 0.72) * grow, mix(-0.1, 1.12, clamp((T - 0.08) / 0.48, 0.0, 1.0)), uCell.y / D.w);
+    a4.x = vv;
+  }
+  float bS = 1.0 + 0.25 * (1.0 - exp(-bt * 8.0));
+  vec2 u = v / bS;
+  float q = dot(u, u);
+  if(q < 1.0 && T > KAI_RISE && T < KAI_BURST + 0.15){
+    float sz = sqrt(1.0 - q);
+    float yf = u.y * KAI_CA + sz * KAI_SA, zf = sz * KAI_CA - u.y * KAI_SA;     // front surface point (y up)
+    float yb = u.y * KAI_CA - sz * KAI_SA, zb = -sz * KAI_CA - u.y * KAI_SA;    // back surface point
+    float rise = 1.02 * smoothstep(KAI_RISE,  KAI_RISE + 0.38,  T);              // height of the rising walls
+    float blur = smoothstep(3.0,  5.4,  omega);
+    float nb = R * bS / (2.1 * uCell.y);                  // streak bands per radian of latitude (about 2 rows each)
+    float fV = step(0.0, yf) * step(yf, rise), bV = step(0.0, yb) * step(yb, rise);
+    if(bV > 0.0){
+      vec2 st = kaiStreak(atan(u.x, zb), asin(min(yb, 1.0)), spin, blur, nb);
+      c4.xy = st;
+    }
+    if(fV > 0.0){
+      float lat = asin(min(yf, 1.0)), phi = atan(u.x, zf);
+      vec2 st = kaiStreak(phi, lat, spin, blur, nb);
+      // spiral arms from the ground to the top: they curve over the dome and turn with it
+      float da = kaiWrap((phi - spin * 1.1 + 1.6 * lat) * 4.0) / 4.0;
+      float arm = 1.0 - smoothstep(0.7 * uCell.x,  1.5 * uCell.x,  abs(da) * R * cos(lat) * max(abs(cos(phi)), 0.5));
+      b4 = vec4(st, arm, lat);
+    }
+  }
+  if(rho > 0.9 || length(vec2(v.x, -(v.y - 0.15) / KAI_SA)) > 0.9){
+    // round puffs (about 0.05 screen heights) whose pattern spreads out and drifts with the spin
+    vec2 pq = (cpx - D.xy) / (0.05 * uRes.y * (1.0 + 0.3 * T + 1.5 * bt));
+    pq.x -= spin * 0.5 * sign(gp.y);
+    float bill = kaiN2(pq + 7.0) * 0.8 + h12(cell * 0.37 + floor(T * 6.0)) * 0.2;
+    a4.z = bill;
+  }
+  if(T > 0.8 && T < KAI_BURST + 0.9 && rho > 1.0 && rho < 2.7){
+    float w = 6.28318 / 14.0;
+    float fs = (psi + 3.14159) / w;
+    float k0 = floor(fs);
+    float hit = 0.0, sd = 0.0;
+    for(int i = 0; i < 2; i++){
+      float k = mod(i == 0 ? k0 : k0 + (fract(fs) < 0.5 ? -1.0 : 1.0), 14.0);
+      vec4 h0 = kaiH4(k + 40.0);
+      float per = 0.6 + 0.4 * h0.x;
+      float tt = T - 0.8 - h0.y * per;
+      float gen = floor(tt / per);
+      float a = tt / per - gen;                          // 0..1 along its flight
+      vec4 h = kaiH4(k * 7.0 + gen * 3.1 + 60.0);
+      // none before 0.8 s, some slots rest now and then, and nothing is thrown after the burst
+      float live = step(0.0, tt) * step(0.3, h.x) * step(T - a * per, KAI_BURST + 0.05) * (1.0 - smoothstep(0.75,  1.0,  a));
+      float ang = (k + 0.1 + 0.8 * a) * w - 3.14159;
+      float rs = 1.1 + (0.8 + 0.6 * h.y) * a * (1.0 - 0.3 * a);
+      float hop = 0.1 * h.z * 4.0 * a * (1.0 - a);
+      vec2 gs = rs * vec2(sin(ang), cos(ang));
+      vec2 dq = (v - vec2(gs.x, hop * KAI_CA - gs.y * KAI_SA)) * R / uCell;
+      float in1 = step(abs(dq.x), 0.6 + 1.1 * h.w) * step(abs(dq.y), 0.55 + 0.5 * step(0.6, h.w)) * live
+                * (gs.y < 0.0 && dot(v, v) < 1.0 ? 0.45 : 1.0);           // stones behind the dome show through it
+      if(in1 > hit){ hit = in1; sd = 0.7 + 0.25 * h.z + 0.1 * sign(dq.y); }
+    }
+    c4.zw = vec2(hit, sd);
+  }
+  if(bt > 0.0 && bt < 0.8){
+    float lower = step(v.y, 0.0);
+    float rl = mix(length(v), rho, lower);
+    float th = atan(v.y, v.x);
+    float wl = 0.0;
+    for(int i = 0; i < 3; i++){
+      float fi = float(i);
+      float rb = 1.0 + (2.6 - 0.6 * fi) * (1.0 - exp(-bt * (3.0 - 0.6 * fi)));
+      float dpx = abs(rl - rb) * mix(R, eK, lower);
+      if(dpx > 1.5 * uCell.y) continue;
+      float seg = floor((th + spin * 0.12 + fi * 1.7) / 6.28318 * (16.0 + 6.0 * fi));
+      float on = step(0.35, h12(vec2(seg, fi + uJutsuSeed * 9.0)));
+      wl = max(wl, on * (1.0 - smoothstep(0.35 * uCell.y,  0.9 * uCell.y,  dpx)) * (1.0 - fi * 0.25));
+    }
+    a4.w = wl;
+  }
+}
+
 vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
+  vec4 cA0, cB0, cC0, cD0; jCells(cell, cA0, cB0, cC0, cD0);
   vec2 cpx = (cell + 0.5) * uCell;             // shapes are measured at the cell center so they draw as whole glyphs
   vec4 D = kaiDome(cpx);
   float R = D.z, T = uJutsuT, fade = uJutsu;
@@ -5618,8 +5810,6 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   float psi = atan(gp.x, gp.y);                          // 0 straight toward the viewer, growing to the right
   float sps = sin(psi), cps = cos(psi);
   float eyeM = smoothstep(0.3,  0.6,  s.a);
-  float spin = kaiSpin(T);
-  float omega = 2.2 + 1.3 * clamp(T - KAI_RISE, 0.0, KAI_BURST - KAI_RISE);
   float bt = max(T - KAI_BURST, 0.0);
   float domeOn = jIn(KAI_RISE, KAI_RISE + 0.3) * (1.0 - smoothstep(KAI_BURST,  KAI_BURST + 0.3,  T));
   float crater = jIn(0.5, 1.4) * fade;                   // how far the crater has been ground out
@@ -5635,17 +5825,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
     float slope = exp(-sq((rho - 1.03) * eK / (0.55 * uCell.y))) * crater * 0.5;
     float grooves = smoothstep(0.75,  0.98,  sin(rho * 30.0 + psi * 2.0)) * step(rho, 0.98) * crater * 0.3;
     float rubble = step(0.8, h12(cell * 0.71 + 5.3)) * exp(-sq((rho - 1.27) * eK / (1.2 * uCell.y))) * crater;
-    // Cracks: up to 16 jagged cracks that grow outward from the lip
-    float crack = 0.0;
-    if(rho > 1.2 && rho < 2.35 && T > 0.9){
-      float w = 6.28318 / 16.0;
-      float k = floor((psi + 3.14159) / w);
-      vec4 h = kaiH4(k + 80.0);
-      float len = (0.35 + 0.8 * h.y) * smoothstep(0.9,  2.0,  T - 0.4 * h.z) * step(0.3, h.x);
-      float a = (k + 0.5 + 0.5 * (h.z - 0.5)) * w - 3.14159 + (kaiN1(rho * 7.0, k) - 0.5) * 0.09 / rho;
-      float dpx = abs(kaiWrap(psi - a)) * rho * R * sqrt(cps * cps + KAI_SA * KAI_SA * sps * sps);
-      crack = (1.0 - smoothstep(0.3 * uCell.x,  0.85 * uCell.x,  dpx)) * (1.0 - smoothstep(1.2 + 0.7 * len,  1.2 + len + 0.001,  rho)) * fade * 0.6;
-    }
+    float crack = cA0.y;
     float g = max(max(max(lip, slope), max(crack, rubble * 0.7)), grooves) * (1.0 - eyeM);
     // the bowl and the ground next to the lip are cleared to near black so the lip stands out as a ring
     col *= 1.0 - 0.9 * crater * (1.0 - smoothstep(0.12,  0.35,  s.a)) * (1.0 - smoothstep(1.3,  1.7,  rho));
@@ -5664,8 +5844,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   float outside = step(1.0, dot(v, v));
   float veinA = jIn(0.0, 0.25) * fade * (1.0 - outside * jIn(KAI_RISE, KAI_RISE + 0.3) * jOut(KAI_BURST, KAI_BURST + 0.3));
   if(veinA > 0.001 && eyeM < 1.0 && abs(qv.x) < 2.25 && abs(qv.y) < 0.98){
-    float grow = jIn(0.0, 0.42);
-    float vv = kaiVeins(qv, 1.12 * grow, (uDual > 0.5 ? 0.46 : 0.72) * grow, mix(-0.1, 1.12, clamp((T - 0.08) / 0.48, 0.0, 1.0)), uCell.y / D.w);
+    float vv = cA0.x;
     if(vv > -1.1){
       float tube = smoothstep(0.0,  0.38,  vv) * (1.0 - eyeM);
       float crest = smoothstep(0.45,  0.95,  vv) * (1.0 - eyeM);
@@ -5715,11 +5894,9 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   float strA = onA * (1.0 - smoothstep(KAI_BURST,  KAI_BURST + 0.15,  T));
   if(strA > 0.001 && q < 1.0){
     float sz = sqrt(1.0 - q);
-    float yf = u.y * KAI_CA + sz * KAI_SA, zf = sz * KAI_CA - u.y * KAI_SA;     // front surface point (y up)
-    float yb = u.y * KAI_CA - sz * KAI_SA, zb = -sz * KAI_CA - u.y * KAI_SA;    // back surface point
+    float yf = u.y * KAI_CA + sz * KAI_SA;     // front surface point (y up)
+    float yb = u.y * KAI_CA - sz * KAI_SA;     // back surface point
     float rise = 1.02 * smoothstep(KAI_RISE,  KAI_RISE + 0.38,  T);              // height of the rising walls
-    float blur = smoothstep(3.0,  5.4,  omega);
-    float nb = R * bS / (2.1 * uCell.y);                  // streak bands per radian of latitude (about 2 rows each)
     float fr = 1.0 - sz;                                  // 0 where the shell faces the viewer, 1 at its outline
     float fV = step(0.0, yf) * step(yf, rise), bV = step(0.0, yb) * step(yb, rise);
     // Seen through the dome everything is dimmer and tinted with its chakra
@@ -5727,18 +5904,14 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
     float br = 0.0, dn = 0.0, dust = 0.0, white = 0.0;
     if(bV > 0.0){
       // the far wall seen through the front: dim, its streaks run the other way
-      vec2 st = kaiStreak(atan(u.x, zb), asin(min(yb, 1.0)), spin, blur, nb);
+      vec2 st = cC0.xy;
       br = 0.05 * bodyA + 0.4 * st.x * strA;
       dn = 0.2 + 0.3 * st.x;
       dust = st.y;
       white = 0.3 * st.x;
     }
     if(fV > 0.0){
-      float lat = asin(min(yf, 1.0)), phi = atan(u.x, zf);
-      vec2 st = kaiStreak(phi, lat, spin, blur, nb);
-      // spiral arms from the ground to the top: they curve over the dome and turn with it
-      float da = kaiWrap((phi - spin * 1.1 + 1.6 * lat) * 4.0) / 4.0;
-      float arm = 1.0 - smoothstep(0.7 * uCell.x,  1.5 * uCell.x,  abs(da) * R * cos(lat) * max(abs(cos(phi)), 0.5));
+      vec2 st = cB0.xy; float arm = cB0.z, lat = cB0.w;
       float rim = fr * fr;
       // the shell is seen through where it faces the viewer and thickest at its outline; light from the upper left
       float body = 0.1 + 0.22 * smoothstep(0.15,  0.7,  fr) + 0.7 * rim * fr + 0.12 * smoothstep(0.5,  1.0,  lat) - 0.08 * u.x;
@@ -5765,10 +5938,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   float rhoU = length(vec2(v.x, -(v.y - 0.15) / KAI_SA));    // ground radius 0.15 radii below this point
   float rD = min(rho, rhoU);
   if(dustA > 0.001 && rD < 1.1 + dW * 1.3 && rD > 0.9){
-    // round puffs (about 0.05 screen heights) whose pattern spreads out and drifts with the spin
-    vec2 pq = (cpx - D.xy) / (0.05 * uRes.y * (1.0 + 0.3 * T + 1.5 * bt));
-    pq.x -= spin * 0.5 * sign(gp.y);
-    float bill = kaiN2(pq + 7.0) * 0.8 + h12(cell * 0.37 + floor(T * 6.0)) * 0.2;
+    float bill = cA0.z;
     float x = (rD - 1.05) / dW;
     float body = smoothstep(-0.1,  0.12,  x) * (1.0 - smoothstep(0.15,  1.0,  x + (bill - 0.5) * 0.8));
     float dsum = body * smoothstep(0.4,  0.68,  bill) * (rho <= rhoU ? 1.0 : 0.7);
@@ -5785,29 +5955,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   // nearer neighbour need to be checked
   float stA = jIn(0.8, 1.0) * fade;
   if(stA > 0.001 && T < KAI_BURST + 0.9 && rho > 1.0 && rho < 2.7){
-    float w = 6.28318 / 14.0;
-    float fs = (psi + 3.14159) / w;
-    float k0 = floor(fs);
-    float hit = 0.0, sd = 0.0;
-    for(int i = 0; i < 2; i++){
-      float k = mod(i == 0 ? k0 : k0 + (fract(fs) < 0.5 ? -1.0 : 1.0), 14.0);
-      vec4 h0 = kaiH4(k + 40.0);
-      float per = 0.6 + 0.4 * h0.x;
-      float tt = T - 0.8 - h0.y * per;
-      float gen = floor(tt / per);
-      float a = tt / per - gen;                          // 0..1 along its flight
-      vec4 h = kaiH4(k * 7.0 + gen * 3.1 + 60.0);
-      // none before 0.8 s, some slots rest now and then, and nothing is thrown after the burst
-      float live = step(0.0, tt) * step(0.3, h.x) * step(T - a * per, KAI_BURST + 0.05) * (1.0 - smoothstep(0.75,  1.0,  a));
-      float ang = (k + 0.1 + 0.8 * a) * w - 3.14159;
-      float rs = 1.1 + (0.8 + 0.6 * h.y) * a * (1.0 - 0.3 * a);
-      float hop = 0.1 * h.z * 4.0 * a * (1.0 - a);
-      vec2 gs = rs * vec2(sin(ang), cos(ang));
-      vec2 dq = (v - vec2(gs.x, hop * KAI_CA - gs.y * KAI_SA)) * R / uCell;
-      float in1 = step(abs(dq.x), 0.6 + 1.1 * h.w) * step(abs(dq.y), 0.55 + 0.5 * step(0.6, h.w)) * live
-                * (gs.y < 0.0 && dot(v, v) < 1.0 ? 0.45 : 1.0);           // stones behind the dome show through it
-      if(in1 > hit){ hit = in1; sd = 0.7 + 0.25 * h.z + 0.1 * sign(dq.y); }
-    }
+    float hit = cC0.z, sd = cC0.w;
     hit *= stA;
     if(hit > 0.001){
       col = mix(col, vec3(0.0), hit * 0.8);
@@ -5817,19 +5965,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
 
   // The burst: wind lines fly outward in the shape of the dome's outline (round above the ground, flat along it)
   if(bt > 0.0 && bt < 0.8){
-    float lower = step(v.y, 0.0);
-    float rl = mix(length(v), rho, lower);
-    float th = atan(v.y, v.x);
-    float wl = 0.0;
-    for(int i = 0; i < 3; i++){
-      float fi = float(i);
-      float rb = 1.0 + (2.6 - 0.6 * fi) * (1.0 - exp(-bt * (3.0 - 0.6 * fi)));
-      float dpx = abs(rl - rb) * mix(R, eK, lower);
-      if(dpx > 1.5 * uCell.y) continue;
-      float seg = floor((th + spin * 0.12 + fi * 1.7) / 6.28318 * (16.0 + 6.0 * fi));
-      float on = step(0.35, h12(vec2(seg, fi + uJutsuSeed * 9.0)));
-      wl = max(wl, on * (1.0 - smoothstep(0.35 * uCell.y,  0.9 * uCell.y,  dpx)) * (1.0 - fi * 0.25));
-    }
+    float wl = cA0.w;
     wl *= (1.0 - smoothstep(0.3,  0.8,  bt)) * fade * (1.0 - 0.5 * eyeM);
     if(wl > 0.003) col += mix(cB, cA, smoothstep(0.0,  0.6,  bt)) * wl * (0.25 + 1.1 * kaiInk(lp, 0.4 + 0.3 * wl, jit));
   }
@@ -6466,460 +6602,525 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
 }
 </script>
 <script id="fsj-susanoo" type="x-shader/x-jutsu" data-jutsu="12">
-// Susanoo (Mangekyo users): chakra flames in the user's color rise around the eye (0-1.0 s) and spread into the outline
-// of a giant (1.0-2.6 s). Inside it a skeleton forms: spine, collar bones, shoulder joints and arm bones, burning ribs
-// one by one around the eye (0.9-2.2 s), then the skull with deep sockets, two burning eyes, teeth and a jaw that drops
-// open once (1.4-2.65 s). Armor grows over it (2.5-3.4 s): shoulder plates and a horned helmet with a face mask and
-// glowing slanted eyes. All parts are see-through and burn away upward (3.8-4.7 s).
+// Susanoo (Mangekyo users). Ribs of chakra close around the eye (0.2-0.8 s). The camera draws back: the eye sits in the
+// chest of a burning skeleton (0.8-2.1 s). Chakra climbs up its bones and turns it into the armored giant with the face
+// of a tengu and wings (2.35-3.35 s). It looks at the viewer, swings its blade (4.3 s) and cuts the picture in two, then
+// burns away while the camera returns to the eye (4.9-6.1 s). The color is the user's, and the weapons go with it: sword
+// and mirror (red, Itachi), two swords (blue, Madara), sword and black flames (violet, Sasuke), a lance (green, Shisui).
 
+#define JUTSU_CELLS
+const vec2 SUS_EYE = vec2(0.0, -0.175);                            // the eye of the wallpaper in the chest of the giant
+const vec2 SUS_HEAD = vec2(0.0, 0.224);                            // middle of the head, half its height
+const float SUS_HEADR = 0.170;
+const float SUS_CUT = 4.30, SUS_BURN = 4.85;
+
+float susMin(float a, float b, float k){ float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
+float susOval(vec2 p, vec2 r){ float a = length(p / r), b = length(p / (r * r)); return a * (a - 1.0) / max(b, 1e-4); }
 float susBox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
-float susSmin(float a, float b, float k){ float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
-float susEll(vec2 p, vec2 r){ float k0 = length(p / r), k1 = length(p / (r * r)); return k0 * (k0 - 1.0) / max(k1, 1e-5); }
+float susBell(vec2 d, vec2 r){ vec2 u = d / r; return exp(-dot(u, u)); }
+// Round bar from a to b, ra and rb thick. Returns the distance, k = place along it, c = place across it (-1 to 1)
+float susBar(vec2 p, vec2 a, vec2 b, float ra, float rb, out float k, out float c){
+  vec2 ba = b - a, pa = p - a; float L = max(dot(ba, ba), 1e-6); k = clamp(dot(pa, ba) / L, 0.0, 1.0);
+  float r = mix(ra, rb, k), d = length(pa - ba * k); c = clamp(dot(pa, vec2(-ba.y, ba.x)) / sqrt(L) / r, -1.0, 1.0); return d - r;
+}
+// Everything is painted in one tone t (0 dark, 1 white hot); susTone() gives it the color of the user
+void susPaint(inout float t, float d, float k, float lw, float aa){
+  float f = sq(max(1.0 - abs(d) / (13.0 * lw), 0.0));
+  t *= 1.0 - 0.60 * f * step(0.0, d);            // shadow on what lies behind
+  t = mix(t, k + 0.20 * f, 1.0 - smoothstep(-aa, aa, d));          // lighter toward its edge, like light in glass
+  t = max(t, 0.84 * (1.0 - smoothstep(0.5 * lw, 0.5 * lw + 1.5 * aa, abs(d))));
+}
+void susLine(inout float t, float d, float lw, float aa, float k){ t = mix(t, max(t, k), 1.0 - smoothstep(0.6 * lw, 0.6 * lw + 1.5 * aa, d)); }
+void susInk(inout float t, float d, float lw, float aa, float k){ t = mix(t, t * (1.0 - k), 1.0 - smoothstep(lw, lw + 1.6 * aa, d)); }
+vec3 susTone(float t){
+  vec3 n = uJutsuCol / max(max(uJutsuCol.r, uJutsuCol.g), max(uJutsuCol.b, 1e-3));
+  vec3 c = mix(n * n * 0.045, n * mix(n, vec3(1.0), 0.25) * 0.42, smoothstep(0.02, 0.34, t));
+  c = mix(c, n * 0.92, smoothstep(0.30, 0.66, t));
+  return mix(c, mix(n, vec3(1.0, 0.97, 0.93), 0.72) * 1.08, smoothstep(0.62, 1.0, t));
+}
+// Weapons by color: 0 sword and mirror, 1 sword and black flames, 2 two swords, 3 lance
+int susKind(){ vec3 c = uJutsuCol; return c.r >= c.g && c.r >= c.b ? 0 : (c.g > c.b ? 3 : (c.r > c.g ? 1 : 2)); }
 
-// The burn at the end: x = 1 while the part still stands, y = the glowing edge where it burns. Lower parts go first.
-vec2 susBurn(vec2 u){
-  float b = jIn(3.8, 4.7);
-  if(b <= 0.0) return vec2(1.0, 0.0);
-  float n = n2(u * 9.0 + vec2(3.0, uJutsuSeed * 10.0)) * 0.6 + n2(u * 23.0 + vec2(0.0, uTime)) * 0.4;
-  float k = n - (b * 1.95 - 0.4 + u.y * 0.75);
-  return vec2(smoothstep(0.0,   0.03,   k), exp(-sq((k - 0.02) / 0.035)) * step(-0.02, k));
+// The camera: where px lies on the giant (y up, 1 = height of the picture at the end of the way back)
+float susUnit(){ return min(uRes.y, uRes.x / 1.42); }
+float susBig(){ return max(uDual > 0.5 ? (0.5 * abs(uAtmoEyes.x - uAtmoEyes.z) + uAtmoEyeScale) / (0.205 * susUnit()) : uEyeScale / (0.125 * susUnit()), 1.2); }
+float susBack(){ float a = jIn(0.78, 2.15), b = jIn(SUS_BURN + 0.10, 6.05); return mix(a, smoothstep(0.0, 1.0, a), 0.4) * (1.0 - b); }
+// x = scale, yz = offset, w = magnification: q = (px.x, -px.y) * x + yz
+vec4 susView(){
+  float U = susUnit(), M0 = susBig(), z = susBack(), M = exp(log(M0) * (1.0 - z)), k = floor(uTime * 30.0), te = uJutsuT - SUS_CUT, s = 1.0 / (U * M);
+  vec2 at = mix(uRes * 0.5 - vec2(0.0, SUS_EYE.y) * U, uEyePos, (M - 1.0) / (M0 - 1.0)), o = vec2(-at.x, at.y) * s + SUS_EYE;
+  float m = 1.0 + 0.32 * jIn(3.05, 3.75) * jOut(4.02, SUS_CUT);    // it leans toward the viewer
+  s /= m; o = (o - vec2(0.0, 0.48)) / m + vec2(0.0, 0.48); M *= m;
+  // The ribs that shut and the blow shake everything
+  if(te > 0.0) o += (vec2(h12(vec2(k, 1.3)), h12(vec2(k, 2.9))) - 0.5) * 0.030 * exp(-te * 5.0);
+  te = uJutsuT - 0.78; if(te > 0.0) o += (vec2(h12(vec2(k, 4.3)), h12(vec2(k, 5.9))) - 0.5) * 0.018 / M * exp(-te * 7.0);
+  return vec4(s, o, M);
+}
+// The cut: x = distance from it (in screen heights), y = place along it, z = how far the two halves stand apart
+vec3 susSlash(vec2 px){
+  vec2 v = (px - uRes * vec2(0.5, 0.47)) / uRes.y; float te = uJutsuT - SUS_CUT;
+  vec2 u = normalize(vec2(0.86, 0.51)); return vec3(dot(v, vec2(-u.y, u.x)), dot(v, u), te > 0.0 ? 0.040 * smoothstep(0.02, 0.10, te) * jOut(SUS_CUT + 0.45, SUS_CUT + 0.95) : 0.0);
+}
+vec2 susShift(vec2 px){ vec3 c = susSlash(px); return px - sign(c.x) * c.z * uRes.y * normalize(vec2(0.86, 0.51)) * 0.5; }
+
+// How high the armor has climbed
+float susFront(){ return mix(-0.75, 0.90, jIn(2.30, 3.40)); }
+// What is left of the giant at the end (x) and the burning edge (y); it goes from below. n = noise
+vec2 susBurnt(vec2 q, float n){
+  float b = clamp((uJutsuT - SUS_BURN) / 0.95, 0.0, 1.0), k = n - (b * 2.25 - 0.62 - q.y * 0.95);
+  return b <= 0.0 ? vec2(1.0, 0.0) : vec2(smoothstep(0.0, 0.02, k), exp(-sq((k - 0.012) / 0.026)) * step(-0.02, k));
 }
 
-// The giant's outline (signed distance in h units, < 0 inside): head and broad shoulders
-float susGiant(vec2 u){
-  float head = susEll(u - vec2(0.0, -0.3), vec2(0.195, 0.2));
-  float w = 0.56 - 0.06 * clamp(u.y, 0.0, 1.0);
-  float torso = susBox(u - vec2(0.0, 0.4), vec2(w, 0.62), 0.24);
-  return susSmin(head, torso, 0.08);
+// Outline of the whole giant, for the chakra that burns around it
+float susBlob(vec2 q){
+  vec2 p = vec2(abs(q.x), q.y); float k, c;
+  float d = susMin(susOval(q - SUS_HEAD, vec2(0.150, 0.200)), susBar(p, vec2(0.0, -0.10), vec2(0.36, -0.10), 0.14, 0.12, k, c), 0.10);
+  return susMin(d, susBox(q - vec2(0.0, -0.40), vec2(0.40, 0.36), 0.10), 0.08);
+}
+// Where the hand with the sword is and how the sword leans (z): raised beside the head, drawn back, then swung
+vec3 susHand(){
+  float T = uJutsuT, up = jIn(3.80, 4.22), cut = smoothstep(SUS_CUT - 0.05, SUS_CUT + 0.07, T);
+  vec3 a = vec3(-0.585, -0.185, 0.07) + vec3(-0.02, 0.06, 0.20) * up + vec3(0.0, 0.006, 0.012) * sin(T * 1.9);
+  return mix(a, vec3(-0.40, -0.46, -2.3), cut);
+}
+// The chakra around it, once per character: x = tone, y = cover, z = mottled light inside everything, w = sparks
+vec4 susAura(vec2 q, float M){
+  float t = uTime, T = uJutsuT, m = n2(q * 9.0 + vec2(0.0, -t * 1.1)) * 0.6 + n2(q * 23.0 + vec2(4.0, -t * 2.1)) * 0.4;
+  float up = smoothstep(-0.45, 0.35, q.y), wv = 0.10 * sin(q.y * 11.0 - t * 5.0 + 3.0 * n2(q * 3.0)) + 0.16 * (n2(vec2(q.x * 7.0, q.y * 15.0 - t * 4.0)) - 0.5);
+  float n = n2(vec2(q.x * 9.0 + 9.0 * wv * up, q.y * 4.2 - t * 3.6)) * 0.62 + n2(vec2(q.x * 21.0 + 12.0 * wv, q.y * 9.0 - t * 6.4)) * 0.38;
+  // First a ring of fire around the eye, then the giant
+  float ring = susOval(q - SUS_EYE, vec2(0.172, 0.095)), body = susBlob(q);
+  float d = mix(ring, body, jIn(0.75, 1.55)), reach = mix(0.075, 0.150, jIn(0.8, 1.8)) * mix(0.62, 1.0, up) * jIn(0.0, 0.35) * (1.0 + 0.8 * exp(-sq((T - 0.18) / 0.16)) + 0.5 * exp(-sq((T - 3.75) / 0.25)));
+  float v = reach * (n * 2.1 - 0.55) - d, rim = exp(-sq(v / (0.0075 + 0.004 / M))) * (1.0 - 0.75 * jIn(2.7, 3.3));   // the wings need no second outline
+  float in1 = smoothstep(-0.002, 0.004, v), depth = clamp(v / 0.10, 0.0, 1.0);
+  float veil = smoothstep(0.30, 0.75, m), tone = in1 * (0.05 + 0.20 * veil + 0.26 * smoothstep(0.35, 0.80, n) * (1.0 - 0.6 * depth) + 0.16 * (1.0 - depth)) + 0.62 * rim;
+  tone *= mix(1.0, smoothstep(0.0, 0.07, v), jIn(2.7, 3.3));
+  tone += 0.20 * exp(-max(-v, 0.0) / 0.045) * (1.0 - in1);        // light around it
+  float n3 = n2(vec2(q.x * 5.0 + 3.0 * wv, q.y * 2.6 - t * 2.3)) * 0.6 + n2(vec2(q.x * 12.0, q.y * 6.0 - t * 4.4)) * 0.4, v2 = 2.9 * reach * (n3 * 1.9 - 0.55) - d;   // a wide, faint layer behind it
+  tone = max(tone, smoothstep(0.0, 0.14, v2) * (0.12 + 0.12 * n)); in1 = max(in1, smoothstep(0.0, 0.14, v2));
+  float sp = h12(floor(vec2(q.x * 150.0, q.y * 75.0 - t * (18.0 + 14.0 * h12(vec2(floor(q.x * 150.0), 3.0))))));
+  return vec4(tone, max(in1, rim), m, step(0.988, sp) * (1.0 - smoothstep(0.05, 0.55, d)) * step(-0.02, d) * jIn(0.1, 0.5));
+}
+void jutsuCells(vec2 cell, out vec4 a, out vec4 b, out vec4 c, out vec4 d){
+  vec4 v = susView(); vec2 q = (cell + 0.5) * uCell * vec2(1.0, -1.0) * v.x + v.yz;
+  float t = uTime; a = susAura(q, v.w); c = v; d = vec4(susHand(), susFront());   // the view, the hand and the edge of the armor are the same everywhere
+  // Noise for the climbing armor and for the fire that eats it at the end
+  b = vec4(n2(vec2(q.x * 14.0, q.y * 5.0 - t * 4.0)) - 0.5, n2(vec2(q.x * 9.0 + 3.0, q.y * 5.0 + uJutsuSeed * 10.0 - t * 1.6)) * 0.58 + n2(vec2(q.x * 26.0, q.y * 13.0 - t * 3.0)) * 0.42, 0.0, 0.0);
 }
 
-// Flame heat above an outline (<= 0: no flame). sd = signed distance to the outline, up = how much the outline faces
-// up (0..1), reach = longest tongue (h), turb = rising noise. Tongues are tall on top and short on the sides and bottom.
-float susFire(float sd, float up, float reach, float turb){
-  if(sd < -0.04 || reach < 0.004) return 0.0;
-  float d = max(sd, 0.0) / (reach * (0.2 + 0.8 * up * up));
-  float h = (1.0 - d) * (0.5 + 0.9 * turb) - 0.4;
-  return h * (1.0 - smoothstep(0.0,   0.04,   -sd)) * (0.5 + 0.5 * up);
+// Rib i: a flat hoop seen from slightly above. The upper half of the ellipse is its back, the lower half the front with
+// a gap in the middle. x = distance, y = place across it (-1 to 1), z = how far it bends away from the viewer
+vec3 susRib(vec2 p, float i, float front, float grow){
+  float W = 0.205 + 0.060 * sin(0.65 + i * 0.52), y0 = 0.005 - i * 0.083, S = 0.040 + 0.003 * i;
+  vec2 r = vec2(W, S), v = p - vec2(0.0, y0); vec3 o = vec3(9.0, 0.0, 0.0);
+  float d = susOval(v, r), w = 0.0165 * (1.0 - 0.03 * i); if(abs(d) <= w + 0.022 && front * v.y <= 0.0){
+    float a = atan(v.x / W, -v.y / S), from = mix(3.3, 0.50 + 0.05 * i, grow), end = (from - a) * length(vec2(W * cos(a), S * sin(a)));   // a = 0 in front, pi at the spine; end > 0: past the tip
+    o = vec3(length(vec2(d, max(end, 0.0))) - w, clamp(d / w, -1.0, 1.0), abs(v.x) / W);
+  }
+  return o;
+}
+float susBoneTone(float c, float m){ return 0.24 + 0.42 * sqrt(max(1.0 - sq(c - 0.25), 0.0)) + 0.30 * (m - 0.5); }
+
+// The skull, h = place on the head (y up, 1 = half its height). x = tone, y = cover, z = fire in the eyes
+vec3 susSkull(vec2 h, float aa, float m){
+  float lw = 0.016, open = 0.10 * jIn(1.95, 2.15) * jOut(2.45, 2.75); vec2 p = vec2(abs(h.x), h.y);
+  // Outline: skull, cheekbones, upper jaw; lower jaw on its own
+  float dC = susOval(p - vec2(0.0, 0.36), vec2(0.690, 0.650)), dZ = susOval(p - vec2(0.43, -0.13), vec2(0.225, 0.120)), dX = susBox(p - vec2(0.0, -0.32), vec2(0.34 - 0.10 * max(-p.y - 0.30, 0.0), 0.26), 0.10);
+  float dU = susMin(susMin(max(dC, -p.y - 0.10), dZ, 0.16), dX, 0.12);
+  vec2 j = p + vec2(0.0, open); float k, c;
+  float ram = susBar(j, vec2(0.555, -0.16), vec2(0.455, -0.62), 0.070, 0.085, k, c), chin = susBox(j - vec2(0.0, -0.835), vec2(0.30 + 0.5 * (j.y + 0.835), 0.155), 0.11);
+  float dJ = susMin(ram, chin, 0.17), dA = min(dU, dJ);
+  float t = 0.0, fire = 0.0; if(dA <= 0.06){
+  // Surface: hills and hollows, lit from the upper left
+  vec2 e = vec2(0.03, -0.04); float hg = 0.0, hg0 = 0.0;
+  for(int i = 0; i < 2; i++){
+    hg0 = hg; vec2 s = h + e * float(i), a = vec2(abs(s.x), s.y);
+    hg = 0.95 * sqrt(max(1.0 - sq(a.x / 0.80) - sq((a.y - 0.15) / 1.05), 0.0)) + 0.13 * susBell(a - vec2(0.30, 0.215), vec2(0.21, 0.065)) + 0.14 * susBell(a - vec2(0.47, -0.17), vec2(0.17, 0.075))
+      - 0.22 * susBell(a - vec2(0.67, 0.12), vec2(0.12, 0.26)) + 0.10 * susBell(a - vec2(0.0, -0.05), vec2(0.055, 0.14)) - 0.17 * susBell(a - vec2(0.40, -0.45), vec2(0.10, 0.17)) + 0.10 * susBell(a - vec2(0.0, -0.90 - open), vec2(0.17, 0.09))
+      + 0.05 * susBell(a - vec2(0.27, 0.56), vec2(0.16, 0.14)) - 0.03 * susBell(a - vec2(0.0, 0.62), vec2(0.03, 0.40));
+  }
+  float li = 0.42 + 3.6 * (hg0 - hg) + 0.26 * (m - 0.5);
+  li *= mix(1.0, 0.60, smoothstep(0.15, 0.75, h.x));
+  susPaint(t, dJ, li * 0.85, lw, aa);
+  if(j.y < -0.48) t = mix(t, 0.03, (1.0 - smoothstep(-aa, aa, susBox(p - vec2(0.0, -0.66 - 0.5 * open), vec2(0.285, 0.045 + 0.5 * open), 0.03))));
+  susPaint(t, dU, li, lw, aa);
+  // Teeth: narrower toward the sides, the roots show as grooves
+  float ax = asin(clamp(h.x / 0.335, -1.0, 1.0)) / 0.262, f = fract(ax) - 0.5, tw = abs(f) * 2.0;
+  float yU = -0.625 + 0.030 * tw * tw + 0.012 * sq(ax), yL = -0.670 - open - 0.022 * tw * tw;
+  if(p.x < 0.315){
+    float up = max(yU - h.y, h.y + 0.485), lo = max(h.y - yL, -0.775 - open - h.y), dT = min(up, lo);
+    float b = (0.80 - 0.42 * pow(tw, 5.0)) * (0.74 + 0.30 * sqrt(max(1.0 - sq(h.x / 0.34), 0.0)));
+    t = mix(t, b * mix(0.62, 1.0, step(up, lo)), 1.0 - smoothstep(-aa, aa, dT));
+    susInk(t, abs(dT), 0.006, aa, 0.75);
+  }
+  // Hollow between cheek and jaw
+  t *= 1.0 - 0.85 * susBell(p - vec2(0.415, -0.455 - 0.4 * open), vec2(0.050, 0.150));
+  // Nose
+  float dN = max(susOval(p - vec2(0.045, -0.265), vec2(0.066, 0.120)), -p.x + 0.006 * step(p.y, -0.20));
+  t = mix(t, 0.02, 1.0 - smoothstep(-aa, 2.0 * aa, dN)); susLine(t, abs(dN - 0.012), 0.004, aa, 0.55);
+  // Eye sockets: square, the upper edge falls toward the nose
+  vec2 s = jRot(p - vec2(0.300, 0.010), -0.16); float dS = susBox(s, vec2(0.185, 0.160 - 0.10 * max(-s.x, 0.0)), 0.095);
+  t = mix(t, 0.015, 1.0 - smoothstep(-aa, 2.0 * aa, dS)); susLine(t, abs(dS - 0.008), 0.009, aa, 0.85);
+  float on = jIn(1.65, 1.90), fl = 0.85 + 0.15 * sin(uTime * 19.0 + h.x * 3.0);
+  vec2 g = s - vec2(0.0, 0.015); float dE = susBox(g, vec2(0.098, 0.050 - 0.18 * max(-g.x, 0.0)), 0.040);
+  fire = on * ((1.0 - smoothstep(-0.02, 0.02, dE)) + 0.75 * exp(-max(dE, 0.0) / 0.075) * fl);
+  // Seams of the skull
+  susInk(t, abs(p.y - 0.560 - 0.10 * p.x * p.x - 0.012 * sin(p.x * 70.0)), 0.004, aa, 0.45 * step(p.x, 0.52));
+  }
+  return vec3(t, 1.0 - smoothstep(0.0, 2.0 * aa, dA - lw), fire);
 }
 
-// Top edge of the two outlines at x (h units, y down; 9 = no edge there). shp 0 = the ellipse around the eye,
-// 1 = the giant (head and shoulders with rounded corners).
-float susTop(float x, float shp){
-  if(shp < 0.5){ float k = 1.0 - sq(x / 0.64); return k > 0.0 ? -0.3 * sqrt(k) : 9.0; }
-  float hk = 1.0 - sq(x / 0.195);
-  float head = hk > 0.0 ? -0.3 - 0.2 * sqrt(hk) : 9.0;
-  float ax = abs(x);
-  float torso = ax < 0.32 ? -0.22 : (ax < 0.56 ? 0.02 - sqrt(max(0.0576 - sq(ax - 0.32), 0.0)) : 9.0);
-  return min(head, torso);
+// A flame of hair from A over B to its tip C, w = half its width at the root
+void susFlame(inout float t, inout float cover, vec2 h, vec2 A, vec2 B, vec2 C, float w, float base, float aa){
+  vec2 mid = (A + B + C) / 3.0; if(length(h - mid) <= length(C - A) * 0.62 + w * 1.6){
+  float ph = A.x * 9.0 + A.y * 5.0; C += vec2(0.055 * sin(uTime * 3.0 + ph), 0.045 * sin(uTime * 3.9 + ph * 1.7)); B += vec2(0.020 * sin(uTime * 3.0 + ph - 1.0), 0.0);
+  vec2 a = B - A, b = A - 2.0 * B + C; float best = 99.0, u = 0.0;
+  for(int i = 0; i < 4; i++){ float v = float(i) * 0.3333; vec2 q = A + v * (2.0 * a + v * b) - h; float d = dot(q, q); if(d < best){ best = d; u = v; } }
+  for(int i = 0; i < 2; i++){ vec2 q = A + u * (2.0 * a + u * b) - h, d1 = 2.0 * (a + u * b); u = clamp(u - dot(q, d1) / max(dot(d1, d1) + 2.0 * dot(q, b), 0.05), 0.0, 1.0); }
+  vec2 o = h - (A + u * (2.0 * a + u * b)), n = normalize(a + u * b + 1e-4); float s = dot(o, vec2(n.y, -n.x)), W = w * (1.0 - u) * (1.0 + 0.45 * u), d = length(o) - W, c = clamp(s / max(W, 0.004), -1.0, 1.0);
+  susPaint(t, d, base + 0.26 * u + 0.13 * sqrt(1.0 - c * c) - 0.09 * c, 0.016, aa);
+  susLine(t, abs(s - W * 0.28), 0.004, aa, 0.62 * step(d, -0.004) * smoothstep(0.10, 0.25, u) * (1.0 - smoothstep(0.62, 0.70, u)));
+  cover = max(cover, 1.0 - smoothstep(0.0, 2.0 * aa, d - 0.008)); }
+}
+// Flames of the crown: root and middle (A.xy, A.zw), tip, half width and tone (B). 0-5 lie behind the face, 6-9 on the band;
+// 5 and 9 are the ones in the middle, all others stand on both sides
+const vec4 SUS_HAIR_A[10] = vec4[10](vec4(0.46, -0.30, 1.02, -0.42), vec4(0.44, -0.04, 1.12, -0.06), vec4(0.40, 0.22, 1.10, 0.36), vec4(0.30, 0.42, 0.82, 0.82), vec4(0.14, 0.50, 0.46, 1.10),
+  vec4(0.02, 0.50, -0.16, 1.20), vec4(0.52, 0.34, 0.94, 0.46), vec4(0.38, 0.40, 0.74, 0.74), vec4(0.20, 0.38, 0.45, 0.80), vec4(0.00, 0.34, 0.13, 0.82));
+const vec4 SUS_HAIR_B[10] = vec4[10](vec4(1.30, 0.06, 0.170, -0.03), vec4(1.30, 0.58, 0.215, 0.0), vec4(0.98, 1.10, 0.250, 0.0), vec4(0.52, 1.46, 0.260, 0.0), vec4(0.13, 1.64, 0.245, 0.0),
+  vec4(0.09, 1.82, 0.215, 0.03), vec4(0.84, 0.94, 0.135, 0.05), vec4(0.45, 1.16, 0.165, 0.05), vec4(0.17, 1.24, 0.165, 0.05), vec4(-0.06, 1.34, 0.150, 0.08));
+void susHair(inout float t, inout float cover, vec2 h, int from, int to, float hb, float aa){
+  for(int i = from; i < to; i++){
+    vec4 A = SUS_HAIR_A[i], B = SUS_HAIR_B[i];
+    susFlame(t, cover, vec2(i == 5 || i == 9 ? h.x : abs(h.x), h.y), A.xy, A.zw, B.xy, B.z, hb + B.w, aa);
+  }
+}
+// The face of the armored giant: a tengu with a headband under a crown of flames. Same values as susSkull()
+vec3 susFace(vec2 h, float aa, float m){
+  float lw = 0.016, t = 0.0, k, c; vec2 p = vec2(abs(h.x), h.y); float sg = sign(h.x), side = smoothstep(0.05, 0.60, h.x), cover = 0.0;
+  // Hair: a crown of flames that sweeps up and out, the outer ones first
+  float hb = 0.20 + 0.34 * (m - 0.4) - 0.07 * side;
+  float wF = 0.17 + 0.40 * smoothstep(-1.15, -0.20, h.y), dF = max((p.x - wF) * 0.90, max(-1.07 - h.y + 0.25 * p.x, h.y - 0.50));
+  if(h.y > -0.55 && max(dF, h.y - 0.05) > -0.03){
+    float dK = susOval(p - vec2(0.0, 0.42), vec2(0.66, 0.62)); susPaint(t, dK, hb - 0.08, 0.004, aa); cover = 1.0 - smoothstep(0.0, 2.0 * aa, dK);
+    susHair(t, cover, h, 0, 6, hb, aa);
+  }
+  // Long guards that hang down beside the face
+  float yy = clamp((0.40 - h.y) / 1.55, 0.0, 1.0), xo = 0.70 + 0.05 * sin(yy * 3.14159) - 0.13 * yy * yy + 0.012 * sin(uTime * 2.0 + h.y * 6.0), dL = max(max(p.x - xo, 0.40 - p.x), max(h.y - 0.44, -1.16 - h.y + 1.1 * abs(p.x - 0.55)));
+  if(dL < 0.12){
+    susPaint(t, dL, 0.34 + 0.30 * (m - 0.4) - 1.2 * (p.x - 0.62) * sg * 0.6 - 0.14 * side, lw, aa); susLine(t, abs(dL + 0.045), 0.005, aa, 0.62);
+    cover = max(cover, 1.0 - smoothstep(0.0, 2.0 * aa, dL - 0.5 * lw));
+  }
+  // Face: a long wedge
+  if(dF < 0.12){
+    // Planes of the face, lit from the upper left
+    vec2 e = vec2(0.028, -0.036); float hg = 0.0, hg0 = 0.0;
+    for(int i = 0; i < 2; i++){
+      hg0 = hg; vec2 s = h + e * float(i), a = vec2(abs(s.x), s.y);
+      hg = 0.70 * sqrt(max(1.0 - sq(a.x / 0.70) - sq((a.y + 0.20) / 1.25), 0.0)) + 0.17 * susBell(a - vec2(0.40, -0.17 + 0.35 * (a.x - 0.40)), vec2(0.16, 0.085)) - 0.13 * susBell(a - vec2(0.345, -0.47), vec2(0.10, 0.17))
+        + 0.11 * susBell(a - vec2(0.0, -0.97), vec2(0.13, 0.09)) + 0.07 * susBell(a - vec2(0.17, -0.565), vec2(0.13, 0.05)) - 0.07 * susBell(a - vec2(0.0, -0.865), vec2(0.20, 0.035));
+    }
+    float li = (0.44 + 3.4 * (hg0 - hg) + 0.24 * (m - 0.5)) * mix(1.0, 0.58, side);
+    susPaint(t, dF, li, lw, aa); cover = max(cover, 1.0 - smoothstep(0.0, 2.0 * aa, dF - 0.5 * lw));
+    // Cheekbone, hollow cheek and the fold around the mouth
+    susLine(t, susBar(p, vec2(0.165, -0.300), vec2(0.500, -0.090), 0.001, 0.010, k, c), 0.004, aa, 0.74);
+    susLine(t, susBar(p, vec2(0.175, -0.400), vec2(0.400, -0.620), 0.012, 0.004, k, c), 0.004, aa, 0.78);
+    susLine(t, susBar(p, vec2(0.400, -0.620), vec2(0.330, -0.900), 0.008, 0.001, k, c), 0.004, aa, 0.66);
+    susLine(t, susBar(p, vec2(0.505, -0.200), vec2(0.440, -0.480), 0.001, 0.006, k, c), 0.003, aa, 0.55);
+    // Mouth: bared teeth, the corners drawn down
+    float cm = pow(max(1.0 - sq(p.x / 0.360), 0.0), 0.40), ym = -0.690 - 0.70 * p.x * p.x, hm = 0.088 * cm, hu = (0.080 + 0.034 * susBell(vec2(p.x - 0.185, 0.0), vec2(0.075))) * cm, dy = h.y - ym, dM = max(max(dy - hu, -dy - hm) * 0.9, p.x - 0.360);
+    if(dM < 0.08){
+      float w = 0.088, ax = asin(clamp(h.x / 0.40, -1.0, 1.0)) * 0.40 / w, tw = abs(fract(ax + 0.5) - 0.5) * 2.0, id = floor(abs(ax) + 0.5);
+      float up = hu - (id == 2.0 ? 0.172 : 0.094) * (1.0 - 0.55 * pow(tw, id == 2.0 ? 1.0 : 4.0)), lo = -hm + 0.072 * (1.0 - 0.50 * pow(abs(fract(ax) - 0.5) * 2.0, 3.0));   // the second tooth is a fang
+      float k1 = 0.02; k1 = mix(k1, 0.56, smoothstep(-aa, aa, lo - dy)); k1 = mix(k1, 0.88, smoothstep(-aa, aa, dy - up));
+      k1 = mix(k1, 0.10, (1.0 - smoothstep(0.003, 0.003 + 1.5 * aa, (1.0 - tw) * w * 0.5)) * step(up, dy)); k1 *= 1.0 - 0.50 * smoothstep(0.12, 0.33, p.x);
+      susPaint(t, dM, k1, 0.013, aa); t = min(t, mix(0.70, 1.0, step(dM, -0.012))); if(dM > 0.0) t *= 1.0 - 0.45 * exp(-dM / 0.035);
+    }
+    // Beak: a long nose with two planes, hooked over the lip
+    float yn = clamp((0.10 - h.y) / 0.66, 0.0, 1.0), wn = 0.040 + 0.080 * smoothstep(0.15, 0.72, yn) - 0.085 * smoothstep(0.76, 1.0, yn), dN = max((p.x - wn) * 0.95, max(h.y - 0.12, -0.575 - h.y + 0.6 * p.x));
+    if(dN < 0.08){
+      susPaint(t, dN, (h.x < 0.0 ? 0.66 : 0.27) + 0.22 * smoothstep(0.35, 0.80, yn) * (h.x < 0.0 ? 1.0 : 0.4) + 0.2 * (m - 0.5), 0.012, aa); susLine(t, max(p.x, max(h.y - 0.02, -0.52 - h.y)), 0.004, aa, 0.90);
+      susInk(t, susBar(p, vec2(0.052, -0.420), vec2(0.098, -0.375), 0.012, 0.007, k, c), 0.002, aa, 0.95);
+    }
+    // Eyes lie deep under the band
+    vec2 s = jRot(p - vec2(0.275, -0.010), -0.36);
+    t *= 1.0 - 0.95 * susBell(s - vec2(0.0, 0.020), vec2(0.225, 0.095)) * step(wn, p.x + 0.01);
+    susLine(t, max(abs(s.y + 0.075 - 0.9 * s.x * s.x), abs(s.x) - 0.17), 0.004, aa, 0.60);
+  }
+  // Shorter flames in front, their roots on the band
+  if(h.y > 0.10) susHair(t, cover, h, 6, 10, hb, aa);
+  if(h.y < 0.75 && h.y > -0.30 && p.x < 0.70){
+    // Headband: falls to a point between the eyes
+    float bd = h.y - (0.150 + 0.66 * p.x - 0.32 * p.x * p.x), wb = 0.062 + 0.030 * p.x, dB = max((abs(bd) - wb) * 0.86, p.x - 0.625);
+    susPaint(t, dB, 0.42 + 1.7 * bd + 0.25 * (m - 0.5) - 0.16 * side, 0.014, aa); susLine(t, max(abs(abs(bd) - wb + 0.030) * 0.86, p.x - 0.62), 0.004, aa, 0.66);
+    cover = max(cover, 1.0 - smoothstep(0.0, 2.0 * aa, dB - 0.007));
+    t *= 1.0 - 0.45 * exp(-max(-bd - wb, 0.0) / 0.05) * step(bd, -wb) * step(0.05, p.x);
+    vec2 g = p - vec2(0.0, 0.225); float hx = max(max(dot(g, vec2(0.81, -0.59)), dot(g, vec2(0.95, 0.31))), g.y) - 0.108;
+    susPaint(t, hx, 0.60 + 1.6 * (g.y - 0.6 * h.x), 0.014, aa); susLine(t, abs(hx + 0.040), 0.005, aa, 0.95);
+  }
+  // Burning eyes: long and slanted
+  vec2 s = jRot(p - vec2(0.275, -0.022), -0.36); float dE = max(susOval(s, vec2(0.150, 0.056)), s.y - 0.018);
+  float fl = 1.0 + 0.9 * exp(-sq((uJutsuT - 3.72) / 0.16)), fire = ((1.0 - smoothstep(-0.012, 0.012, dE)) + 0.62 * fl * exp(-max(dE, 0.0) / 0.050) + 0.35 * (fl - 1.0) * exp(-abs(s.y) / 0.02 - abs(s.x) / 0.5)) * jIn(3.15, 3.35);
+  return vec3(t, cover, fire);
 }
 
-// Flame tongues standing on the top edge: each tongue has its own flickering height and sways more toward its tip.
-// Returns the heat (0 = no flame, 1 = the hot core at the base).
-float susTongues(vec2 u, float shp, float hMax, float tt){
-  if(hMax < 0.005) return 0.0;
-  // The columns looked at lie within 0.09 of x; skip when the pixel is above or below every tongue they can hold
-  float ax = abs(u.x), xa = max(ax - 0.09, 0.0), xb = ax + 0.09;
-  float lo, hi;
-  if(shp < 0.5){
-    lo = susTop(xa, 0.0);
-    hi = xb >= 0.64 ? 0.0 : susTop(xb, 0.0);
+// A wing: long feathers that fan out from the shoulder, two rows of short ones over their roots
+vec2 susWing(vec2 p, float aa, float m, float open){
+  vec2 v = p - vec2(0.15, -0.16); float r = length(v), a = atan(v.y, v.x) + 0.32 * r * r;
+  float A0 = mix(1.30, 0.02, open), A1 = 1.66, num = 7.0, x = (a - A0) / (A1 - A0) * num; vec2 o = vec2(0.0); if(x >= 0.0 && x <= num && r <= 1.20){
+  float id = floor(x), f = (x - id) * 2.0 - 1.0, w = r * (A1 - A0) / num * 0.5, L = (0.70 + 0.30 * sin(0.55 + id * 0.36)) * (0.45 + 0.55 * open), t = 0.0;
+  float e = max((r - L + 0.13 * f * f - 0.05 * f) * 0.9, (abs(f) - 1.0) * w);
+  float k = 0.10 + 0.13 * smoothstep(-1.0, 1.0, f) + 0.30 * (m - 0.4) + 0.12 * smoothstep(0.35, 1.0, r / L);
+  susPaint(t, e, k, 0.0030, aa);
+  // Marks like bricks on the feathers
+  float row = floor(r * 12.0), y = fract(r * 12.0), g = f * 1.5 + 0.5 * mod(row, 2.0), c = abs(fract(g) - 0.5) * 2.0; if(h12(vec2(row + 9.0 * id, floor(g) + 5.0)) > 0.45) susLine(t, max(min(abs(1.0 - y) / 12.0, (1.0 - c) * w * 0.33 + step(y, 0.35)), 0.0), 0.0012, aa, 0.36 * step(e, -0.004) * step(0.28, r));
+  float x2 = x * 1.6, i2 = floor(x2), g2 = (x2 - i2) * 2.0 - 1.0, L2 = 0.40 + 0.05 * h12(vec2(i2, 5.0)), e2 = r - L2 + 0.09 * g2 * g2;
+  susPaint(t, max(e2, (abs(g2) - 1.0) * w * 0.62), 0.15 + 0.08 * g2 + 0.30 * (m - 0.4), 0.0028, aa);
+  o = vec2(min(t, 0.62), 1.0 - smoothstep(0.0, 2.0 * aa, e - 0.002)); } return o;
+}
+
+// Fist around a grip that runs along y. p in units of the giant, relative to its middle
+void susFist(inout float t, inout float cover, vec2 p, float aa, float m){
+  float d = susBox(p - vec2(0.002, 0.002), vec2(0.045, 0.054), 0.020); if(d <= 0.03){
+  susPaint(t, d, 0.26 + 0.25 * (m - 0.4), 0.0030, aa);
+  for(int i = 0; i < 4; i++){                                      // four fingers around the grip
+    float fi = float(i), k, c, w = 0.0128 - 0.0009 * fi, dK = susBar(p, vec2(-0.034, 0.036 - 0.0235 * fi), vec2(0.036 - 0.003 * fi, 0.041 - 0.0235 * fi), w, w * 0.92, k, c);
+    susPaint(t, dK, 0.36 + 0.26 * sqrt(max(1.0 - sq(c - 0.35), 0.0)) - 0.20 * k + 0.2 * (m - 0.5), 0.0024, aa);
+  }
+  float k, c, dT = susBar(p, vec2(0.040, -0.030), vec2(0.004, 0.046), 0.0165, 0.0115, k, c); susPaint(t, dT, 0.50 - 0.15 * c, 0.0026, aa);
+  cover = max(cover, 1.0 - smoothstep(0.0, 2.0 * aa, d - 0.0015)); }
+}
+// Sword along +y from the middle of the grip; long = length of the blade. fire: 1 = the Totsuka blade, a flame without guard
+void susSword(inout float t, inout float cover, inout float glow, vec2 p, float L, float fire, float aa, float m){
+  if(abs(p.x) <= 0.16 && p.y >= -0.13 && p.y <= L + 0.16){
+  float s = p.y - 0.075, k = clamp(s / L, 0.0, 1.0), x = p.x - 0.035 * k * k;
+  float g = susBox(p - vec2(0.0, -0.015), vec2(0.0105, 0.095), 0.006);
+  if(g < 0.02 && s < 0.0){ susPaint(t, g, 0.35 + 0.25 * step(0.5, fract((p.y + abs(p.x)) / 0.020)), 0.0026, aa); cover = max(cover, 1.0 - smoothstep(0.0, 2.0 * aa, g - 0.003)); }
+  float w = 0.0235 * (1.0 - 0.18 * k), d;
+  if(fire > 0.5){
+    // A flame in the shape of a blade: white in the middle, tongues that peel off both edges and a long point
+    float z = clamp(s / L, 0.0, 1.0), si = step(0.0, x); x += (0.012 * sin(p.y * 9.0 - uTime * 4.0) + 0.006 * sin(p.y * 23.0 - uTime * 8.0)) * smoothstep(0.1, 0.9, z);
+    float n = n2(vec2(abs(x) * 26.0 + 11.0 * si, p.y * 9.0 - abs(x) * 60.0 - uTime * 7.0)) * 0.65 + n2(vec2(abs(x) * 50.0 + 5.0 * si, p.y * 24.0 - abs(x) * 90.0 - uTime * 12.0)) * 0.35;
+    w = 0.046 * pow(max(1.0 - z, 0.0), 0.55) * (0.62 + 0.38 * smoothstep(0.0, 0.35, z)) * smoothstep(-0.02, 0.03, z);
+    d = max(abs(x) - w * (0.70 + 1.05 * smoothstep(0.42, 0.80, n)), max(-s, s - L)) * 0.65; float c = abs(x) / max(w, 0.004);
+    susPaint(t, d, 0.40 + 0.62 * exp(-sq(c / 0.62)) + 0.30 * (n - 0.5), 0.0026, aa);
   } else {
-    lo = susTop(xa, 1.0);
-    hi = xb >= 0.56 ? 0.02 : (xb < 0.32 ? -0.22 : 0.02 - sqrt(max(0.0576 - sq(xb - 0.32), 0.0)));
+    d = max(max(x - w, -x - w), max(-s, s - L + 1.6 * (x + w)));
+    float hm = x - w * (0.25 + 0.16 * sin(p.y * 46.0) + 0.10 * sin(p.y * 87.0));
+    susPaint(t, d, (x < -w * 0.35 ? 0.34 : 0.52) + 0.24 * (m - 0.5) + 0.36 * smoothstep(-0.0015, 0.0015, hm), 0.0028, aa);
+    susLine(t, max(abs(x + w * 0.35), max(-s, s - L + 0.05)), 0.0010, aa, 0.9);
+    // Guard: a crown of flames
+    vec2 q = p - vec2(0.0, 0.066); float z = abs(q.x) / 0.022, fz = abs(fract(z) - 0.5) * 2.0, dG = max(q.y - 0.018 - (0.034 - 0.10 * abs(q.x)) * fz * fz - 0.25 * abs(q.x), max(abs(q.x) - 0.088 + 0.6 * abs(q.y - 0.012), -q.y - 0.012));
+    if(dG < 0.03){ susPaint(t, dG * 0.7, 0.50 + 0.3 * (m - 0.4), 0.0028, aa); cover = max(cover, 1.0 - smoothstep(0.0, 2.0 * aa, dG * 0.7 - 0.003)); }
   }
-  if(lo > 1.0 || u.y < lo - hMax || u.y > hi + 0.2 * hMax) return 0.0;
-  float sp = 0.055;
-  float k0 = floor(u.x / sp);
-  float heat = 0.0;
-  for(int j = -1; j <= 1; j++){
-    float k = k0 + float(j);
-    float xk = (k + 0.5) * sp + (h12(vec2(k, shp + 1.0)) - 0.5) * sp * 0.6;
-    // Half width plus sway never exceeds 0.04 h, so farther columns cannot touch this pixel
-    if(abs(u.x - xk) > 0.04) continue;
-    float base = susTop(xk, shp);
-    if(base > 1.0 || u.y < base - hMax || u.y > base + 0.2 * hMax) continue;
-    // Height flickers with two sines of different speed per tongue
-    float H = hMax * (0.3 + 0.7 * (0.5 + 0.3 * sin(tt * 2.5 + k * 2.3 + shp * 7.0) + 0.2 * sin(tt * 3.7 + k * 5.1)));
-    float yr = (base - u.y) / H;
-    if(yr < -0.2 || yr > 1.0) continue;
-    float y1 = clamp(yr, 0.0, 1.0);
-    float sway = (0.6 * sin(yr * 2.4 - tt * 2.6 + k * 1.7) + 0.4 * sin(yr * 4.1 - tt * 3.9 + k * 4.3)) * 0.03 * y1;
-    float w = 0.036 * pow(1.0 - y1, 0.75) + 0.003;
-    float c = 1.0 - abs(u.x - xk - sway) / w;
-    heat = max(heat, c * (1.0 - 0.5 * y1) * smoothstep(-0.2,   0.05,   yr));
+  cover = max(cover, 1.0 - smoothstep(0.0, 2.0 * aa, d - 0.003)); glow = max(glow, exp(-max(d, 0.0) / 0.030)); }
+}
+// Lance: a cone with a thread that turns
+void susLance(inout float t, inout float cover, inout float glow, vec2 p, float L, float aa, float m){
+  float s = (p.y + 0.02) / L; if(s >= -0.1 && s <= 1.1 && abs(p.x) <= 0.14){
+  float w = 0.075 * pow(clamp(1.0 - s, 0.0, 1.0), 0.75), x = p.x - 0.03 * sin(s * 2.4), th = s * 11.0 + 0.55 * x / max(w, 0.004) - uTime * 1.6, f = fract(th);
+  float d = max(abs(x) - w * (0.86 + 0.20 * f), -p.y - 0.02) * 0.85, c = clamp(x / max(w, 1e-3), -1.0, 1.0);
+  susPaint(t, d, 0.22 + 0.42 * sqrt(max(1.0 - sq(c + 0.3), 0.0)) * (0.5 + 0.6 * f) + 0.3 * (m - 0.5), 0.0030, aa);
+  susLine(t, abs(f - 0.5) > 0.42 ? 0.0 : 1.0, 0.001, aa, 0.75 * step(d, 0.0));
+  cover = max(cover, 1.0 - smoothstep(0.0, 2.0 * aa, d - 0.003)); glow = max(glow, exp(-max(d, 0.0) / 0.030)); }
+}
+// The Yata mirror: a round shield with a spiral in the middle and hooks around it
+void susMirror(inout float t, inout float cover, inout float glow, vec2 p, float aa, float m){
+  float R = 0.205, r = length(p), d = r - R; if(d <= 0.10){
+  float a = atan(p.y, p.x), k = 0.20 + 0.20 * sqrt(max(1.0 - sq(r / R), 0.0)) + 0.32 * (m - 0.45) - 0.55 * p.x + 0.35 * p.y;
+  susPaint(t, d, k, 0.0042, aa); susLine(t, abs(d + 0.022), 0.0020, aa, 0.80);
+  float sp = fract(a / 6.2831853 + r / 0.036 - uTime * 0.12), at = abs(sp - 0.5); if(r < 0.092) susLine(t, (0.5 - at) * 0.036, 0.0022, aa, 0.92);
+  susLine(t, abs(r - 0.094), 0.0022, aa, 0.85);
+  float n = floor((a + 0.4) / 1.0471976), b = a + 0.4 - (n + 0.5) * 1.0471976; vec2 h = vec2(b * r, r - 0.140);   // six hooks
+  float dK = min(length(h) - 0.017, max(abs(length(h - vec2(0.022, 0.004)) - 0.030) - 0.0065 * clamp(1.0 - h.x / 0.055, 0.0, 1.0), max(-h.y - 0.002, -h.x - 0.010)));
+  t = mix(t, 0.88, 1.0 - smoothstep(-aa, 1.5 * aa, dK));
+  cover = max(cover, 1.0 - smoothstep(0.0, 2.0 * aa, d - 0.004)); glow = max(glow, 0.7 * exp(-max(d, 0.0) / 0.035)); }
+}
+// Black flames over the open hand (Kagutsuchi): a dark core, tongues that rise from it, light only along their edges
+void susBlack(inout float t, inout float cover, inout float glow, vec2 p, float aa, float m){
+  if(abs(p.x) <= 0.23 && p.y >= -0.21 && p.y <= 0.36){
+  float d = length(p) - 0.068, n = n2(vec2(p.x * 34.0, p.y * 13.0 - uTime * 5.5)) * 0.62 + n2(vec2(p.x * 80.0, p.y * 30.0 - uTime * 9.0)) * 0.38;
+  for(int i = 0; i < 4; i++){
+    float fi = float(i), H = 0.135 + 0.040 * sin(uTime * (2.6 + 0.5 * fi) + fi * 2.1) + (i == 1 ? 0.060 : 0.0), u = clamp(p.y / H, 0.0, 1.0), x = p.x - (-0.049 + 0.033 * fi) * (1.0 - 0.25 * u) - 0.024 * u * sin(u * 5.0 - uTime * 5.0 + fi * 1.9);
+    d = susMin(d, max(abs(x) - 0.027 * (1.0 - u) * (1.0 + 0.8 * u), max(p.y - H, -p.y)) * 0.85, 0.010);
   }
-  return heat;
+  d += 0.010 * (n - 0.5) * smoothstep(-0.05, 0.05, p.y);
+  float in1 = 1.0 - smoothstep(-aa, aa, d), vein = smoothstep(0.52, 0.62, n) * (1.0 - smoothstep(0.62, 0.74, n));
+  t = mix(t, 0.015 + 0.42 * vein * smoothstep(-0.060, -0.005, d), in1);
+  t = max(t, 0.98 * exp(-sq(d / 0.0032))); t += 0.55 * exp(-max(d, 0.0) / 0.022) * step(0.0, d);
+  cover = max(cover, 1.0 - smoothstep(0.0, 0.020, d)); glow = max(glow, 0.8 * exp(-max(d, 0.0) / 0.035)); }
 }
-
-// Bone: d = distance to the centre line, w = half width. body = inside, edge = the bright outline.
-void susBone(inout float body, inout float edge, float d, float w){
-  body = max(body, 1.0 - smoothstep(w - 0.004,   w + 0.002,   d));
-  edge = max(edge, exp(-sq((d - w) / 0.0045)));
-}
-
-
-// Glyph mask like jInk, but the atlas is read with an explicit level: a plain texture() read inside branches makes
-// ANGLE on D3D11 run every branch for every pixel, which defeats the early-outs.
-float susInk(vec2 cell, vec2 lp, float d){
-  float g = pow(min(clamp(d, 0.0, 1.0) * 1.6, 1.0), 0.72);
-  g = clamp(g + (h12(cell + floor(uTime * 9.0) * 1.37) - 0.5) * 0.10, 0.0, 1.0);
-  float idx = floor(g * (uN - 1.0) + 0.5);
-  return textureLod(uAtlas, vec2((idx + lp.x) / uN, lp.y), 0.0).r;
-}
-
-// Value noise along x on row y with a sine hash (x and y stay small here): cheaper than n2
-float susN1(float x, float y){
-  float i = floor(x), f = x - i;
-  vec2 h = fract(sin(vec2(i, i + 1.0) * 12.9898 + y * 78.233 + uJutsuSeed * 7.13) * 43758.5453);
-  return mix(h.x, h.y, f * f * (3.0 - 2.0 * f));
-}
-
-// A burning eye: a small flame of chakra, white at its core, standing in a dark socket. p is relative to the eye's
-// center (h units, y down), s its size. Returns x = flame heat (0..1), y = soft glow around it.
-vec2 susEyeFire(vec2 p, float s, float tt, float side){
-  float up = clamp(-p.y / (2.6 * s), 0.0, 1.0);
-  // The tip sways and the height flickers slowly
-  p.x -= s * 0.35 * sin(tt * 6.0 + side * 1.7 - p.y / s * 1.3) * up;
-  float hgt = 2.6 * s * (0.8 + 0.2 * sin(tt * 4.3 + side * 2.1));
-  float w = s * (1.0 - 0.8 * up);
-  float d = length(vec2(p.x / max(w, 1e-4), p.y < 0.0 ? p.y / hgt : p.y / (0.75 * s)));
-  return vec2(clamp(1.0 - d, 0.0, 1.0), exp(-dot(p, p) / sq(2.4 * s)));
-}
-
-// A horn as a quadratic curve from a to c (control point b) that tapers from w0 to a point. Returns the signed
-// distance (< 0 inside).
-float susHorn(vec2 p, vec2 a, vec2 b, vec2 c, float w0){
-  float best = 1e3;
-  vec2 prev = a;
-  for(int i = 1; i <= 6; i++){
-    float t = float(i) / 6.0;
-    vec2 pt = mix(mix(a, b, t), mix(b, c, t), t);
-    vec2 pa = p - prev, ba = pt - prev;
-    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
-    float tw = (float(i) - 1.0 + h) / 6.0;
-    best = min(best, length(pa - ba * h) - w0 * (1.0 - 0.92 * tw));
-    prev = pt;
+void susPalm(inout float t, inout float cover, vec2 p, float aa, float m){
+  if(abs(p.x) <= 0.12 && p.y <= 0.13 && p.y >= -0.08){
+  float k, c, d;
+  for(int i = 0; i < 5; i++){                                      // fingers spread like claws, the thumb last
+    float fi = float(i); vec2 A = vec2(-0.030 + 0.017 * fi, 0.012), B = A + (i == 4 ? vec2(0.036, 0.012) : vec2(-0.030 + 0.011 * fi, 0.036)), C = B + (i == 4 ? vec2(0.010, 0.036) : vec2(0.004 + 0.001 * fi, 0.040 - 0.002 * fi));
+    d = susBar(p, B, C, 0.0100, 0.0040, k, c); susPaint(t, d, 0.36 + 0.22 * k - 0.10 * c, 0.0024, aa); cover = max(cover, 1.0 - smoothstep(0.0, 2.0 * aa, d - 0.001));
+    d = susBar(p, A, B, 0.0125, 0.0105, k, c); susPaint(t, d, 0.34 - 0.12 * c, 0.0024, aa); cover = max(cover, 1.0 - smoothstep(0.0, 2.0 * aa, d - 0.001));
   }
-  return best;
+  d = susBox(p - vec2(0.004, -0.012), vec2(0.044, 0.030), 0.022); susPaint(t, d, 0.36 + 0.25 * (m - 0.4) + 3.0 * p.y, 0.0028, aa); cover = max(cover, 1.0 - smoothstep(0.0, 2.0 * aa, d - 0.0015)); }
 }
 
+// The opening between the lids, for each eye (as in the Truth-Seeking Balls). Returns how far e lies inside it (< 0:
+// outside); e = place relative to the eye in halves of its length, y down
+uniform vec4 uLid[4];
+float susLids(vec2 e, vec4 a, vec4 b){
+  float x = clamp(e.x / 0.98, -1.0, 1.0), k = max(1.0 - x * x, 1e-4), sl = a.w * x * (1.0 - 0.55 * k);
+  float lo = -a.y * pow(k, b.y) * (1.0 + b.w * x) + sl, up = mix(lo, a.x * pow(k, b.x) * (1.0 + b.z * x) + sl, 1.0 - a.z);
+  return min(min(up + e.y, -e.y - lo), 0.98 - abs(e.x));
+}
 void jutsuWarp(inout vec2 cell, vec2 px, inout vec3 jTint){
+  if(uJutsuT > 6.05) return;
+  vec4 a, b, v, d; jCells(cell, a, b, v, d); vec2 q = susShift(px) * vec2(1.0, -1.0) * v.x + v.yz;
+  cell = floor((uEyePos + (q - SUS_EYE) * vec2(1.0, -1.0) * susUnit() * susBig()) / uCell);
 }
 
 vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
-  vec2 u = (px - uJutsuTarget) / uRes.y;
-  float env = smoothstep(0.0,  0.5,  uJutsu);
-  vec2 bu = susBurn(u);
-  float vis = bu.x * env;
-  // Already burnt away here: nothing left to draw
-  if(vis <= 0.0 && bu.y <= 0.0) return col;
-  vec3 cN = uJutsuCol / max(max(uJutsuCol.r, uJutsuCol.g), max(uJutsuCol.b, 0.001));
-  vec3 hot = mix(cN, vec3(1.0), 0.35);
-  vec3 white = mix(vec3(1.0, 0.97, 0.92), cN, 0.12);
-  // The eye stays in front: the Susanoo is drawn faintly where the eye is bright
-  float eyeA = smoothstep(0.12,  0.45,  s.a);
-  float thru = 1.0 - 0.85 * eyeA;
-  float tt = uTime + uJutsuSeed * 13.0;
-
-  // 1. Flames: tongues rise off an ellipse around the eye (0-2.2 s), then off the giant's head and shoulders
-  float e = 0.01;
-  float wE = jIn(0.0, 0.7) * (1.0 - jIn(1.5, 2.4));
-  float wG = jIn(1.2, 2.3);
-  float sdE = wE > 0.0 ? susEll(u, vec2(0.64, 0.3)) : 9.0;
-  float sdG = wG > 0.0 ? susGiant(u) : 9.0;
-  float hE = 0.0, hG = 0.0;
-  // Fire can only show where (1 - d) (0.5 + 0.9 turb) > 0.4, so at most 0.714 of a tongue's reach (which is
-  // reach * (0.2 + 0.8 up^2)) outside the outline, and 0.04 inside it. The noise is only computed there.
-  float rE = 0.24 * jIn(0.0, 0.9), rG = 0.26 * wG;
-  float upE = 0.0, upG = 0.0;
-  bool nearE = sdE > -0.04 && sdE < 0.172 * rE / 0.24 + 0.002;
-  if(nearE){
-    vec2 gE = u / vec2(0.4096, 0.09);
-    upE = clamp(-gE.y / max(length(gE), 1e-5), 0.0, 1.0);
-    nearE = sdE < 0.7143 * rE * (0.2 + 0.8 * upE * upE) + 0.002;
-  }
-  bool nearG = sdG > -0.04 && sdG < 0.186 * wG + 0.002;
-  if(nearG){
-    vec2 gG = vec2(susGiant(u + vec2(e, 0.0)) - sdG, susGiant(u + vec2(0.0, e)) - sdG);
-    upG = clamp(-gG.y / max(length(gG), 1e-5), 0.0, 1.0);
-    nearG = sdG < 0.7143 * rG * (0.2 + 0.8 * upG * upG) + 0.002;
-  }
-  if(nearE || nearG){
-    vec2 w = vec2(u.x * 15.0, u.y * 6.0 + tt * 4.5);
-    // Rising noise with a gentle sideways wave (two sines instead of a second noise layer)
-    float wv = 0.4 + 0.25 * sin(w.y * 0.9 + w.x * 0.35) + 0.15 * sin(w.x * 0.6 - w.y * 0.45 + 1.7);
-    float turb = n2(w + vec2(wv, 0.0)) * 0.62 + n2(vec2(u.x * 32.0, u.y * 12.0 + tt * 8.0)) * 0.38;
-    if(nearE) hE = susFire(sdE, upE, rE, turb) * wE;
-    if(nearG) hG = susFire(sdG, upG, rG, turb) * wG;
-  }
-  // Tall tongues on the top edges
-  bool tz = u.y < 0.05 && abs(u.x) < 0.72;
-  float tE = wE > 0.0 && tz ? susTongues(u, 0.0, 0.27 * jIn(0.0, 0.9), tt) * wE : 0.0;
-  float tG = wG > 0.0 && tz ? susTongues(u, 1.0, 0.2 * wG, tt) * wG : 0.0;
-  // Heat picks the glyph (dots at the tips, dense characters at the base) and the color (hot at the base)
-  float heat = max(max(hE, hG) * 0.8, max(tE, tG));
-  float flame = smoothstep(0.0,  0.12,  heat);
-  if(flame > 0.0){
-    vec3 flameCol = mix(cN * 0.55, hot, smoothstep(0.45,  0.9,  heat));
-    col += flameCol * flame * (0.06 + 1.05 * susInk(cell, lp, 0.08 + 0.85 * clamp(heat * 1.3, 0.0, 1.0))) * vis * mix(1.0, thru, 0.5);
-  }
-  // The giant's outline as a thin contour, so its shape reads
-  if(abs(sdG) < 0.025) col += hot * exp(-sq(sdG / 0.006)) * wG * (0.12 + 0.7 * susInk(cell, lp, 0.6)) * vis * thru;
-  // Sparks of chakra drift up from the flames
-  float sparkZ = max((1.0 - smoothstep(0.05,  0.2,  sdE)) * step(0.0, sdE) * wE, (1.0 - smoothstep(0.05,  0.2,  sdG)) * step(0.0, sdG) * wG);
-  if(sparkZ > 0.0){
-    vec2 ec = vec2(cell.x, cell.y + floor(uTime * 12.0 + h12(vec2(cell.x, 3.1)) * 30.0));
-    if(h12(ec) >= 0.986) col += hot * sparkZ * susInk(cell, lp, 0.7) * vis * thru;
-  }
-  // See-through chakra body: a faint glow just inside the outline
-  float fill = smoothstep(0.0,  0.03,  -sdG) * (1.0 - smoothstep(0.03,  0.12,  -sdG)) * wG;
-  if(fill > 0.0) col += cN * fill * 0.1 * susInk(cell, lp, 0.16) * vis * thru;
-
-  // 2. Skeleton (dims a little once the armor covers it)
-  float skel = jIn(0.9, 1.3) * (1.0 - 0.3 * jIn(2.6, 3.3));
-  float body = 0.0, edge = 0.0, shadeB = 0.5, ribFire = 0.0;
-  vec2 a = vec2(abs(u.x), u.y);
-  if(skel > 0.0 && a.x < 0.62 && u.y > -0.5){
-    // Spine: grows down from the neck; vertebrae as wider blocks
-    float spineY = mix(-0.13, 0.55, jIn(0.9, 1.4));
-    if(a.x < 0.035 && u.y > -0.14 && u.y < spineY){
-      float vert = step(0.38, fract(u.y / 0.036));
-      susBone(body, edge, a.x, 0.013 + 0.009 * vert);
+  float T = uJutsuT, A = smoothstep(0.0, 0.10, uJutsu); vec2 gc = floor(px / uCell);
+  vec4 au, cn, vw, hf; jCells(gc, au, cn, vw, hf);
+  float M = vw.w; vec2 q = susShift(px) * vec2(1.0, -1.0) * vw.x + vw.yz, p = vec2(abs(q.x), q.y);
+  float aa = 0.7 * vw.x, sg = q.x < 0.0 ? -1.0 : 1.0, m = au.z, k, x, d;
+  vec2 bu = susBurnt(q, cn.y);
+  // Everything else sinks into the dark; the eye stays
+  float away = jIn(0.10, 0.95) * jOut(5.30, 6.05), scene = jIn(0.55, 1.0) * jOut(5.65, 6.05), M0 = susBig(), win = 0.0, ew = 0.0, near = 9.0;
+  vec4 sf = vec4(0.0); vec2 ey = (q - SUS_EYE) / vec2(uDual > 0.5 ? 0.215 : 0.135, 0.075);
+  if(dot(ey, ey) < 6.0 && T < 6.05){
+    near = length(ey); win = 1.0 - smoothstep(0.80, 1.10, near);
+    if(win > 0.0){
+      // The eye becomes small, so its picture is read filtered; inside the lids nothing of the giant shows through
+      vec2 from = uEyePos + (q - SUS_EYE) * vec2(1.0, -1.0) * susUnit() * M0, le = from - uAtmoEyes.xy, re = from - uAtmoEyes.zw; bool r = dot(re, re) < dot(le, le);
+      sf = textureLod(uScene, vec2(from.x / uCell.x / uGrid.x, 1.0 - from.y / uCell.y / uGrid.y), max(log2(M0 / M) - 0.6, 0.0));
+      ew = win * max(smoothstep(0.02, 0.20, sf.a), smoothstep(-0.03, 0.01, r ? susLids(re / uAtmoEyeScale, uLid[2], uLid[3]) : susLids(le / uAtmoEyeScale, uLid[0], uLid[1])));
     }
-    // Collar bones from the neck to the shoulders, a round shoulder joint, and the upper arm bones hanging from it
-    float cg = jIn(1.0, 1.35);
-    if(cg > 0.0 && a.y > -0.3 && a.x < 0.62){
-      vec2 ce = vec2(0.04 + 0.34 * cg, -0.2 - 0.02 * cg);
-      // Collar bone and joint only near the shoulder line; the arm bone only in its own strip
-      if(a.y < -0.1){
-        susBone(body, edge, jSeg(a, vec2(0.03, -0.14), ce), 0.014);
-        susBone(body, edge, length(a - ce), 0.034 * cg);
+  }
+  vec3 bg = col * mix(1.0, win, away) * (1.0 - scene);
+  float front = hf.w - q.y - 0.10 * cn.x, armor = smoothstep(-0.010, 0.010, front - 0.03 * (m - 0.5)), cover = au.y, glow = 0.0, fire = 0.0, wp = 0.0;
+  float bt = 0.0, body = 0.0, ft = 0.0, ribs = 0.0;                // tone and cover of the body, and of what lies in front of the eye
+  int kind = susKind(); bool shown = bu.x + bu.y > 0.0 && T > 0.12;
+
+  // The skeleton
+  if(shown && armor < 1.0 && p.x < 0.55){
+    float b = 0.0, c = 0.0, r1 = (0.005 - q.y) / 0.083, g = jIn(0.12, 0.80);
+    vec2 h = (q - SUS_HEAD) / SUS_HEADR; h.y -= 0.10 * jIn(1.95, 2.15) * jOut(2.45, 2.75);
+    if(abs(h.x) < 0.85 && abs(h.y) < 1.2){ vec3 r = susSkull(h, aa / SUS_HEADR, m); bt = r.x; c = r.y; fire = r.z * (1.0 - armor); }
+    float sk = c;
+    if(sk < 1.0){
+      if(q.y < 0.09 && p.x < 0.30) for(int j = 0; j < 2; j++){     // back of the ribs
+        float i = floor(r1) + float(j); if(i < 0.0 || i > 6.0) continue;
+        vec3 r = susRib(p, i, -1.0, clamp(g * 1.4 - 0.05 * i, 0.0, 1.0)); if(r.x < 0.03){ susPaint(b, r.x, 0.6 * susBoneTone(r.y, m), 0.0030, aa); c = max(c, 1.0 - smoothstep(0.0, 2.0 * aa, r.x - 0.003)); }
       }
-      float ag0 = jIn(1.2, 1.6);
-      vec2 s0 = ce + vec2(0.015, 0.03);
-      float xs = s0.x + 0.15 * clamp((a.y - s0.y) / 0.42, 0.0, 1.0);
-      if(ag0 > 0.0 && abs(a.x - xs) < 0.05 && a.y < s0.y + 0.45) susBone(body, edge, jSeg(a, s0, s0 + vec2(0.15, 0.42) * ag0), 0.02);
-    }
-    // Ribs: arches from the spine outward and down, the upper ones first; each grows outward from the spine.
-    // Rib i reaches from y0 = -0.13 + 0.08 i down to y0 + 1.5 D (D = 0.1 + 0.012 i), so only the ribs from i0 to
-    // i0 + 3 can touch this row. Chakra flames lick up along the top of each rib.
-    if(u.y > -0.2 && u.y < 0.66){
-      float i0 = max(ceil((u.y - 0.045) / 0.098 - 0.02), 0.0);
-      float i1 = min(floor((u.y + 0.2) / 0.08), 6.0);
-      for(int j = 0; j < 4; j++){
-        float fi = i0 + float(j);
-        if(fi > i1) break;
-        float g = jIn(1.1 + fi * 0.11, 1.45 + fi * 0.11);
-        if(g <= 0.0) break;
-        float y0 = -0.13 + fi * 0.08;
-        float D = 0.10 + 0.012 * fi;
-        if(a.y < y0 - 0.06 || a.y > y0 + 1.5 * D + 0.025) continue;
-        float W = 0.33 + 0.17 * sin(3.14159 * (fi + 1.2) / 8.4);
-        float xe = W * g;
-        if(a.x > xe + 0.025) continue;
-        float xc = min(a.x, xe);
-        float fx = y0 + D * sq(xc / W) * (1.0 + 0.5 * sq(xc / W));
-        // The slope is at most 4 D / W (< 1.9 after the square root below), so a row this far off cannot be close
-        if((a.y - fx > 0.045 || fx - a.y > 0.07) && a.x <= xe) continue;
-        float slope = D * (2.0 * xc / (W * W)) * (1.0 + sq(xc / W));
-        float d = a.x > xe ? length(vec2(a.x - xe, a.y - fx)) : abs(a.y - fx) / sqrt(1.0 + slope * slope);
-        float rw = 0.017 * (1.0 - 0.45 * xc / W);
-        susBone(body, edge, d, rw);
-        // Rounded top of the rib: lighter along its upper side
-        if(d < rw) shadeB = max(shadeB, 0.5 + 0.4 * clamp((fx - a.y) / rw, 0.0, 1.0));
-        // Flames along the rib: tongues of changing height above it
-        float above = fx - a.y - rw;
-        if(above > -0.004 && above < 0.06 && a.x < xe){
-          float n = susN1(a.x * 26.0 + fi * 7.0 - tt * 1.3, fi) * 0.7 + 0.3 * (0.5 + 0.5 * sin(a.x * 61.0 + tt * 7.0 + fi));
-          float hgt = 0.06 * (0.25 + 0.75 * n) * (1.0 - 0.5 * xc / W);
-          ribFire = max(ribFire, (1.0 - clamp(above / max(hgt, 0.002), 0.0, 1.0)) * smoothstep(0.3,  0.6,  n + 0.2 * g));
+      // Spine: a block per vertebra
+      if(p.x < 0.06 && q.y < 0.15){
+        float vy = fract((q.y - 0.09) / 0.052) - 0.5, dV = max(susBox(vec2(p.x, vy * 0.052), vec2(0.032 - 0.006 * abs(vy), 0.0225), 0.008), q.y - 0.12);
+        susPaint(b, dV, susBoneTone(q.x / 0.034, m) * 0.8, 0.0028, aa); susLine(b, abs(length(vec2(p.x, vy * 0.052)) - 0.0065), 0.0010, aa, 0.7); c = max(c, 1.0 - smoothstep(0.0, 2.0 * aa, dV - 0.003));
+      }
+      if(uDual < 0.5) c *= smoothstep(0.62, 0.88, near);                           // no bone shows above the lid while the eye narrows
+      // Collarbones, shoulder joints, upper arms
+      float arm = jIn(1.0, 1.7);
+      if(arm > 0.0 && q.y > -0.36 && q.y < 0.10){
+        d = susBar(p, vec2(0.36, 0.030), mix(vec2(0.36, 0.030), vec2(0.455, -0.300), arm), 0.044, 0.030, k, x); if(d < 0.04){ susPaint(b, d, susBoneTone(x * sg, m), 0.0032, aa); c = max(c, 1.0 - smoothstep(0.0, 2.0 * aa, d - 0.003)); }
+        if(q.y > -0.08){
+          d = susBar(p, vec2(0.045, -0.035), vec2(0.045, -0.035) + vec2(0.305, 0.075) * arm, 0.019, 0.026, k, x); if(d < 0.04){ susPaint(b, d, susBoneTone(x, m), 0.0030, aa); c = max(c, 1.0 - smoothstep(0.0, 2.0 * aa, d - 0.003)); }
+          d = length(p - vec2(0.36, 0.037)) - 0.030; if(d < 0.03){ susPaint(b, d, 0.62 + 0.3 * (m - 0.5), 0.0028, aa); susLine(b, abs(d + 0.016), 0.0012, aa, 0.75); }
         }
       }
-    }
-    if(body + edge + ribFire > 0.002){
-      vec3 boneCol = mix(cN * 0.75, hot, 0.2);
-      float bv = skel * vis * thru;
-      col = mix(col, col * 0.3, body * 0.6 * bv);
-      // One glyph for bone, edge and rib flame: the densest of the three picks it
-      float dens = max(max(body * (0.3 + 0.4 * shadeB), edge * 0.78), ribFire * (0.15 + 0.5 * ribFire));
-      float ink = susInk(cell, lp, dens);
-      col += boneCol * body * (0.12 + 0.85 * ink) * bv;
-      col += hot * edge * (0.2 + 1.0 * ink) * bv;
-      col += mix(cN * 0.6, hot, ribFire) * ribFire * (0.1 + 0.9 * ink) * bv;
-    }
-  }
-
-  // 3. The skull (1.4-2.1 s): a domed cranium, cheekbones, deep black eye sockets with a burning eye in each, the nose
-  // hole, a row of teeth in each jaw and a lower jaw that drops open once (a roar). A dark border around it keeps its
-  // shape clear against the flames. It fades back while the armored head forms over it.
-  float skA = jIn(1.4, 2.1);
-  float sk = skA * (1.0 - 0.75 * jIn(2.6, 3.2));
-  vec2 q = u - vec2(0.0, -0.29);
-  vec2 qa = vec2(abs(q.x), q.y);
-  float sb = 0.0;
-  if(sk > 0.0 && q.y > -0.23 && q.y < 0.24 && qa.x < 0.22){
-    // Pieces appear at random; once the skull is complete every piece is there
-    float appear = skA >= 0.8 ? 1.0 : step(n2(q * 40.0), skA * 1.25);
-    float open = 0.04 * jIn(1.85, 2.05) * jOut(2.35, 2.65);
-    // Upper skull: cranium, the face under it and the cheekbones; it ends at the upper teeth
-    float cran = susEll(q - vec2(0.0, -0.06), vec2(0.15, 0.142));
-    float face = susBox(q - vec2(0.0, 0.045), vec2(0.108 - 0.3 * max(q.y - 0.03, 0.0), 0.05), 0.02);
-    float cheek = susEll(qa - vec2(0.108, 0.035), vec2(0.042, 0.024));
-    float upper = max(susSmin(susSmin(cran, face, 0.035), cheek, 0.02), q.y - 0.1);
-    // Lower jaw: a rounded U under the teeth, with a branch up to each cheekbone; it moves down as the mouth opens
-    vec2 jq = vec2(qa.x, q.y - open);
-    float mand = max(susEll(jq - vec2(0.0, 0.075), vec2(0.1, 0.098)), 0.104 - jq.y);
-    mand = min(mand, susBox(jq - vec2(0.09, 0.085), vec2(0.016, 0.05), 0.006));
-    float bone = min(upper, mand);
-    // Teeth: big blocks under the upper jaw and on the lower jaw, split by dark gaps
-    float tx = fract(q.x / 0.028 + 0.5) - 0.5;
-    float gap = smoothstep(0.36,  0.44,  abs(tx));
-    float teethU = step(0.07, q.y) * step(q.y, 0.104 - 0.01 * sq(tx * 2.0)) * step(qa.x, 0.074);
-    float teethL = step(0.108 + open + 0.01 * sq(tx * 2.0), q.y) * step(q.y, 0.142 + open) * step(qa.x, 0.066);
-    float teeth = max(teethU, teethL);
-    // Holes: the eye sockets (wide, with a flat brow on top), the nose hole and the mouth between the teeth
-    vec2 sc = jRot(qa - vec2(0.056, -0.002), -0.12);
-    float sock = max(length(sc / vec2(0.046, 0.04)) - 1.0, (-0.024 - sc.y) / 0.03);
-    float nose = max(qa.x - (0.003 + 0.42 * (q.y - 0.03)), max(0.03 - q.y, q.y - 0.068));
-    float mouth = step(0.1, q.y) * step(q.y, 0.11 + open) * step(qa.x, 0.074);
-    float hole = max(max(1.0 - smoothstep(-0.05,  0.05,  sock), 1.0 - smoothstep(-0.003,  0.002,  nose)), mouth);
-    float inB = 1.0 - smoothstep(-0.003,  0.002,  bone);
-    float bodyS = max(inB * (1.0 - hole), teeth * (1.0 - gap));
-    // Volume: lighter on the dome of the cranium, the brow and the cheekbones, darker around the holes and at the rim
-    float sh = 0.3 + 0.3 * smoothstep(0.0,  0.05,  -bone) + 0.35 * exp(-sq(length(qa - vec2(0.035, -0.12)) / 0.07))
-             + 0.35 * exp(-sq(length((qa - vec2(0.108, 0.035)) / vec2(0.03, 0.015))))
-             + 0.3 * exp(-sq((q.y + 0.045) / 0.012)) * step(qa.x, 0.1);
-    sh -= 0.4 * (1.0 - smoothstep(0.0,  0.8,  sock));
-    sh = max(sh, 0.75 * teeth * (1.0 - gap));
-    float edgeS = max(exp(-sq(bone / 0.005)), exp(-sq(sock / 0.1)) * step(0.0, sock)) * (1.0 - mouth);
-    float bv = sk * vis * thru * appear;
-    if(sk * vis > 0.0){
-      // The dark border outside the bone and the black holes (also over the eye a little, so the sockets read)
-      float border = (1.0 - smoothstep(0.004,  0.035,  bone)) * (1.0 - inB);
-      col *= 1.0 - 0.75 * border * sk * vis * appear;
-      col = mix(col, vec3(0.0), max(hole * inB, teeth * gap) * sk * vis * 0.95);
-      col = mix(col, col * 0.2, bodyS * 0.7 * bv);
-      col += mix(cN * 0.75, hot, 0.25) * bodyS * (0.1 + 0.95 * susInk(cell, lp, 0.22 + 0.6 * clamp(sh, 0.0, 1.0))) * clamp(sh + 0.25, 0.0, 1.2) * bv;
-      if(edgeS > 0.02) col += hot * edgeS * (0.25 + 1.0 * susInk(cell, lp, 0.82)) * bv;
-      // The teeth are the brightest bone, so the two rows read against the dark mouth
-      float tb = teeth * (1.0 - gap);
-      if(tb > 0.0) col += mix(hot, white, 0.3) * tb * (0.15 + 0.8 * susInk(cell, lp, 0.75)) * bv;
-      // Flames lick up from the top of the cranium
-      if(q.y < -0.03 && bone > -0.01 && bone < 0.06){
-        float n = n2(vec2(q.x * 30.0, q.y * 10.0 + tt * 6.0));
-        float fl = (1.0 - clamp(bone / (0.06 * (0.3 + 0.7 * n)), 0.0, 1.0)) * smoothstep(0.35,  0.65,  n) * smoothstep(0.03,  0.09,  -q.y);
-        if(fl > 0.01) col += mix(cN * 0.6, hot, fl) * fl * (0.1 + 0.9 * susInk(cell, lp, 0.15 + 0.5 * fl)) * bv;
+      // Front of the ribs
+      if(q.y < 0.05 && p.x < 0.30) for(int j = 0; j < 2; j++){
+        float i = floor(r1) - float(j); if(i < 0.0 || i > 6.0) continue;
+        vec3 r = susRib(p, i, 1.0, clamp(g * 1.4 - 0.05 * i, 0.0, 1.0)); if(r.x < 0.03){ susPaint(ft, r.x, susBoneTone(-r.y, m) + 0.15, 0.0034, aa); ribs = max(ribs, 1.0 - smoothstep(0.0, 2.0 * aa, r.x - 0.0035)); }
       }
     }
-    sb = bodyS * sk;
-    // Burning eyes deep in the sockets
-    float eg = jIn(1.7, 2.0) * vis * (1.0 - 0.8 * jIn(2.7, 3.0));
-    if(eg > 0.0 && sock < 0.6){
-      vec2 ef = susEyeFire(qa - vec2(0.054, 0.01), 0.0115, tt, sign(q.x));
-      col += cN * ef.y * ef.y * 0.25 * eg;
-      if(ef.x > 0.0) col += mix(hot, white, smoothstep(0.35,  0.8,  ef.x)) * ef.x * (0.6 + 1.4 * susInk(cell, lp, 0.6 + 0.4 * ef.x)) * eg;
-    }
+    bt = mix(b, bt, sk); body = c;
   }
-
-  // 4. Armored stage (2.5-3.4 s): shoulder plates, then the helmet over the skull with a stern brow, a face mask, side
-  // guards, two horns and a crescent crest, and two glowing slanted eyes
-  float ag = jIn(2.5, 3.2);
-  float helmIn = 0.0;
-  // Shoulder plates: three overlapping curved plates on each shoulder
-  if(ag > 0.0 && a.y > -0.36 && a.y < 0.08 && a.x > 0.16 && a.x < 0.66){
-    float pg = jIn(2.6, 3.1);
-    float plate = 0.0, pedge = 0.0;
-    for(int i = 0; i < 3; i++){
-      float fi = float(i);
-      vec2 pc = vec2(0.38 + 0.035 * fi, -0.23 + 0.075 * fi);
-      vec2 pq = jRot(a - pc, -0.38);
-      float pd = max(susEll(pq, vec2(0.17 - 0.012 * fi, 0.08)), -pq.y - 0.012);
-      pd = mix(1.0, pd, pg);
-      float pin = 1.0 - smoothstep(-0.003,  0.002,  pd);
-      // Each lower plate lies over the one above it
-      plate = max(plate * (1.0 - pin), pin * (0.55 + 0.35 * clamp(-pq.y / 0.06, 0.0, 1.0)));
-      pedge = max(pedge * (1.0 - pin), exp(-sq(pd / 0.005)));
-    }
-    float av = vis * mix(1.0, thru, 0.5);
-    if(plate > 0.0){
-      col = mix(col, cN * 0.05, 0.55 * step(0.01, plate) * av);
-      col += cN * plate * (0.05 + 0.5 * susInk(cell, lp, 0.2 + 0.4 * plate)) * av;
-    }
-    if(pedge > 0.01) col += hot * pedge * (0.25 + 1.0 * susInk(cell, lp, 0.82)) * av;
-    helmIn = max(helmIn, step(0.01, plate));
-  }
-  if(ag > 0.0 && q.y > -0.34 && q.y < 0.24 && qa.x < 0.37){
-    float appear = ag >= 0.8 ? 1.0 : step(n2(q * 34.0 + 5.0), ag * 1.25);
-    // Helmet bowl over the cranium, ending at the brow; a stern brow plate that dips to a point over the nose
-    float dome = max(susEll(q - vec2(0.0, -0.055), vec2(0.165, 0.152)), q.y - 0.002);
-    float bl = 0.014 + 0.024 * (1.0 - min(qa.x / 0.16, 1.0));
-    float brow = max(abs(q.y - bl + 0.013) - 0.013, qa.x - 0.168);
-    // Face mask from the brow to the chin, narrowing downward; side guards that flare out beside it
-    float mask = max(susBox(q - vec2(0.0, 0.095), vec2(0.118 - 0.32 * max(q.y - 0.07, 0.0), 0.088), 0.03), bl - 0.004 - q.y);
-    float guard = susBox(jRot(qa - vec2(0.168, 0.06), -0.3), vec2(0.036, 0.088), 0.014);
-    float helm = min(min(dome, brow), min(mask, guard));
-    // Horns from the sides of the helmet, sweeping out and up; a crescent crest on the forehead, tips up
-    float hornG = jIn(2.75, 3.25);
-    float horn = 1e3;
-    if(hornG > 0.0 && q.y < 0.02 && qa.x > 0.1) horn = susHorn(qa, vec2(0.14, -0.04), vec2(0.27, -0.06), vec2(0.33, -0.19), 0.032);
-    vec2 cc = q - vec2(0.0, -0.085);
-    float crest = max(abs(length(cc) - 0.05) - 0.012, cc.y - 0.004);
-    float hornD = mix(1.0, min(horn, crest), hornG);
-    float hd = min(helm, hornD);
-    float inside = 1.0 - smoothstep(-0.003,  0.002,  hd);
-    float hornIn = (1.0 - smoothstep(-0.003,  0.002,  hornD)) * appear;
-    float outline = exp(-sq(hd / 0.0055));
-    helmIn = max(helmIn, inside * appear);
-    // Eyes: slanted almonds under the brow, the outer ends higher
-    vec2 eq = jRot(qa - vec2(0.058, 0.04), 0.32);
-    float eyeD = length(vec2(eq.x / 0.04, eq.y / (0.013 * (1.0 - 0.7 * sq(clamp(eq.x / 0.04, -1.0, 1.0)))))) - 1.0;
-    // Lines in the armor: rings around the bowl, a ridge down the middle of the mask and the slits of the mouth guard
-    float lines = 0.0;
-    if(dome < 0.0) lines = exp(-sq((fract(-dome / 0.03) - 0.5) / 0.12)) * 0.6;
-    if(mask < 0.0){
-      lines = max(lines, exp(-sq(q.x / 0.004)) * step(0.055, q.y) * step(q.y, 0.1));
-      float gy = (q.y - 0.11) / 0.018;
-      lines = max(lines, step(0.0, gy) * step(gy, 3.0) * step(qa.x, 0.065 - 0.2 * (q.y - 0.11)) * exp(-sq((fract(gy) - 0.5) / 0.14)));
-    }
-    if(guard < 0.0) lines = max(lines, exp(-sq((fract((q.y - qa.x * 0.3) / 0.03) - 0.5) / 0.12)) * 0.7);
-    // Edges where the plates meet: brow over dome and mask, mask beside the guards
-    lines = max(lines, max(exp(-sq(brow / 0.005)), max(exp(-sq(mask / 0.005)), exp(-sq(guard / 0.005)))));
-    float av = vis * appear * mix(1.0, thru, 0.5);
-    if(av > 0.0){
-      if(inside > 0.0){
-        // See-through chakra armor: dark inside, drawn with sparse glyphs that shimmer
-        float sh = 0.35 + 0.35 * smoothstep(0.0,  0.04,  -hd) + 0.3 * exp(-sq(length(q - vec2(-0.04, -0.12)) / 0.08));
-        col = mix(col, cN * 0.05, inside * 0.65 * av);
-        col += cN * inside * (0.05 + 0.45 * susInk(cell, lp, 0.18 + 0.3 * sh + 0.12 * n2(q * 30.0 + tt))) * sh * av;
+  // The armored giant. What lies in front is worked out first, so that nothing is painted under it
+  if(shown && armor > 0.0){
+    float b = 0.0, c = 0.0, ht = 0.0, hc = 0.0;
+    vec2 h = jRot((q - SUS_HEAD) / SUS_HEADR, 0.02 * sin(T * 1.7));
+    if(abs(h.x) < 1.45 && h.y < 1.95 && h.y > -1.25){ vec3 r = susFace(h, aa / SUS_HEADR, m); ht = r.x; hc = r.y; fire = max(fire, r.z * armor); }
+    vec2 o = jRot(p - vec2(0.385, -0.050), -0.66); float board = susBox(o, vec2(0.090, 0.168), 0.012), mir = kind == 0 ? length(q - vec2(0.60, -0.165)) - 0.205 : 9.0;
+    if(hc < 1.0 && mir > -0.008){
+      if(board > -0.005){
+        // Wings, with the chakra in front of them
+        if(p.x > 0.10 && q.y > -0.30){ vec2 w = susWing(p, aa, m, jIn(2.75, 3.65)); b = w.x * 0.78; c = w.y; }
+        b = max(b, au.x * au.y * 0.72); c = max(c, au.y);
+        // Robe: shoulders and chest, folds that fall from the shoulders
+        d = p.x > 0.46 || q.y > 0.12 ? 9.0 : susMin(susBar(p, vec2(0.0, 0.020), vec2(0.33, -0.035), 0.050, 0.070, k, x), susBox(q - vec2(0.0, -0.80), vec2(0.275 + 0.10 * (max(q.y, -0.75) + 0.36), 0.80), 0.06), 0.06);
+        if(d < 0.05){
+          float fo = p.x / (0.30 + 0.25 * (q.y + 0.2)) * 5.0, kk = 0.27 + 0.26 * (m - 0.4) + 0.12 * sin(fo * 6.28) - 0.35 * q.x - 0.18 * (1.0 - smoothstep(-0.45, 0.0, q.y));
+          susPaint(b, d, kk, 0.0032, aa); c = max(c, 1.0 - smoothstep(0.0, 2.0 * aa, d - 0.0032));
+          if(d < 0.0) susLine(b, (0.5 - abs(fract(fo) - 0.5)) * 0.055, 0.0011, aa, 0.55 * step(0.085, p.x) * (1.0 - smoothstep(-0.05, 0.02, q.y)));
+          // Collar: two bands, the left one lies over the right one together with its half of the robe
+          if(d < 0.02 && p.x < 0.27){
+            float x1, d1 = susBar(vec2(-q.x, q.y), vec2(0.118, 0.070), vec2(-0.365, -1.047), 0.028, 0.037, k, x1), d0 = susBar(q, vec2(0.118, 0.070), vec2(-0.365, -1.047), 0.028, 0.037, k, x);
+            if(d0 < 0.03 && q.x * 0.770 > -(q.y - 0.070) * 0.333 - 0.091){ susPaint(b, max(d0, d), 0.33 - 0.10 * x + 0.25 * (m - 0.4), 0.0028, aa); susLine(b, abs(d0 + 0.013), 0.0010, aa, 0.5); }
+            if(d1 < 0.03){ susPaint(b, max(d1, d), 0.40 + 0.10 * x1 + 0.25 * (m - 0.4), 0.0028, aa); susLine(b, abs(d1 + 0.013), 0.0010, aa, 0.5); }
+          }
+          b *= 1.0 - 0.65 * susBell(q - vec2(0.0, 0.055), vec2(0.095, 0.050));                       // shadow of the chin
+        }
       }
-      if(lines > 0.01) col += hot * lines * inside * (0.3 + 1.0 * susInk(cell, lp, 0.7)) * av;
-      // Horns and crest are solid bright chakra, lighter along their upper side
-      if(hornIn > 0.0) col += mix(cN, hot, 0.5) * hornIn * (0.2 + 0.9 * susInk(cell, lp, 0.55 + 0.3 * smoothstep(0.0,  0.03,  -hornD))) * av;
-      if(outline > 0.002) col += hot * outline * (0.3 + 1.1 * susInk(cell, lp, 0.85)) * av;
-      // Flames run up the outline of the helmet and the horns
-      if(hd > -0.004 && hd < 0.05 && q.y < 0.05){
-        float n = n2(vec2(q.x * 28.0, q.y * 9.0 + tt * 6.5));
-        float fl = (1.0 - clamp(hd / (0.05 * (0.25 + 0.75 * n)), 0.0, 1.0)) * smoothstep(0.4,  0.7,  n);
-        if(fl > 0.01) col += mix(cN * 0.6, hot, fl) * fl * (0.1 + 0.9 * susInk(cell, lp, 0.12 + 0.5 * fl)) * av;
+      if(p.x > 0.28 && q.y < 0.12){
+        // Arms: the left one of the picture holds the sword, the other one what belongs to the user
+        vec3 hd = hf.xyz; vec2 hp = q.x < 0.0 ? vec2(-hd.x, hd.y) : (kind == 0 ? vec2(0.58, -0.20) : (kind == 1 ? vec2(0.585, -0.245) : vec2(0.585, -0.185))), el = vec2(0.500, -0.445);
+        if(board > -0.005){
+          d = susBar(p, vec2(0.400, -0.100), el, 0.075, 0.066, k, x); if(d < 0.04){ susPaint(b, d, 0.24 + 0.20 * sqrt(max(1.0 - sq(x * sg + 0.3), 0.0)) + 0.26 * (m - 0.4), 0.0030, aa); c = max(c, 1.0 - smoothstep(0.0, 2.0 * aa, d - 0.003)); }
+          d = susBar(p, el, hp, 0.066, 0.036, k, x); if(d < 0.04){
+            susPaint(b, d, 0.27 + 0.22 * sqrt(max(1.0 - sq(x * sg + 0.3), 0.0)) + 0.26 * (m - 0.4), 0.0030, aa); c = max(c, 1.0 - smoothstep(0.0, 2.0 * aa, d - 0.003));
+            if(d < 0.0) susLine(b, abs(fract(k * 5.0 + 0.10 * x * x) - 0.5) * 0.05, 0.0011, aa, 0.6 * step(0.3, k));   // bracer
+          }
+        }
+      }
+      if(board < 0.05){
+        // Shoulder boards: bent plates in a frame
+        vec2 cf = fract(vec2((o.x + 0.074) / 0.0740, (o.y + 0.152) / 0.0760)); float bend = sqrt(max(1.0 - sq((o.x * sg + 0.030) / 0.13), 0.0));
+        susPaint(b, board, 0.40 + 0.22 * bend + 0.25 * (m - 0.4), 0.0040, aa);
+        vec2 pd = abs(cf - 0.5) * vec2(0.0740, 0.0760) - vec2(0.0325, 0.0335); float dP = max(max(pd.x, pd.y), board + 0.014);
+        susPaint(b, dP, 0.05 + 0.26 * bend * (0.45 + 0.75 * cf.y) + 0.30 * (m - 0.4), 0.0024, aa);     // each plate is lighter toward its upper edge
+        susLine(b, max(abs(cf.y - 0.5) * 0.0760, dP + 0.004), 0.0010, aa, 0.42); c = max(c, 1.0 - smoothstep(0.0, 2.0 * aa, board - 0.0036));
       }
     }
-    // The eyes burn brightly and keep a glow around them
-    float eg = jIn(2.85, 3.15) * vis;
-    if(eg > 0.0 && eyeD < 2.5){
-      float core = 1.0 - smoothstep(-0.3,  0.05,  eyeD);
-      float glow = exp(-sq(max(eyeD, 0.0) / 0.9));
-      col = mix(col, vec3(0.0), (1.0 - smoothstep(0.0,  0.6,  eyeD)) * (1.0 - core) * 0.6 * eg);
-      col += cN * glow * 0.35 * eg;
-      col += mix(hot, white, core) * core * (0.6 + 1.3 * susInk(cell, lp, 0.95)) * eg;
+    b = mix(b, ht, hc); c = max(c, hc);
+    // Weapons
+    bool other = q.x > 0.3; vec2 z = other ? (kind == 2 ? jRot(q - vec2(0.585, -0.185), 0.10) : q - vec2(0.585, -0.225)) : jRot(q - hf.xy, -hf.z); if(other) z.x = -z.x;
+    if(other || q.x < -0.2 || T > SUS_CUT - 0.06){                 // the blade never gets past x = 0.3
+      if(kind == 3 && !other) susLance(b, c, glow, z, 0.68, aa, m);
+      else if(kind == 2 || !other) susSword(b, c, glow, z, kind == 0 ? 0.57 : 0.62, kind == 0 ? 1.0 : 0.0, aa, m);
+      if(!other) wp = smoothstep(0.85, 0.98, glow) * step(0.07, z.y);
+      else if(kind == 0) susMirror(b, c, glow, q - vec2(0.60, -0.165), aa, m);
+      else if(kind == 1){ susBlack(b, c, glow, q - vec2(0.585, -0.100), aa, m); susPalm(b, c, z, aa, m); }
+      if(!other || kind >= 2) susFist(b, c, z, aa, m);
     }
+    c *= smoothstep(-1.02, -0.56, q.y + 0.16 * cn.x);
+    bt = mix(bt, b, armor); body = mix(body, c, armor); ribs *= 1.0 - armor;
   }
 
-  // Burning edge at the end
-  if(bu.y > 0.0){
-    float there = max(max(flame, helmIn), max(fill, max(body * skel, sb)));
-    if(there > 0.0) col += mix(hot, vec3(1.0, 0.95, 0.8), 0.3) * bu.y * there * (0.3 + 1.2 * susInk(cell, lp, 0.8)) * env;
+  // Put together: chakra, body, eye, front ribs. L = density of the glyph
+  bt *= mix(1.0, 0.80, smoothstep(0.0, 0.55, q.x)); if(bt > 0.03) bt += 0.30 * armor * exp(-dot(q - SUS_EYE, q - SUS_EYE) / 0.022);   // darker on the right, lit by the eye
+  float light = mix(au.x, bt, body) + 0.30 * glow * (1.0 - body), solid = max(cover, body);
+  if(T > 2.30 && T < 3.45) light = max(light, 1.05 * exp(-sq(front / 0.030)) * max(body, 0.75 * cover * smoothstep(0.04, 0.22, au.x)));        // the front that turns bone into armor
+  vec3 c0 = susTone(light); float L = 0.20 + 0.80 * clamp(light, 0.0, 1.0), halo = 0.42 * scene * exp(-sq(max(near - 0.55, 0.0) / 0.55));
+  if(kind == 0 && wp > 0.0 && q.x < 0.3) c0 = mix(c0, mix(mix(vec3(0.75, 0.16, 0.02), vec3(1.0, 0.56, 0.12), smoothstep(0.30, 0.62, light)), vec3(1.0, 0.96, 0.78), smoothstep(0.66, 1.0, light)), 0.90 * wp * armor);   // the Totsuka blade burns yellow
+  c0 += susTone(0.80) * halo;
+  float lens = max(win * smoothstep(0.02, 0.20, s.a), ew); ew *= scene; c0 = mix(c0, shade(sf) * 1.08, lens); L = mix(L, 0.35 + 0.6 * sf.a, lens);
+  if(ribs > 0.0){ c0 = mix(c0, susTone(ft), ribs); L = mix(L, 0.20 + 0.80 * ft, ribs); solid = max(solid, ribs); }
+  // Fire in the eyes of the giant
+  float f1 = clamp(fire, 0.0, 1.0);
+  if(f1 > 0.0){ c0 = mix(c0, mix(susTone(0.78), mix(vec3(1.0, 0.88, 0.55), vec3(1.0, 1.0, 0.96), smoothstep(0.75, 1.05, fire)), smoothstep(0.35, 0.75, fire)), f1); L = mix(L, 0.9, f1); solid = max(solid, f1); }
+  if(au.w > 0.0){ c0 = mix(susTone(0.62), c0, solid); L = mix(0.35, L, solid); solid = max(solid, au.w); }
+  // It burns away from below
+  float be = clamp(bu.y * solid, 0.0, 1.0) * (1.0 - lens); c0 = mix(c0, susTone(0.62 + 0.38 * be), be); L = mix(L, 0.9, be); solid *= max(bu.x, bu.y);
+  // Before the camera moves, only the ribs cover the eye
+  float seen = max(solid * mix(max(1.0 - lens, ribs), 1.0, scene), ew);
+  vec3 r = bg + susTone(0.62) * 0.22 * glow * bu.x * scene;
+  // The cut
+  float te = T - SUS_CUT, core = 0.0;
+  if(te > -0.06 && te < 1.0){
+    vec3 z = susSlash(px); z.y *= min(1.0, 1.70 * uRes.y / uRes.x); float prof = max(1.0 - sq(z.y / 1.05), 0.0) * step(z.y, -1.05 + 2.2 * smoothstep(-0.05, 0.03, te)), e = exp(-max(te, 0.0) * 8.0);
+    float wd = min(uRes.x / uRes.y / 1.5, 1.0) * (0.075 * e + 0.006 * jOut(SUS_CUT + 0.4, SUS_CUT + 0.95)) * prof; d = abs(z.x - 0.10 * (1.0 - sq(z.y)) * e) - wd;
+    core = (1.0 - smoothstep(-0.004, 0.004, d)) * step(0.001, prof) * jOut(SUS_CUT + 0.5, SUS_CUT + 0.95);
+    float ha = exp(-max(d, 0.0) / (0.015 + 0.10 * e)) * jOut(SUS_CUT + 0.35, SUS_CUT + 0.95) * step(0.001, prof) + 0.75 * exp(-max(te, 0.0) * 11.0) * step(-0.01, te);   // its light, and the flash
+    c0 = mix(c0 * seen + susTone(0.72) * ha, vec3(1.75, 1.70, 1.62), core); L = mix(max(L * seen, 0.7 * min(ha, 1.0)), 1.0, core); r *= 1.0 - seen; seen = 1.0;
   }
-  return col;
+  r = mix(r, c0 * (0.52 + 0.70 * jInk(gc, lp, L)), seen);
+  return mix(col, r, A);
 }
 </script>
 <script id="fsj-bijuu-bomb" type="x-shader/x-jutsu" data-jutsu="11">
@@ -7975,7 +8176,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   return col;
 }
 </script>
-<script id="fsj-kotoamatsukami" type="x-shader/x-jutsu" data-jutsu="7">
+<script id="fsj-kotoamatsukami" type="x-shader/x-jutsu" data-noise-table data-jutsu="7">
 // Kotoamatsukami (Shisui Uchiha): silent gaze lock ignites the Sharingan rim in crimson and emerald chakra (0-0.6 s)
 // as Shisui's four-bladed Mangekyo pinwheel resonance unfurls around the eye (twin synchronized pinwheels in dual
 // mode) with spiral currents and concentric ripples (0.3-2.6 s). At 2.45 s the command
@@ -9008,7 +9209,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   return col;
 }
 </script>
-<script id="fsj-dimensional-path" type="x-shader/x-jutsu" data-jutsu="33">
+<script id="fsj-dimensional-path" type="x-shader/x-jutsu" data-noise-table data-jutsu="33">
 // Dimensional path (Jougan, Boruto): the eye sees through the barrier to another dimension. A tunnel of blue, tangled
 // strands opens around the iris and spreads over the screen (0.2-1.3 s), as on Boruto's way out of Nue's dimension. A
 // bright thread winds along its wall and marks the path. At 4.0 s the opening closes again toward the iris.
@@ -9085,7 +9286,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   return col;
 }
 </script>
-<script id="fsj-chakra-ghosts" type="x-shader/x-jutsu" data-jutsu="34">
+<script id="fsj-chakra-ghosts" type="x-shader/x-jutsu" data-noise-table data-jutsu="34">
 // Chakra Ghosts (Ranmaru, Naruto: Curry of Life): red dust drifts in from the sides and the bottom (0-0.9 s). Three
 // figures form in it, seen the way the Byakugan sees them: only the blue lines of their chakra network. Two of them
 // scatter into dust and come back in another place (2.2-3.2 s). All of them dissolve from 4.2 s on.
@@ -9439,7 +9640,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   return col;
 }
 </script>
-<script id="fsj-blood-genjutsu" type="x-shader/x-jutsu" data-jutsu="37">
+<script id="fsj-blood-genjutsu" type="x-shader/x-jutsu" data-noise-table data-jutsu="37">
 // Blood genjutsu (Ketsuryugan, Sasuke Shinden: Chino shows her victim an illusion of their own blood turning against
 // them). The view is pulled through the eye into a blood vessel (0.4-1.3 s). Blood cells tumble toward the viewer in the
 // surges of a heartbeat that gets faster. From 3.4 s on the cells and the walls swell, at 4.15 s everything bursts and
@@ -10397,7 +10598,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
   return col;
 }
 </script>
-<script id="fsj-amenominaka" type="x-shader/x-jutsu" data-jutsu="43">
+<script id="fsj-amenominaka" type="x-shader/x-jutsu" data-noise-table data-jutsu="43">
 // Amenominaka (Kaguya): the whole world changes from one moment to the next. Around the eye four of her dimensions
 // appear, one after another, each behind a cut like a blink: lava (0.5 s), ice (1.6 s), desert (2.7 s) and the sea of
 // acid (3.7 s). At 4.7 s the own world is back.
@@ -11565,9 +11766,9 @@ const VS_SRC = document.getElementById('vs').textContent.trim();
 const FS_SCENE_TMPL = document.getElementById('fs-scene').textContent.trim();
 const FS_COMP_SRC = document.getElementById('fs-comp').textContent.trim();
 // Jutsu shader code by jutsu id (a script may serve several jutsu: data-jutsu="7,19,29")
-const JUTSU_GLSL = new Map();
+const JUTSU_GLSL = new Map(), JUTSU_TABLE = new Set(); // JUTSU_TABLE: jutsu that are measurably faster with the noise table
 for(const sc of document.querySelectorAll('script[type="x-shader/x-jutsu"]')){
-  for(const id of (sc.dataset.jutsu || '').split(',')) if(id.trim()) JUTSU_GLSL.set(+id, sc.textContent);
+  for(const id of (sc.dataset.jutsu || '').split(',')) if(id.trim()){ JUTSU_GLSL.set(+id, sc.textContent); if(sc.hasAttribute('data-noise-table')) JUTSU_TABLE.add(+id); }
 }
 
 function canonShaderId(id){
@@ -11636,6 +11837,13 @@ function ensureWarmFbo(){
 function warmProgramPSO(entry){
   if(!entry || !entry.ready || entry.warmed || !vao) return;
   ensureWarmFbo();
+  if(entry.table) makeNoiseTable();
+  if(entry.cellPass){
+    ensureCells();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, cellFbo); gl.viewport(0, 0, 1, 1);
+    gl.useProgram(entry.cellPass.p); gl.uniform2f(entry.cellPass.u.uCell, 1, 1); gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    freeCells();
+  }
   gl.bindFramebuffer(gl.FRAMEBUFFER, warmFbo);
   gl.viewport(0, 0, 1, 1);
   gl.useProgram(entry.p);
@@ -11800,19 +12008,61 @@ function tickPrewarm(dt){
   }
 }
 
-function makeCompProgram(full, sync, jutsuId){
+function makeCompProgram(full, sync, jutsuId, cellPass){
   if(!sharedVS) sharedVS = compileShader(gl.VERTEX_SHADER, VS_SRC);
   const jsrc = jutsuId ? JUTSU_GLSL.get(jutsuId) : null;
+  const table = full && !cellPass && floatTargets && (!jutsuId || JUTSU_TABLE.has(jutsuId)), cells = !cellPass && floatTargets && !!jsrc && jsrc.includes('#define JUTSU_CELLS');
   const src = FS_COMP_SRC
-    .replace('__COMP_DEFINES__', (full ? '#define FULL_COMP\n' : '') + (jsrc ? `#define JUTSU_ID ${jutsuId}\n` : ''))
+    .replace('__COMP_DEFINES__', (full ? '#define FULL_COMP\n' : '') + (jsrc ? `#define JUTSU_ID ${jutsuId}\n` : '')
+      + (table ? '#define NOISE_TABLE\n' : '') + (cells ? '#define CELL_TEX\n' : cellPass ? '#define CELL_PASS\n' : ''))
     .replace('__JUTSU_CODE__', jsrc || '');
   const fs = compileShader(gl.FRAGMENT_SHADER, src);
   const p = gl.createProgram();
   gl.attachShader(p, sharedVS); gl.attachShader(p, fs); gl.linkProgram(p);
-  const entry = {p, fs, u: null, ready: false, cid: jutsuId ? 'jutsu ' + jutsuId : (full ? 'full compositor' : 'compositor')};
+  const entry = {p, fs, u: null, ready: false, table, cid: jutsuId ? 'jutsu ' + jutsuId : (full ? 'full compositor' : 'compositor')};
+  if(cells) entry.cellPass = makeCompProgram(true, false, jutsuId, true);
   return sync ? finalizeProgram(entry) : entry;
 }
 
+// Float targets hold the noise table and the per-cell values of jutsu; where they are missing the shaders work both out
+let floatTargets = !!gl.getExtension('EXT_color_buffer_float');
+let noiseTex = null, cellTex = [], cellFbo = null, cellW = 0, cellH = 0;
+function floatTarget(w, h){
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, w, h);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  return tex;
+}
+// The random numbers of n2() for 512 x 512 lattice cells, which repeat after that: one read instead of four hashes
+function makeNoiseTable(){
+  if(noiseTex) return;
+  const fs = compileShader(gl.FRAGMENT_SHADER, `#version 300 es
+precision highp float; out vec4 o;
+${/^float h12\(.*$/m.exec(FS_COMP_SRC)[0]}
+float at(vec2 i){ return h12(i - 512.0 * step(256.0, i)); }   // -256 to 255
+void main(){ vec2 i = floor(gl_FragCoord.xy), k = mod(i + 1.0, 512.0); o = vec4(at(i), at(vec2(k.x, i.y)), at(vec2(i.x, k.y)), at(k)); }`);
+  const p = gl.createProgram(); gl.attachShader(p, sharedVS); gl.attachShader(p, fs); gl.linkProgram(p);
+  noiseTex = floatTarget(512, 512);
+  const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, noiseTex, 0);
+  gl.viewport(0, 0, 512, 512); gl.useProgram(p); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteShader(fs); gl.deleteProgram(p);
+}
+function freeCells(){
+  if(!cellFbo) return;
+  gl.deleteFramebuffer(cellFbo); cellFbo = null; for(const t of cellTex) gl.deleteTexture(t); cellTex = [];
+}
+function ensureCells(){
+  if(cellFbo && cellW === cols + 32 && cellH === rows + 32) return;
+  freeCells(); cellW = cols + 32; cellH = rows + 32;
+  cellFbo = gl.createFramebuffer();
+  for(let i = 0; i < 4; i++) cellTex.push(floatTarget(cellW, cellH));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, cellFbo);
+  cellTex.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0));
+  gl.drawBuffers([0, 1, 2, 3].map(i => gl.COLOR_ATTACHMENT0 + i));
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE){ floatTargets = false; JUTSU_PROGS.clear(); } // the next frame uses programs without them
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
 let P2, P2Full = null, vao, sceneTexA, fboA, sceneTexB, fboB, atlasTex;
 // One compositing program per jutsu (FULL_COMP + that jutsu's code), compiled the first time it is needed
 const JUTSU_PROGS = new Map();
@@ -11822,7 +12072,9 @@ function getJutsuProgram(id, sync){
   if(!entry){ entry = makeCompProgram(true, false, id); JUTSU_PROGS.set(id, entry); }
   if(entry.ready) return entry;
   if(entry.failed) return null;
-  if(!sync && parallelExt && !gl.getProgramParameter(entry.p, parallelExt.COMPLETION_STATUS_KHR)) return null;
+  const cp = entry.cellPass;
+  if(!sync && parallelExt && !(gl.getProgramParameter(entry.p, parallelExt.COMPLETION_STATUS_KHR) && (!cp || gl.getProgramParameter(cp.p, parallelExt.COMPLETION_STATUS_KHR)))) return null;
+  if(cp && !finalizeProgram(cp, true)){ entry.failed = true; return null; }
   return finalizeProgram(entry, true);
 }
 function getFullComp(sync){
@@ -12719,10 +12971,10 @@ const JUTSU = dict({
   9:  {label: 'DAIKOKUTEN', dur: 4.2, at: 'eye', shake: 0.3, flash: 0.0},
   10: {label: 'OMNIPOTENCE', dur: 4.0, at: 'eye', shake: 0.0, flash: 0.2},
   11: {label: 'TAILED BEAST BOMB', dur: 7.1, at: 'eye', shake: 0.1, flash: 0.0},
-  12: {label: 'SUSANOO', dur: 5.0, at: 'eye', shake: 0.45, flash: 0.35},
+  12: {label: 'SUSANOO', dur: 6.6, at: 'eye', shake: 0.45, flash: 0.35},
   13: {label: 'CHIBAKU TENSEI', dur: 5.2, at: 'eye', shake: 0.3, flash: 0.0},
   14: {label: 'INFINITE TSUKUYOMI', dur: 5.2, at: 'eye', shake: 0.0, flash: 0.3},
-  15: {label: 'EIGHT TRIGRAMS PALM ROTATION', dur: 3.8, at: 'eye', shake: 0.6, flash: 0.3},
+  15: {label: 'EIGHT TRIGRAMS PALM ROTATION (KAITEN)', dur: 3.8, at: 'eye', shake: 0.6, flash: 0.3},
   16: {label: 'TRUTH-SEEKING BALLS', dur: 5.6, at: 'eye', shake: 0.25, flash: 0.2},
   17: {label: 'DOMAIN EXPANSION · UNLIMITED VOID', dur: 5.8, at: 'eye', shake: 0.0, flash: 0.3},
   18: {label: 'MALEVOLENT SHRINE · DISMANTLE', dur: 4.0, at: 'eye', shake: 0.3, flash: 0.2},
@@ -12762,7 +13014,7 @@ const EYE_JUTSUS = dict({
   'sasuke-ems': [3, 12], 'madara-ems': [12],
   'rinnegan': [4, 13], 'sasuke-rinnegan': [38, 13, 12], 'momoshiki-gold': [39], 'momoshiki-red': [39], 'urashiki-blue': [40],
   'rinne-sharingan': [14, 43],
-  'byakugan': [15, 5], 'otsutsuki-byakugan': [5], 'golden-byakugan': [5], 'tenseigan': [42, 16], 'jougan': [33],
+  'byakugan': [5, 15], 'otsutsuki-byakugan': [5], 'golden-byakugan': [5], 'tenseigan': [42, 16], 'jougan': [33],
   'kokugan': [9], 'senrigan': [10],
   'sage-mode': [28], 'snake-sage': [44], 'orochimaru': [41], 'kurama': [11], 'six-paths': [16, 11],
   'ketsuryugan': [32, 37], 'ranmaru': [34], 'shion': [35], 'kogan': [36],
@@ -14570,54 +14822,71 @@ function render(){
   const lx = (dual ? PAIR.x[0] : eye.x) + shx, ly = (dual ? PAIR.y[0] : eye.y) + shy;
   const rx = dual ? PAIR.x[1] + shx : lx, ry = dual ? PAIR.y[1] + shy : ly;
   const rad = 1.08 * 0.388 * sc;
-  gl.useProgram(compProg.p); const v = compProg.u;
-  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneTexB); gl.uniform1i(v.uScene, 0);
-  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, atlasTex); gl.uniform1i(v.uAtlas, 1);
-  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, doMorph ? sceneTexA : sceneTexB); gl.uniform1i(v.uSceneA, 2);
-  gl.uniform2f(v.uRes, Wd, Hd); gl.uniform2f(v.uCell, cw, ch); gl.uniform2f(v.uGrid, cols, rows);
-  gl.uniform1f(v.uN, glyphN); gl.uniform1f(v.uTime, T); gl.uniform1f(v.uGlitch, g);
-  gl.uniform1f(v.uGlow, CFG.glow + S.audioBass * 0.45);
-  gl.uniform2f(v.uSplit, dual ? PAIR.splitCol : cols, dual ? PAIR.splitRow : rows);
-  gl.uniform2f(v.uMorph, passMix[0], passMix[1]);
-  gl.uniform4f(v.uMorphL, irisX(S, lx, sc), irisY(S, ly, sc), rad, morphRadius(S));
-  gl.uniform4f(v.uMorphR, irisX(SR, rx, sc), irisY(SR, ry, sc), rad, morphRadius(SR));
-  gl.uniform1f(v.uManga, CFG.mangaFilter ? 1.0 : 0.0);
-  if(needsFull){
-    // Side by side, a jutsu is centered between the eyes and uIrisPos is the casting eye without its gaze (the shaders
-    // mirror it to find the other eye). One above the other, it belongs to the casting eye alone.
-    const fromR = dual && S.jutsuSide === 1, wide = dual && !PAIR.stacked;
-    const caster = fromR ? SR : S, cx = fromR ? rx : lx, cy = fromR ? ry : ly;
-    const jx = wide ? eye.x + shx : cx, jy = wide ? eye.y + shy : cy;
-    gl.uniform1f(v.uIrisRad, rad);
-    gl.uniform2f(v.uIrisPos, wide ? cx : irisX(caster, cx, sc), irisY(caster, cy, sc));
-    gl.uniform2f(v.uEyePos, jx, jy);
-    gl.uniform1f(v.uEyeScale, wide ? eye.scale : sc);
-    gl.uniform1f(v.uJutsu, jVal);
-    if(jProg){
-      gl.uniform1f(v.uJutsuT, Math.max(0, S.t - S.jutsuStart));
-      gl.uniform1f(v.uJutsuDur, S.jutsuDur);
-      gl.uniform1f(v.uJutsuSeed, S.jutsuSeed);
-      const atGaze = JUTSU[S.jutsuType] && JUTSU[S.jutsuType].at === 'gaze';
-      const [ax, ay] = jutsuCenter(S.jutsuSide), au = jutsuUnit();
-      gl.uniform2f(v.uJutsuTarget, atGaze ? ax + S.jutsuAim[0] * au : jx, atGaze ? ay + S.jutsuAim[1] * au : jy);
-      gl.uniform3fv(v.uJutsuCol, S.jutsuCol);
-      gl.uniform1f(v.uDual, wide ? 1 : 0);
-      if(!dual) lidBuf.copyWithin(8, 0, 8);
-      gl.uniform4fv(v.uLid, lidBuf);
+  const setUniforms = (v) => {
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneTexB); gl.uniform1i(v.uScene, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, atlasTex); gl.uniform1i(v.uAtlas, 1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, doMorph ? sceneTexA : sceneTexB); gl.uniform1i(v.uSceneA, 2);
+    gl.uniform2f(v.uRes, Wd, Hd); gl.uniform2f(v.uCell, cw, ch); gl.uniform2f(v.uGrid, cols, rows);
+    gl.uniform1f(v.uN, glyphN); gl.uniform1f(v.uTime, T); gl.uniform1f(v.uGlitch, g);
+    gl.uniform1f(v.uGlow, CFG.glow + S.audioBass * 0.45);
+    gl.uniform2f(v.uSplit, dual ? PAIR.splitCol : cols, dual ? PAIR.splitRow : rows);
+    gl.uniform2f(v.uMorph, passMix[0], passMix[1]);
+    gl.uniform4f(v.uMorphL, irisX(S, lx, sc), irisY(S, ly, sc), rad, morphRadius(S));
+    gl.uniform4f(v.uMorphR, irisX(SR, rx, sc), irisY(SR, ry, sc), rad, morphRadius(SR));
+    gl.uniform1f(v.uManga, CFG.mangaFilter ? 1.0 : 0.0);
+    if(needsFull){
+      // Side by side, a jutsu is centered between the eyes and uIrisPos is the casting eye without its gaze (the shaders
+      // mirror it to find the other eye). One above the other, it belongs to the casting eye alone.
+      const fromR = dual && S.jutsuSide === 1, wide = dual && !PAIR.stacked;
+      const caster = fromR ? SR : S, cx = fromR ? rx : lx, cy = fromR ? ry : ly;
+      const jx = wide ? eye.x + shx : cx, jy = wide ? eye.y + shy : cy;
+      gl.uniform1f(v.uIrisRad, rad);
+      gl.uniform2f(v.uIrisPos, wide ? cx : irisX(caster, cx, sc), irisY(caster, cy, sc));
+      gl.uniform2f(v.uEyePos, jx, jy);
+      gl.uniform1f(v.uEyeScale, wide ? eye.scale : sc);
+      gl.uniform1f(v.uJutsu, jVal);
+      if(jProg){
+        gl.uniform1f(v.uJutsuT, Math.max(0, S.t - S.jutsuStart));
+        gl.uniform1f(v.uJutsuDur, S.jutsuDur);
+        gl.uniform1f(v.uJutsuSeed, S.jutsuSeed);
+        const atGaze = JUTSU[S.jutsuType] && JUTSU[S.jutsuType].at === 'gaze';
+        const [ax, ay] = jutsuCenter(S.jutsuSide), au = jutsuUnit();
+        gl.uniform2f(v.uJutsuTarget, atGaze ? ax + S.jutsuAim[0] * au : jx, atGaze ? ay + S.jutsuAim[1] * au : jy);
+        gl.uniform3fv(v.uJutsuCol, S.jutsuCol);
+        gl.uniform1f(v.uDual, wide ? 1 : 0);
+        if(!dual) lidBuf.copyWithin(8, 0, 8);
+        gl.uniform4fv(v.uLid, lidBuf);
+      }
+      gl.uniform4f(v.uAtmoEyes, lx, ly, rx, ry);
+      gl.uniform1f(v.uAtmoEyeScale, sc);
+      gl.uniform1f(v.uAtmo, atmoVal);
+      gl.uniform1f(v.uLightning, reduceMotion() ? S.lightning * 0.3 : S.lightning);
+      gl.uniform2f(v.uIzanagi, izanagiOn(0) ? S.izanagi : 0, izanagiOn(1) ? S.izanagi : 0);
+      gl.uniform3fv(v.uMain, caster.main);
     }
-    gl.uniform4f(v.uAtmoEyes, lx, ly, rx, ry);
-    gl.uniform1f(v.uAtmoEyeScale, sc);
-    gl.uniform1f(v.uAtmo, atmoVal);
-    gl.uniform1f(v.uLightning, reduceMotion() ? S.lightning * 0.3 : S.lightning);
-    gl.uniform2f(v.uIzanagi, izanagiOn(0) ? S.izanagi : 0, izanagiOn(1) ? S.izanagi : 0);
-    gl.uniform3fv(v.uMain, caster.main);
-  }
-  gl.uniform3fv(v.uHot, S.hot); gl.uniform3fv(v.uHotR, SR.hot);
+    gl.uniform3fv(v.uHot, S.hot); gl.uniform3fv(v.uHotR, SR.hot);
+  };
+  const cellPass = jProg && jProg.cellPass;
+  if(cellPass){
+    ensureCells();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, cellFbo); gl.viewport(0, 0, cellW, cellH);
+    gl.useProgram(cellPass.p); setUniforms(cellPass.u); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, Wd, Hd);
+  } else freeCells();
+  if(compProg.table) makeNoiseTable();
+  gl.useProgram(compProg.p); setUniforms(compProg.u);
+  if(compProg.table){ gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, noiseTex); gl.uniform1i(compProg.u.uNoise, 3); }
+  if(cellPass) [compProg.u.uCellA, compProg.u.uCellB, compProg.u.uCellC, compProg.u.uCellD].forEach((at, i) => {
+    gl.activeTexture(gl.TEXTURE4 + i); gl.bindTexture(gl.TEXTURE_2D, cellTex[i]); gl.uniform1i(at, 4 + i);
+  });
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.activeTexture(gl.TEXTURE0);
 }
 
 function init(){
+  // The shaders of the eyes on screen compile in the background while the rest is set up
+  getEyeProgram(S.shaderB, false);
+  if(CFG.dualEye && CFG.secondEye && CFG.secondEye !== 'mirror') getEyeProgram(findEye(CFG.secondEye).shader, false);
   P2 = makeCompProgram(false, true); P2Full = null; vao = gl.createVertexArray(); resize(); updateHud();
   // Compile only the starting eye now and warm up both framebuffers (A and B), so the first click doesn't stall
   const first = getEyeProgram(S.shaderB, true);
@@ -14648,7 +14917,8 @@ canvas.addEventListener('webglcontextrestored', () => {
   clearTimeout(glLostTimer); glLostTimer = 0;
   PROG_CACHE.clear(); JUTSU_PROGS.clear(); warmQueue = []; warmActive = null; atlasKey = '';
   parallelExt = gl.getExtension('KHR_parallel_shader_compile'); // extensions belong to the lost context
-  sharedVS = warmFbo = warmTex = atlasTex = sceneTexA = fboA = sceneTexB = fboB = P2Full = null;
+  floatTargets = !!gl.getExtension('EXT_color_buffer_float'); cellTex = [];
+  noiseTex = cellFbo = sharedVS = warmFbo = warmTex = atlasTex = sceneTexA = fboA = sceneTexB = fboB = P2Full = null;
   try { init(); last = -1; render(); if(!isDeterministic && !document.hidden) startLoop(); } catch(err){ console.error(err); }
 });
 
@@ -14745,8 +15015,9 @@ function dispose(){
     PROG_CACHE.clear();
     if(P2){ if(P2.fs) gl.deleteShader(P2.fs); if(P2.p) gl.deleteProgram(P2.p); P2 = null; }
     if(P2Full){ if(P2Full.fs) gl.deleteShader(P2Full.fs); if(P2Full.p) gl.deleteProgram(P2Full.p); P2Full = null; }
-    for(const jp of JUTSU_PROGS.values()){ if(jp.fs) gl.deleteShader(jp.fs); if(jp.p) gl.deleteProgram(jp.p); }
-    JUTSU_PROGS.clear();
+    for(const entry of JUTSU_PROGS.values()) for(const jp of [entry, entry.cellPass]) if(jp){ if(jp.fs) gl.deleteShader(jp.fs); if(jp.p) gl.deleteProgram(jp.p); }
+    JUTSU_PROGS.clear(); freeCells();
+    if(noiseTex){ gl.deleteTexture(noiseTex); noiseTex = null; }
     if(sharedVS){ gl.deleteShader(sharedVS); sharedVS = null; }
     if(vao){ gl.deleteVertexArray(vao); vao = null; }
     if(warmFbo){ gl.deleteFramebuffer(warmFbo); warmFbo = null; }

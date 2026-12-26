@@ -319,11 +319,16 @@ def run_static_checks() -> list[str]:
     assert catalog_src, "JUTSU catalog not found"
     catalog = {int(k) for k in re.findall(r"^\s*(\d+):\s*\{label:", catalog_src.group(1), re.M)}
     glsl_ids = set()
-    for ids in re.findall(r'<script id="fsj-[a-z0-9_-]+" type="x-shader/x-jutsu" data-jutsu="([0-9,]+)">', html):
+    for ids in re.findall(r'<script id="fsj-[a-z0-9_-]+" type="x-shader/x-jutsu"(?: data-noise-table)? data-jutsu="([0-9,]+)">', html):
         for j in ids.split(","):
             assert int(j) not in glsl_ids, f"Jutsu {j} has more than one shader block"
             glsl_ids.add(int(j))
     assert glsl_ids == catalog - {6}, f"Jutsu shader blocks {sorted(glsl_ids)} do not match the catalog {sorted(catalog - {6})}"
+    # The two options that make a jutsu faster (see CONTRIBUTING.md) are complete where they are used
+    for name, mark, code in re.findall(r'<script id="fsj-([a-z0-9_-]+)" type="x-shader/x-jutsu"( data-noise-table)? data-jutsu="[0-9,]+">(.*?)</script>', html, re.S):
+        assert not mark or re.search(r"\bn2\(", code), f"{name}: data-noise-table without a call of n2()"
+        cells = ["#define JUTSU_CELLS" in code, "void jutsuCells(" in code, " jCells(" in code]
+        assert all(cells) or not any(cells), f"{name}: JUTSU_CELLS, jutsuCells() and jCells() belong together: {cells}"
     eye_lists = re.search(r"const EYE_JUTSUS = dict\(\{(.*?)\}\);", html, re.S).group(1)
     eye_ids_html = set(re.findall(r"\bid:\s*'([^']+)'", re.search(r"const EYES\s*=\s*\[(.*?)\];", html, re.S).group(1)))
     for eid, lst in re.findall(r"'([a-z0-9-]+)':\s*\[([0-9, ]+)\]", eye_lists):
@@ -2293,6 +2298,41 @@ def run_runtime_checks() -> list[str]:
             assert cycle == [2, 3, 12, 2], f"Itachi should cycle Tsukuyomi, Amaterasu, Susanoo: {cycle}"
             assert not jerrors, "Errors or warnings while casting jutsu:\n" + "\n".join(jerrors[:10])
             notes.append(f"JUTSU OK: {len(jutsu_ids)} jutsu compile, show on screen and end cleanly | per-eye cycling | J always, long press by default, right-click only with its option, short click switches the eye | panel tabs, page buttons, playlist rail and drag scroll | [C] only with keys | Jutsu switch | downloads and mic hidden in hosts")
+
+            # ---- Test J2: the same picture with and without float textures (noise table and per-cell values of jutsu) ----
+            f_jobs = [["amaterasu", 3], ["byakugan", 5], ["kaiten", 15], ["tsukuyomi", 2], ["susanoo", 12], ["bloodmoon", 0]]
+            f_shots: list[list] = []
+            f_errors: list[str] = []
+            for no_float in (False, True):
+                fctx = browser.new_context(viewport={"width": 640, "height": 360})
+                fctx.add_init_script("{ let s = 7; Math.random = () => { s = (s * 48271) % 2147483647; return s / 2147483647; }; }")
+                if no_float:
+                    fctx.add_init_script("""{ const P = WebGL2RenderingContext.prototype, get = P.getExtension;
+                      P.getExtension = function(n){ return n === 'EXT_color_buffer_float' ? null : get.call(this, n); }; }""")
+                fp = open_page(fctx, f"{studio_url}?manual=1&eye=itachi-ms", lambda p_: (
+                    p_.on("pageerror", lambda e: f_errors.append(f"pageerror: {e}")),
+                    p_.on("console", lambda m: f_errors.append(m.text) if m.type in ("error", "warning") else None)))
+                fp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                # Only the canvas is compared: messages come and go with the real clock
+                fp.evaluate("() => { for(const id of ['toast', 'hud', 'cfg-btn']) document.getElementById(id).style.display = 'none'; }")
+                shots = []
+                for f_name, f_id in f_jobs:
+                    fp.evaluate("""([name, id]) => { const D = DOJUTSU; D.resetDefaults(); D.setEye('itachi-ms', true);
+                      D.applyConfig(id ? {jutsuEnabled: true, jutsuOverride: id} : {atmosphere: name}); for(let i = 0; i < 20; i++) D.step(0.1);
+                      if(id) D.castJutsu(); }""", [f_name, f_id])
+                    for _ in range(2 if f_id else 1):
+                        fp.evaluate("(id) => { const D = DOJUTSU, n = id ? Math.round(D.state.jutsuDur * 0.3 * 20) : 2; for(let i = 0; i < n; i++) D.step(1 / 20); }", f_id)
+                        with Image.open(io.BytesIO(fp.screenshot(type="png"))) as im:
+                            shots.append((f_name, im.convert("RGB")))
+                f_shots.append(shots)
+                fctx.close()
+            f_far = {}
+            for (f_name, a_), (_, b_) in zip(*f_shots):
+                hist = ImageChops.difference(a_, b_).convert("L").histogram()
+                f_far[f_name] = max(f_far.get(f_name, 0.0), sum(hist[24:]) / sum(hist))
+            assert max(f_far.values()) < 0.01, f"The picture differs without float textures (share of pixels): {f_far}"
+            assert not f_errors, "Errors with or without float textures:\n" + "\n".join(f_errors[:10])
+            notes.append(f"FLOAT TEXTURES OK: {', '.join(f_far)} look the same with and without them (at most {100 * max(f_far.values()):.2f} % of the pixels differ)")
 
             # ---- Test K: dual-eye mode (click waves, morph and jutsu of each eye, portrait layout) ----
             kctx, kp = k_page(1280, 720)

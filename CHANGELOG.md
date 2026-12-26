@@ -38,11 +38,19 @@ Truth-Seeking Balls (Hagoromo, Six Paths, Tenseigan) is drawn anew: nine black s
 of them become the sage's staff. When the staff strikes the ground, the others shoot through the eye as lances, and what
 they touch turns to dust and grows back.
 
-Two more are drawn anew. In the Tailed Beast Bomb (Nine-Tails, Six Paths) the view draws back from the eye until it is an
+Three more are drawn anew. In the Tailed Beast Bomb (Nine-Tails, Six Paths) the view draws back from the eye until it is an
 eye of the Nine-Tails, who crouches in the dark with its head low between its shoulders and its nine tails behind it. It
 stares, bares its teeth, gathers the ball in its open mouth and fires it at the viewer; the blast burns away until the
 eye is back. With two eyes on screen they become both of its eyes. The toad sage no longer only gathers natural energy: a
 Rasenshuriken forms over the eye, comes down on it and opens into a sphere of wind full of needles.
+In Susanoo ribs of chakra close around the eye, then the view draws back: the eye sits in the chest of a skeleton. Chakra
+climbs up the bones and turns them into the armored giant with the face of a tengu, a crown of flames and wings. It cuts
+the picture in two and burns away. Its color and its weapons belong to the eye's owner: a burning sword and a round mirror
+for Itachi, a sword and black flames for Sasuke, two swords for Madara, a lance for Shisui.
+
+The Hyuga Byakugan now casts its 360-degree vision first and Kaiten second. The dark notch above the eye, which stood for
+the blind spot of the Byakugan, is gone from the 360-degree vision. *Signature Jutsu type* lists Eight Trigrams Palm
+Rotation with the name Kaiten.
 
 In Amaterasu and Getsuga Tensho the flames had a seam, a short straight line to the left of the middle. It is closed.
 
@@ -64,6 +72,18 @@ not named here look the same, and those drawn in characters need less graphics p
 
 - New option *Show the eye on every monitor* in the screen saver's *Settings* window, off by default. When it is off, the
   eye is on the main monitor and the others are black, as before.
+
+### Performance
+
+Measured on an Intel UHD graphics chip at 1920 x 1080. The pictures are the same as before, apart from single pixels at
+the edges of a few characters.
+
+- Amaterasu needs about 45 % less graphics power, Byakugan 60 % and Kaiten 50 %: their shapes are worked out once per
+  character instead of once per pixel. They also start about twice as fast the first time.
+- The red moon needs 35 % less and the embers 25 % less. Tsukuyomi, Chakra Ghosts and Dimensional Path need 20 to 30 %
+  less, five other jutsu about 10 to 20 %.
+- The new Susanoo needs about 9 ms per frame on that chip, twice as much as the old one and less than the Nine-Tails.
+- With two different eyes the first picture appears about a third earlier, because their shaders compile side by side.
 
 ## v11.4
 
