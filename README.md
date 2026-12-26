@@ -491,6 +491,7 @@ every push and pull request, and builds a draft release when a `v*` tag is pushe
 program on Steam.
 
 **Is it heavy on the PC?** It runs at 60 FPS by default, and every jutsu was measured on Intel UHD integrated graphics.
+*Performance profile → Power saver* limits it to 30 FPS at 75 % resolution.
 
 **Does it work on macOS, Linux or a phone?** The wallpaper and the screen saver are for Windows. The web page needs only
 a current browser with WebGL2.
