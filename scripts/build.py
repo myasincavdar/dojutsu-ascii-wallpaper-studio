@@ -72,6 +72,7 @@ WINDOWS_ZIP_FILES = [
     ("dojutsu-studio/config.json", "dojutsu-studio/config.json"),
     ("rgb-bridge/dojutsu_rgb_bridge.py", "rgb-bridge/dojutsu_rgb_bridge.py"),
     ("rgb-bridge/Start-RGB-Bridge.bat", "rgb-bridge/Start-RGB-Bridge.bat"),
+    ("rgb-bridge/start-rgb-bridge.sh", "rgb-bridge/start-rgb-bridge.sh"),
     ("rgb-bridge/Autostart-On.bat", "rgb-bridge/Autostart-On.bat"),
     ("rgb-bridge/Autostart-Off.bat", "rgb-bridge/Autostart-Off.bat"),
     ("rgb-bridge/README-RGB.md", "rgb-bridge/README-RGB.md"),
@@ -84,6 +85,7 @@ WINDOWS_ZIP_FILES = [
 RGB_ZIP = "DOJUTSU-STUDIO-RGB-Bridge.zip"
 RGB_ZIP_FILES = [
     ("rgb-bridge/Start-RGB-Bridge.bat", "Start-RGB-Bridge.bat"),
+    ("rgb-bridge/start-rgb-bridge.sh", "start-rgb-bridge.sh"),   # Linux and macOS, with the Python of the system
     ("rgb-bridge/Autostart-On.bat", "Autostart-On.bat"),
     ("rgb-bridge/Autostart-Off.bat", "Autostart-Off.bat"),
     ("rgb-bridge/dojutsu_rgb_bridge.py", "dojutsu_rgb_bridge.py"),

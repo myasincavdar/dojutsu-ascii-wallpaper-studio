@@ -38,10 +38,10 @@ Everything runs locally on the user's PC. These parts are in scope:
 | Part | What to look at |
 |---|---|
 | Studio page (`dojutsu-studio/index.html`) | Content-Security-Policy bypasses, script injection through `config.json`, URL parameters, saved settings, Now-Playing text or host properties, the `postMessage` bridge used by `gallery.html` |
-| RGB bridge (`rgb-bridge/dojutsu_rgb_bridge.py`) | The local HTTP server on `127.0.0.1:17420`: requests from other web pages (CSRF), DNS rebinding, reading bridge or device data from a web page, crashes caused by a request |
+| RGB bridge (`rgb-bridge/dojutsu_rgb_bridge.py`) | The local HTTP server on `127.0.0.1:17420`: requests from other web pages (CSRF), DNS rebinding, reading bridge or device data from a web page, crashes caused by a request, access tokens (Hyperion, Home Assistant) that are shown or sent anywhere but to the given address |
 | Windows screen saver (`windows-standalone/DojutsuStudio.cs`) | Getting past a password-protected screen saver (the browser must never receive input), how it finds and starts Chrome / Edge, the browser profile it uses, `dojutsu-path.txt` |
-| Windows scripts (`windows-standalone/*.bat`, `rgb-bridge/*.bat`) | Unsafe handling of paths or registry values |
+| Scripts (`windows-standalone/*.bat`, `rgb-bridge/*.bat`, `rgb-bridge/start-rgb-bridge.sh`) | Unsafe handling of paths or registry values |
 | Release packages and GitHub Actions workflows | Anything that could change what users download |
 
 Out of scope: problems in Lively Wallpaper, Wallpaper Engine, Chrome / Edge / WebView2, OpenRGB, Razer Synapse,
-SteelSeries GG or WLED themselves. Please report those to their own projects.
+SteelSeries GG, OpenRazer, WLED, Hyperion, HyperHDR or Home Assistant themselves. Please report those to their own projects.

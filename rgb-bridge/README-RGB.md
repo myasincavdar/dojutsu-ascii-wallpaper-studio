@@ -5,6 +5,8 @@ match Dojutsu ASCII Wallpaper Studio while it runs.
 
 ## Start
 
+On Linux see [Linux and macOS](#linux-and-macos).
+
 1. Download `DOJUTSU-STUDIO-RGB-Bridge.zip` from the release and extract it. It has its own copy of Python, so nothing
    needs to be installed. With Python 3.8 or newer you can also use the `rgb-bridge` folder of the repository or of
    `DOJUTSU-STUDIO-Windows.zip`; no extra packages are needed.
@@ -18,14 +20,50 @@ match Dojutsu ASCII Wallpaper Studio while it runs.
 | Status | Meaning |
 |---|---|
 | connected | A program for your devices takes the colors. |
-| bridge not running | Start `Start-RGB-Bridge.bat`. |
-| no RGB program found | The bridge runs, but none of the programs above answers. |
+| bridge not running | Start `Start-RGB-Bridge.bat` (Linux and macOS: `start-rgb-bridge.sh`). |
+| no RGB program found | The bridge runs, but none of the programs above answers. The window of the bridge shows more about OpenRazer, Hyperion and Home Assistant. |
 | set by another wallpaper | Two wallpapers use the sync, for example one on each screen. The one you clicked last sets the colors. |
 | console preview only | The bridge was started with `--backend preview`. |
 
 To start the bridge with Windows, without a window, double-click `Autostart-On.bat`. `Autostart-Off.bat` ends it and turns
 this off again; do that before you move or delete the folder. Both only change an entry of your own user account
 (`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`).
+
+### Linux and macOS
+
+The bridge needs Python 3.8 or newer, which most Linux distributions include. Extract the release file or use the
+`rgb-bridge` folder of the repository, open a terminal in it and run:
+
+```sh
+sh start-rgb-bridge.sh
+```
+
+Then open the Studio (`dojutsu-studio/index.html`) in a browser on the same computer and turn on *RGB keyboard / LED
+sync*. Options work as on Windows: `sh start-rgb-bridge.sh --brightness 0.6`. Ctrl+C, closing the terminal or
+`sh start-rgb-bridge.sh --stop` ends the bridge and hands the lights back.
+
+For Razer devices on Linux you need OpenRGB or [OpenRazer](https://openrazer.github.io/#download):
+
+1. Install OpenRazer as its page describes for your distribution. The bridge also needs its Python library, the package
+   `python3-openrazer` (Arch Linux: `python-openrazer`).
+2. Add yourself to the group `plugdev` if the page asks for it, then restart the computer:
+   `sudo gpasswd -a $USER plugdev`
+3. Start the bridge. It finds OpenRazer by itself. If you start the bridge with a Python of your own (venv, pyenv), that
+   Python does not have the library; `start-rgb-bridge.sh` uses `/usr/bin/python3` first for this reason.
+
+To start the bridge when you log in, save this as `~/.config/autostart/dojutsu-rgb-bridge.desktop` with your own path:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Dojutsu RGB bridge
+Exec=sh "/home/you/rgb-bridge/start-rgb-bridge.sh" --quiet
+Terminal=false
+```
+
+Razer Synapse is a Windows program, and SteelSeries GG exists for Windows and macOS. The bridge was started on Ubuntu, but
+not yet on a Mac. OpenRazer, Hyperion, HyperHDR and Home Assistant were only tested with stand-in programs so far, not with
+real devices. If you use one of them, please [report](https://github.com/myasincavdar/dojutsu-ascii-wallpaper-studio/issues) how it works.
 
 ## What it does
 
@@ -39,7 +77,9 @@ this off again; do that before you move or delete the folder. Both only change a
 - *RGB brightness* in the Studio, Lively and Wallpaper Engine sets the brightness of the LEDs (10 to 100 %).
 - When the wallpaper pauses or closes, or you turn the sync off, the devices get their own lighting back. If the
   wallpaper ends without a message, this happens after 10 seconds. OpenRGB devices return to the mode and colors they
-  had before, and WLED to its preset or colors.
+  had before, and WLED to its preset or colors. OpenRazer devices and Home Assistant lamps get back what they showed
+  before, and Hyperion returns to its previous source. If the bridge is ended by force (Task Manager, `kill -9`), it can't
+  do this: Hyperion then returns after 15 seconds, and the others keep the last color until you change it.
 
 ## Security
 
@@ -60,10 +100,15 @@ Start-RGB-Bridge.bat --strict-origin --allow-origin https://<your-name>.github.i
 ```
 
 The bridge also limits what devices and other local programs can do to it. It connects to OpenRGB, Razer Chroma,
-SteelSeries GG and WLED without a proxy and doesn't follow redirects, limits the size and time of every reply, talks to
+SteelSeries GG, WLED, Hyperion and Home Assistant without a proxy and doesn't follow redirects, limits the size and time of every reply, talks to
 every program on its own thread so a slow device can't block the others, closes connections that stall, and prints only plain
 text from requests to the console. It reads the SteelSeries GameSense address from GG's `coreProps.json` and only uses
 it if the host is `127.0.0.1`, `localhost` or `::1`.
+
+The bridge never searches your network. WLED, Hyperion and Home Assistant are off until you give their address. Tokens are
+read from a text file, not from an option, because other programs can see the options of a running program. The bridge
+sends a token only to the address you gave and never shows it, neither in the console nor in `/health`. With an `http://`
+address the token is not encrypted on the way, so use one only in a network you trust, or an `https://` address.
 
 ## Supported hardware
 
@@ -81,12 +126,37 @@ it if the host is `127.0.0.1`, `localhost` or `::1`.
    - Mice, headsets, mousepads and keyboards with a few lighting zones instead of per-key RGB (for example Apex 3):
      every zone shows the main color (the left eye). There is no left / right split on these devices.
    - When the bridge ends (Ctrl+C or closing its window), it removes itself from GG.
-4. WLED (ESP8266 / ESP32 LED strips): `Start-RGB-Bridge.bat --wled http://192.168.1.50`. The primary color is the left
+4. OpenRazer (Linux): see [Linux and macOS](#linux-and-macos).
+   - Devices with an LED matrix, such as most keyboards and mice, are split into a left and a right half and show the flashes.
+   - The others, such as headsets and simple mice, store every color they get. They only get the steady color of the eye,
+     one second after it has stopped changing. A wheel shows the left eye and a logo the right eye.
+   - *Effect sync* of OpenRazer is off while the bridge sets the colors, and on again afterwards.
+5. WLED (ESP8266 / ESP32 LED strips): `Start-RGB-Bridge.bat --wled http://192.168.1.50`. The primary color is the left
    eye and the secondary color the right eye.
-5. No hardware: `Start-RGB-Bridge.bat --backend preview` shows the colors in the console.
+6. [Hyperion](https://hyperion-project.org/) and [HyperHDR](https://github.com/awawa-dev/HyperHDR), the light behind a TV or
+   monitor: `Start-RGB-Bridge.bat --hyperion http://127.0.0.1:8090`, or the address of the device it runs on.
+   - The left half of the LEDs shows the left eye and the right half the right eye. This follows the LED layout in Hyperion.
+   - The colors have priority 60, so they replace the screen capture while the wallpaper runs. A color or effect that you
+     start in a Hyperion app with a lower number stays on top.
+   - A token is only needed if *Local API Authentication* is on in Hyperion: create one there, save it in a text file and
+     add `--hyperion-token-file hyperion-token.txt`.
+   - If Hyperion has several instances, the first one is used.
+7. [Home Assistant](https://www.home-assistant.io/), for lamps such as Philips Hue, Nanoleaf, Govee, LIFX or Zigbee lamps that it controls:
+   1. Create a *long-lived access token* on your profile page in Home Assistant and save it as `ha-token.txt` next to the
+      bridge. The token allows everything your account may do, so create a separate user without administrator rights for it.
+      On Linux run `chmod 600 ha-token.txt`.
+   2. Start the bridge with the address, the token file and the names of the lamps (in one line):
+      `Start-RGB-Bridge.bat --home-assistant http://192.168.1.60:8123 --ha-token-file ha-token.txt --ha-lights light.desk,light.shelf`
 
-By default the bridge uses OpenRGB if its SDK server is running. Otherwise it uses Razer Synapse and SteelSeries GG, both
-if both are running, because they control different devices. If OpenRGB and SteelSeries GG both run and you want GG to
+   The first half of the list shows the left eye and the second half the right eye; a single lamp shows the left eye. The
+   lamps change at most once per second and don't show flashes. The bridge doesn't fight with other switches: a lamp you
+   change yourself keeps that until the eye changes. When the colors end, every lamp gets back what it showed before,
+   including off. Lamps that are out of reach when the colors start are left out.
+8. No hardware: `Start-RGB-Bridge.bat --backend preview` shows the colors in the console.
+
+By default the bridge uses OpenRGB if its SDK server is running. Otherwise it uses Razer Synapse, SteelSeries GG and
+OpenRazer, all that are running, because they control different devices. WLED, Hyperion and Home Assistant are used in
+addition. If OpenRGB and SteelSeries GG both run and you want GG to
 set the SteelSeries colors, use `--backend steelseries`; `--backend razer` does the same for Synapse.
 
 ## Options
@@ -96,8 +166,13 @@ Add options after the name of the file, for example `Start-RGB-Bridge.bat --brig
 
 | Option | Meaning |
 |---|---|
-| `--backend auto`, `openrgb`, `razer`, `steelseries`, `preview` | Which program gets the colors |
+| `--backend auto`, `openrgb`, `razer`, `steelseries`, `openrazer`, `preview` | Which program gets the colors |
 | `--wled http://<address>` | Also send the colors to a WLED device |
+| `--hyperion http://<address>:8090` | Also send the colors to Hyperion or HyperHDR |
+| `--hyperion-token-file <file>` | Text file with a Hyperion token, if it needs one |
+| `--home-assistant http://<address>:8123` | Also set lamps of Home Assistant; needs the next two options |
+| `--ha-token-file <file>` | Text file with a long-lived access token |
+| `--ha-lights light.desk,light.shelf` | The lamps, up to 32 |
 | `--brightness 0.6` | Upper limit of the brightness, for every wallpaper |
 | `--port 17420` | Another port, if a different program uses this one |
 | `--stop` | Ends a bridge that runs without a window |

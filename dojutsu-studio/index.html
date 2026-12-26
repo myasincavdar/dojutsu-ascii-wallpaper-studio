@@ -13423,7 +13423,7 @@ function pushRgbSync(force){
 
 // The status line in the Studio
 const RGB_STATES = {connected: 'connected', searching: 'no RGB program found', other: 'set by another wallpaper', preview: 'console preview only', unreachable: 'bridge not running'};
-const RGB_HINTS = {searching: 'Open Razer Synapse, SteelSeries GG or OpenRGB (start its SDK server).', unreachable: 'Start the RGB bridge on this PC (Start-RGB-Bridge.bat, see README-RGB).'};
+const RGB_HINTS = {searching: 'Open Razer Synapse, SteelSeries GG or OpenRGB (start its SDK server). On Linux: OpenRGB or OpenRazer.', unreachable: 'Start the RGB bridge on this PC (Start-RGB-Bridge.bat, on Linux start-rgb-bridge.sh, see README-RGB).'};
 function updateRgbStatus(){
   const row = document.getElementById('rgb-row'), hint = document.getElementById('rgb-hint'), label = document.getElementById('v-rgb');
   const text = RGB_STATES[rgbState] || 'looking for the bridge', help = CFG.rgbSync && RGB_HINTS[rgbState] || '';

@@ -22,6 +22,16 @@
 
 Nothing changes in Lively and Wallpaper Engine on landscape screens.
 
+### RGB bridge (beta)
+
+- Linux: `start-rgb-bridge.sh` starts the bridge, and Razer devices work through OpenRazer.
+- New, off until you give an address: Hyperion and HyperHDR (`--hyperion`), the light behind a TV or monitor, and lamps in
+  Home Assistant (`--home-assistant`).
+- OpenRazer, Hyperion and Home Assistant were only tested with stand-in programs so far, not with real devices.
+- The window of the bridge says why one of these three does not work.
+- On Linux and macOS the devices also get their own lighting back when the terminal is closed or the bridge is ended with
+  `kill`.
+
 ## v11.6
 
 ### Performance settings

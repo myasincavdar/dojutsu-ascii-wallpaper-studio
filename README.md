@@ -102,8 +102,9 @@ Every eye is listed in [The eyes](#the-eyes). You can try all of them in the [we
   - reaction to system audio (Wallpaper Engine, the Lively Reactive edition or the browser microphone): bass drives the
     spin, the glow and shock waves, voices and melody the flames, at any volume and with a sensitivity setting
   - reaction to CPU / GPU load above the usual level (Lively Reactive edition), and synthesized sound effects
-  - RGB keyboard and LED sync through a local bridge (OpenRGB, Razer Chroma, SteelSeries GG, WLED), with the left and
-    right eye on the two halves of the keyboard; the devices get their own lighting back when the wallpaper stops (beta)
+  - RGB keyboard and LED sync through a local bridge (OpenRGB, Razer Chroma, SteelSeries GG, OpenRazer, WLED,
+    Hyperion, Home Assistant), with the left and right eye on the two halves of the keyboard; the devices get their own
+    lighting back when the wallpaper stops (beta)
   - character sets (ASCII, katakana, Braille, binary) and a high-contrast manga filter
   - 4K PNG snapshots and 6-second WebM clips, in 16:9 or 9:16 (browser and standalone window)
   - a link to the current look, to share it or to keep it (browser and standalone window, see
@@ -479,7 +480,7 @@ every push and pull request, tests the page in other browsers on Linux and macOS
 │                          manifest.webmanifest, sw.js and icons for the page on a phone's home screen
 ├── wallpaper-engine/      Wallpaper Engine project: preview.gif (render_previews.py) and generated project.json and copies
 ├── windows-standalone/    screen saver source and build script, launcher, installer
-├── rgb-bridge/            local RGB bridge (OpenRGB / Razer Chroma / SteelSeries GG / WLED), Python standard library only
+├── rgb-bridge/            local RGB bridge to OpenRGB, Razer Chroma, SteelSeries GG, OpenRazer, WLED, Hyperion and Home Assistant
 ├── scripts/               build.py, verify_all.py, render_previews.py
 ├── gallery.html           gallery of all eyes (index.html redirects here on GitHub Pages)
 ├── gallery/               a small picture of each eye (render_previews.py --gallery), the picture for link previews
@@ -502,6 +503,7 @@ program on Steam.
 every eye and jutsu is tested in the engines of Chrome, Firefox and Safari. On a phone, a tap shows the next eye and
 holding casts the jutsu. Added to the home screen, the page opens without the browser's bars and also without a
 connection. It is not a phone wallpaper. The desktop wallpaper and the screen saver are for Windows.
+The RGB bridge also runs on Linux.
 
 **Is it official?** No, it is an unofficial fan project.
 

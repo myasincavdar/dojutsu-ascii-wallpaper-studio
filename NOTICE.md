@@ -24,8 +24,8 @@ with, endorsed by or sponsored by any of them.
   edition only, system audio levels and CPU / GPU load. Wallpaper Engine sends audio levels. This data stays in
   memory, is ignored unless the matching option is on, and never leaves your PC.
 - The RGB bridge listens on `127.0.0.1` only, refuses requests from other websites and from non-loopback host names,
-  and sends colors only to the devices you set up (OpenRGB, Razer Chroma or SteelSeries GG on this PC, or a WLED
-  address you enter).
+  and sends colors only to the devices you set up (OpenRGB, Razer Chroma, SteelSeries GG or OpenRazer on this PC, or a
+  WLED, Hyperion or Home Assistant address you enter).
 
 ## Third-party software
 

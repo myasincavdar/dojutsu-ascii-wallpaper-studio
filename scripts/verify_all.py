@@ -164,6 +164,7 @@ def run_static_checks() -> list[str]:
         WIN_DIR / "Install-ScreenSaver.bat",
         RGB_DIR / "dojutsu_rgb_bridge.py",
         RGB_DIR / "Start-RGB-Bridge.bat",
+        RGB_DIR / "start-rgb-bridge.sh",
         RGB_DIR / "Autostart-On.bat",
         RGB_DIR / "Autostart-Off.bat",
         RGB_DIR / "README-RGB.md",
@@ -514,7 +515,80 @@ def run_security_checks() -> list[str]:
         gg.shutdown()
         gg.server_close()
 
-    ns = argparse.Namespace(port=0, backend="preview", openrgb_host="127.0.0.1", openrgb_port=1, wled="",
+    # Addresses, tokens and lamps from the command line
+    for u in ("http://192.168.1.50", "http://wled.local/", "https://ha.example:8123", "http://127.0.0.1:8090", "http://[fe80::1]:8123"):
+        assert br.device_url(u) == u.rstrip("/"), u
+    for u in ("", "192.168.1.50", "file:///etc/passwd", "ftp://x/", "http://", "http://user:secret@host", "http://host:99999",
+              "http://host/?a=b", "http://host/#x", "http://ho st", "http://host\r\nX: y", "http://host\x1b[2J"):
+        assert br.device_url(u) is None, u
+    assert br.HomeAssistantBackend.light_list(" light.desk, light.shelf_2 ,light.desk") == ["light.desk", "light.shelf_2"]
+    for names in ("", ",", "switch.heater", "light.desk,lock.front_door", "light.a/../b", "light.A", "light.", ",".join(f"light.l{i}" for i in range(33))):
+        assert br.HomeAssistantBackend.light_list(names) is None, names
+    secret = "secret-Token.0123456789"
+    with tempfile.TemporaryDirectory() as td:
+        token_file = Path(td) / "ha-token.txt"
+        for raw, want in ((f"\ufeff{secret}\r\n", secret), (secret, secret), ("", None), ("two words here", None), ("short", None),
+                          (f"{secret}\r\nX-Header: 1", None), ("\u00fc" * 12, None), ("a" * 9000, None)):
+            token_file.write_bytes(raw.encode("utf-8"))
+            assert br.read_token(str(token_file)) == want, raw[:40]
+        assert br.read_token(str(Path(td) / "none.txt")) is None and br.read_token(td) is None
+        # Mistakes in the options end the program with a message that does not contain the token
+        run = lambda *a: subprocess.run([sys.executable, str(RGB_DIR / "dojutsu_rgb_bridge.py"), "--port", "1", "--quiet", *a], capture_output=True, text=True, timeout=20)
+        token_file.write_text(f"{secret} {secret}", encoding="utf-8")
+        ha = ("--home-assistant", "http://127.0.0.1:1")
+        for args, text in (((*ha,), "--ha-lights"), ((*ha, "--ha-lights", "light.a"), "--ha-token-file"),
+                           ((*ha, "--ha-lights", "light.a", "--ha-token-file", str(token_file)), "contains only"),
+                           (("--hyperion", "http://127.0.0.1:1", "--hyperion-token-file", str(token_file)), "contains only"),
+                           (("--hyperion", "127.0.0.1:8090"), "--hyperion must be")):
+            done = run(*args)
+            assert done.returncode == 2 and text in done.stderr and secret not in done.stderr + done.stdout, (args, done.stderr)
+
+    # The token goes to the given address only: a redirect is an error, and neither the status page nor a web page sees it
+    reached: list = []
+
+    class Redirect(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a) -> None:
+            pass
+
+        def _any(self) -> None:
+            reached.append((self.server.role, self.headers.get("Authorization")))
+            self.rfile.read(int(self.headers.get("Content-Length", "0") or 0))
+            self.send_response(302 if self.server.role == "first" else 200)
+            self.send_header("Location", f"http://127.0.0.1:{other.server_address[1]}{self.path}")
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        do_GET = do_POST = _any
+
+    first, other = (http.server.ThreadingHTTPServer(("127.0.0.1", 0), Redirect) for _ in range(2))
+    first.role, other.role = "first", "other"
+    for server in (first, other):
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+    base = f"http://127.0.0.1:{first.server_address[1]}"
+    ns = argparse.Namespace(port=0, backend="preview", openrgb_host="127.0.0.1", openrgb_port=1, wled="", hyperion=base, hyperion_token=secret,
+                            home_assistant=base, ha_token=secret, ha_lights=["light.a"], brightness=1.0, preview=True, quiet=False)
+    shown = io.StringIO()
+    with contextlib.redirect_stdout(shown):
+        st = br.RGBBridgeState(ns)
+        try:
+            for _ in range(3):
+                answer = st.handle_packet({"id": "a", "main": [200, 0, 0], "ts": time.time() * 1000})
+                time.sleep(0.1)
+            told = json.dumps([answer, st.health()])
+        finally:
+            st.close()
+            for server in (first, other):
+                server.shutdown()
+                server.server_close()
+    assert {a for r, a in reached if r == "first"} == {f"token {secret}", f"Bearer {secret}"}, reached
+    assert not [r for r, _ in reached if r == "other"], "A redirect must not be followed"
+    assert "HTTP status 302" in shown.getvalue() and "302" in told, "The console and /health must say why it does not work"
+    assert secret not in shown.getvalue() + told, "A token must never be printed or be part of an answer"
+    source = (RGB_DIR / "dojutsu_rgb_bridge.py").read_text(encoding="utf-8")
+    assert not re.search(r"SO_BROADCAST|IP_ADD_MEMBERSHIP|SOCK_DGRAM|239\.255|zeroconf|mdns", source, re.I), "The bridge must not search the network"
+
+    ns = argparse.Namespace(port=0, backend="preview", openrgb_host="127.0.0.1", openrgb_port=1, wled="", hyperion="", home_assistant="",
                             brightness=1.0, preview=False, quiet=True)
     st = br.RGBBridgeState(ns)
     srv = br.ReusableTCPServer(("127.0.0.1", 0), br.make_handler(st))
@@ -545,7 +619,7 @@ def run_security_checks() -> list[str]:
         srv.shutdown()
         srv.server_close()
         st.close()
-    notes.append("SECURITY OK (RGB bridge): printable console | loopback Host | origin & fetch-only | no proxy/redirect/file | Razer URI | GameSense loopback-only + removed on exit | bounded OpenRGB | timestamp resync")
+    notes.append("SECURITY OK (RGB bridge): printable console | loopback Host | origin & fetch-only | no proxy/redirect/file | Razer URI | GameSense loopback-only + removed on exit | bounded OpenRGB | timestamp resync | device addresses | tokens from files, never printed or redirected | no network search")
 
     # Screen saver: the browser never gets input (input shield, foreground lock, immediate termination)
     cs = (WIN_DIR / "DojutsuStudio.cs").read_text(encoding="utf-8")
@@ -609,14 +683,176 @@ def run_security_checks() -> list[str]:
     return notes
 
 
+class OpenRazerMock:
+    """Stand-in for the openrazer-daemon and its Python library: DeviceManager, devices, fx, fx.misc and fx.advanced behave as
+    in openrazer 3.12 (pylib/openrazer/client). A connection stops working when the daemon ends, as on the session bus."""
+
+    KEYBOARD, MOUSE, HEADSET, ESSENTIAL = "Mock Keyboard", "Mock Mouse", "Mock Headset", "Mock Essential"
+
+    def __init__(self) -> None:
+        self.up = False
+        self.run = 0                   # counts restarts
+        self.opened = 0
+        self.sync = True
+        self.lock = threading.RLock()
+        self.asleep: set = set()       # names of devices that answer with an error
+        self.log: list = []            # (device, what, value)
+        # name -> matrix size; the effect of each LED zone. The daemon keeps these effects in a file.
+        self.devices: dict = {
+            self.KEYBOARD: ((6, 22), {"fx": ["ripple", [1, 2, 3, 0, 0, 0, 0, 0, 0], 1, 1]}),
+            self.MOUSE: ((1, 3), {"logo": ["spectrum", [0] * 9, 1, 1]}),
+            self.HEADSET: (None, {"fx": ["breathDual", [9, 8, 7, 6, 5, 4, 0, 0, 0], 1, 1]}),
+            self.ESSENTIAL: (None, {"scroll": ["wave", [0] * 9, 1, 2], "logo": ["reactive", [5, 6, 7, 0, 0, 0, 0, 0, 0], 3, 1]}),
+        }
+        self.rippling = {self.KEYBOARD}   # the daemon draws ripples itself: a frame stops that, and restore() does not start it again
+        self.before = self.effects()
+
+    def effects(self) -> dict:
+        """What the devices show. An effect such as wave has no colors of its own; the daemon keeps the last ones."""
+        used = {"static": 3, "reactive": 3, "ripple": 3, "breathDual": 6}
+        return {(n, zone): (e[0], list(e[1][:used.get(e[0], 0)]), e[2], e[3], n in self.rippling) for n, (_, zones) in self.devices.items() for zone, e in zones.items()}
+
+    def frames(self, name: str) -> list:
+        return [v for n, what, v in list(self.log) if n == name and what == "frame"]
+
+    def statics(self, name: str) -> list:
+        return [v for n, what, v in list(self.log) if n == name and what == "static"]
+
+    def start(self) -> None:
+        with self.lock:
+            self.up, self.run, self.sync = True, self.run + 1, True
+
+    def stop(self) -> None:
+        self.up = False
+
+    def open(self):
+        with self.lock:
+            self.opened += 1
+            return self.Manager(self)
+
+    class Manager:
+        def __init__(self, daemon) -> None:
+            self.d, self.run = daemon, daemon.run
+            self.check()
+            self.devices = [OpenRazerMock.Device(self, name) for name in list(daemon.devices)]
+
+        def check(self, name: str = "") -> None:
+            if not self.d.up or self.run != self.d.run:
+                raise RuntimeError("org.freedesktop.DBus.Error.ServiceUnknown")
+            if name and (name in self.d.asleep or name not in self.d.devices):
+                raise OSError("org.freedesktop.DBus.Error.UnknownObject")
+
+        @property
+        def sync_effects(self) -> bool:
+            self.check()
+            return self.d.sync
+
+        @sync_effects.setter
+        def sync_effects(self, on: bool) -> None:
+            self.check()
+            assert isinstance(on, bool)
+            self.d.sync = on
+
+    class Device:
+        def __init__(self, manager, name: str) -> None:
+            size, zones = manager.d.devices[name]
+            self.name, self.serial = name, f"XX{sum(name.encode())}"
+            self.fx = OpenRazerMock.Zone(manager, name, "fx")
+            self.fx.has = lambda what: what == ("static" if "fx" in zones else None) or what.replace("_static", "") in zones
+            self.fx.misc = argparse.Namespace(scroll_wheel=None, left=None, right=None, backlight=None, logo=None)
+            for zone in zones:
+                if zone != "fx":
+                    setattr(self.fx.misc, {"scroll": "scroll_wheel"}.get(zone, zone), OpenRazerMock.Zone(manager, name, zone))
+            self.fx.advanced = OpenRazerMock.Matrix(manager, name, *size) if size else None
+
+    class Zone:
+        """fx of a device, or one LED of fx.misc"""
+
+        def __init__(self, manager, name: str, zone: str) -> None:
+            self.m, self.name, self.zone = manager, name, zone
+
+        def _own(self) -> list:
+            self.m.check(self.name)
+            return self.m.d.devices[self.name][1][self.zone]   # KeyError: getEffect does not exist for this device
+
+        effect = property(lambda self: self._own()[0])
+        colors = property(lambda self: bytes(self._own()[1]))
+        speed = property(lambda self: self._own()[2])
+        wave_dir = property(lambda self: self._own()[3])
+
+        def _set(self, effect: str, *colors: int, speed: int | None = None, wave_dir: int | None = None) -> None:
+            own = self._own()
+            assert all(type(v) is int and 0 <= v <= 255 for v in colors), colors
+            own[0], own[1][:len(colors)] = effect, colors
+            own[2], own[3] = own[2] if speed is None else speed, own[3] if wave_dir is None else wave_dir
+            self.m.d.log.append((self.name, "static" if effect == "static" else "effect", (self.zone, effect, colors)))
+
+        def static(self, red, green, blue) -> None:
+            self._set("static", red, green, blue)
+
+        def spectrum(self) -> None:
+            self._set("spectrum")
+
+        def wave(self, direction) -> None:
+            assert direction in (1, 2)
+            self._set("wave", wave_dir=direction)
+
+        def reactive(self, red, green, blue, time) -> None:
+            assert time in (1, 2, 3, 4)
+            self._set("reactive", red, green, blue, speed=time)
+
+        def breath_dual(self, *colors) -> None:
+            assert len(colors) == 6
+            self._set("breathDual", *colors)
+
+        def ripple(self, red, green, blue, refreshrate=0.05) -> None:
+            self._set("ripple", red, green, blue)
+            self.m.d.rippling.add(self.name)
+
+    class Matrix:
+        """fx.advanced; its attribute "matrix" is the frame"""
+
+        def __init__(self, manager, name: str, rows: int, cols: int) -> None:
+            self.m, self.name, self.rows, self.cols = manager, name, rows, cols
+            self.cells = {}
+            self.matrix = self
+
+        def __setitem__(self, key, rgb) -> None:
+            assert isinstance(key, tuple) and 0 <= key[0] < self.rows and 0 <= key[1] < self.cols, key
+            assert isinstance(rgb, (list, tuple)) and len(rgb) == 3 and all(0 <= v <= 255 for v in rgb), rgb
+            self.cells[key] = list(rgb)
+
+        def draw(self) -> None:
+            self.m.check(self.name)
+            self.m.d.rippling.discard(self.name)
+            self.m.d.log.append((self.name, "frame", [[self.cells.get((r, c), [0, 0, 0]) for c in range(self.cols)] for r in range(self.rows)]))
+
+        def restore(self) -> None:
+            self.m.check(self.name)
+            self.m.d.log.append((self.name, "restore", None))
+
+
 class RgbMocks:
-    """Stand-ins for Razer Chroma, SteelSeries GG, OpenRGB and WLED on free local ports. They record what they are sent."""
+    """Stand-ins for Razer Chroma, SteelSeries GG, OpenRGB, OpenRazer, WLED, Hyperion and Home Assistant, those with a network
+    interface on free local ports. They record what they are sent."""
+
+    TOKEN = "mock-token-0123456789"
 
     def __init__(self, folder: Path) -> None:
         self.razer: list = []      # (method, path, body)
         self.gg: list = []         # (path, body)
         self.wled: list = []       # bodies of POST requests
         self.orgb: list = []       # (packet id, data)
+        self.hyperion: list = []   # bodies
+        self.ha: list = []         # (path, body) of POST requests
+        self.auth: dict = {}       # kind -> Authorization header of the last request
+        self.bad: dict = {}        # kind -> (status, body) that is sent instead of a good answer
+        self.lamps = {
+            "light.desk": {"state": "on", "attributes": {"brightness": 120, "color_mode": "color_temp", "color_temp_kelvin": 2700, "friendly_name": "Desk",
+                                                         "supported_color_modes": ["color_temp", "hs"], "effect": None}},
+            "light.shelf": {"state": "off", "attributes": {"brightness": None, "friendly_name": "Shelf"}},
+        }
+        self.openrazer = OpenRazerMock()
         self.razer_result: dict = {}
         self.gg_delay = 0.0
         self.wled_state = {"on": False, "bri": 90, "ps": -1, "pl": -1, "seg": [{"id": 0, "col": [[1, 2, 3], [4, 5, 6], [7, 8, 9]], "fx": 5}]}
@@ -636,13 +872,15 @@ class RgbMocks:
             def _any(self) -> None:
                 raw = self.rfile.read(int(self.headers.get("Content-Length", "0") or 0))
                 body = json.loads(raw) if raw else None
+                mocks.auth[self.server.kind] = self.headers.get("Authorization")
                 self.send_reply(mocks.answer(self.server.kind, self.command, self.path, body, self.server.server_address[1]))
 
             do_GET = do_POST = do_PUT = do_DELETE = _any
 
             def send_reply(self, obj) -> None:
-                data = json.dumps(obj).encode("utf-8")
-                self.send_response(200)
+                status, obj = obj if isinstance(obj, tuple) else (200, obj)
+                data = obj if isinstance(obj, bytes) else json.dumps(obj).encode("utf-8")
+                self.send_response(status)
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
@@ -659,14 +897,43 @@ class RgbMocks:
             time.sleep(self.gg_delay)
             self.gg.append((path, body))
             return {}
+        if kind == "hyperion":
+            self.hyperion.append(body)
+            return self.bad.get(kind) or {"command": body["command"], "success": True, "tan": 0}
+        if kind == "ha":
+            return self._home_assistant(method, path, body)
         if method == "POST":
             self.wled.append(body)
             return {"success": True}
         return self.wled_state
 
+    def _home_assistant(self, method: str, path: str, body):
+        if self.auth["ha"] != f"Bearer {self.TOKEN}":
+            return 401, b"401: Unauthorized"
+        if self.bad.get("ha"):
+            return self.bad["ha"]
+        if method == "GET":
+            lamp = self.lamps.get(path.rsplit("/", 1)[-1])
+            return {"entity_id": path.rsplit("/", 1)[-1], **lamp} if lamp else (404, {"message": "Entity not found."})
+        self.ha.append((path, body))
+        if path == "/api/services/light/turn_on":
+            for name in body["entity_id"]:
+                self.lamps[name] = {"state": "on", "attributes": {"brightness": body["brightness"], "color_mode": "rgb", "rgb_color": body["rgb_color"]}}
+        elif path == "/api/services/scene/apply":
+            for name, state in body["entities"].items():
+                self.lamps[name] = {"state": state["state"], "attributes": {k: v for k, v in state.items() if k != "state"}}
+        else:
+            return 400, {"message": "Bad request"}
+        return []
+
     def start(self, kind: str) -> None:
+        if kind == "openrazer":
+            self.openrazer.start()
+            return
         if kind == "orgb":
             srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            if os.name != "nt":   # the port can be used again right after a stop
+                srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             srv.bind(("127.0.0.1", self.ports.get(kind, 0)))
             srv.listen(4)
             self.ports[kind] = srv.getsockname()[1]
@@ -691,10 +958,15 @@ class RgbMocks:
         self.orgb_conns.clear()
 
     def stop(self, kind: str) -> None:
+        if kind == "openrazer":
+            self.openrazer.stop()
+            return
         srv = self.servers.pop(kind, None)
         if srv is None:
             return
         if kind == "orgb":
+            if os.name != "nt":   # Linux keeps listening until accept() in the other thread returns
+                srv.shutdown(socket.SHUT_RDWR)
             srv.close()
             self.drop_orgb()
             return
@@ -763,9 +1035,14 @@ def run_rgb_bridge_checks() -> list[str]:
     RED, BLUE, GREEN = [200, 0, 0], [0, 0, 200], [0, 200, 0]
     good: dict[str, bool] = {}
     # Shorter waits than in real use, so that the checks take seconds
-    for cls in (br.OpenRGBBackend, br.RazerChromaBackend, br.SteelSeriesBackend):
+    for cls in (br.OpenRGBBackend, br.RazerChromaBackend, br.SteelSeriesBackend, br.OpenRazerBackend, br.HyperionBackend, br.HomeAssistantBackend):
         cls.RETRY_S = 0.3
-    br.RazerChromaBackend.MISSING_S = 0.8
+    br.RazerChromaBackend.MISSING_S = br.OpenRazerBackend.MISSING_S = 0.8
+    br.OpenRazerBackend.RESCAN_S, br.OpenRazerBackend.SETTLE_S, br.HomeAssistantBackend.GAP_S = 1.0, 0.3, 0.2
+    # Without Linux and OpenRazer's library there is no such backend, so the bridge runs as it does without this support
+    if not sys.platform.startswith("linux"):
+        good["OpenRazer only on Linux"] = not br.OpenRazerBackend.installed()
+    br.OpenRazerBackend.installed = staticmethod(lambda: True)
     br.RGBBridgeState.SOURCE_HOLD_S = 0.6
     br.RGBBridgeState.IDLE_RELEASE_S = 1.2
 
@@ -780,20 +1057,23 @@ def run_rgb_bridge_checks() -> list[str]:
     class Rig:
         """A bridge and its stand-ins; send() acts as the wallpaper"""
 
-        def __init__(self, *kinds: str, backend: str = "auto", wled: bool = False) -> None:
+        def __init__(self, *kinds: str, backend: str = "auto", wled: bool = False, hyperion: bool = False, ha: str = "", token: str = RgbMocks.TOKEN) -> None:
             self.dir = tempfile.TemporaryDirectory()
             self.m = RgbMocks(Path(self.dir.name))
-            for kind in ("razer", "orgb"):   # reserve a port, so that a program can start later
+            for kind in ("razer", "orgb", *(["hyperion"] if hyperion else []), *(["ha"] if ha else [])):   # reserve a port, so that a program can start later
                 self.m.start(kind)
                 self.m.stop(kind)
             for kind in kinds:
                 self.m.start(kind)
             self.st = br.RGBBridgeState(argparse.Namespace(
                 port=0, backend=backend, openrgb_host="127.0.0.1", openrgb_port=self.m.ports["orgb"],
-                wled=f"http://127.0.0.1:{self.m.ports['wled']}" if wled else "", brightness=1.0, preview=False, quiet=True))
+                wled=f"http://127.0.0.1:{self.m.ports['wled']}" if wled else "", brightness=1.0, preview=False, quiet=True,
+                hyperion=f"http://localhost:{self.m.ports['hyperion']}" if hyperion else "", hyperion_token=token,
+                home_assistant=f"http://127.0.0.1:{self.m.ports['ha']}" if ha else "", ha_token=token, ha_lights=ha.split(",")))
             # Nothing is contacted before the first color, so the addresses can be set now
             self.st.razer.endpoint = f"http://localhost:{self.m.ports['razer']}/razer/chromasdk"
             self.st.steelseries.props_path = str(self.m.props)
+            self.st.openrazer._open = self.m.openrazer.open
 
         def send(self, main=RED, **more) -> dict:
             return self.st.handle_packet({"id": "a", "main": main, "hot": [255, 255, 255], "ts": time.time() * 1000, **more}, wait_hw=False)
@@ -952,6 +1232,199 @@ def run_rgb_bridge_checks() -> list[str]:
         rig.m.gg_delay = 0.0
         rig.close()
 
+    def release(rig: Rig) -> None:
+        rig.st.handle_packet({"id": "a", "release": True, "ts": time.time() * 1000}, wait_hw=False)
+
+    def openrazer() -> None:
+        # OpenRazer: frames for devices with a matrix, stored colors for the others, one device or the whole daemon missing
+        rig = Rig()
+        d = rig.m.openrazer
+        time.sleep(0.2)
+        good["OpenRazer is not touched before the first color"] = d.opened == 0
+        rig.stream(0.8, RED)
+        good["OpenRazer missing: no error, still looked for"] = d.opened >= 2 and not d.log and not rig.st.openrazer.connected and rig.send()["state"] == "searching"
+        rig.m.start("openrazer")
+        pair = {"dual": True, "rightMain": BLUE}
+        good["openrazer-daemon started later is found"] = rig.stream(4, RED, **pair, cond=lambda: d.frames(d.KEYBOARD) and d.statics(d.HEADSET) and len(d.statics(d.ESSENTIAL)) == 2)
+        good["OpenRazer keyboard halves"] = d.frames(d.KEYBOARD)[-1] == [[RED] * 11 + [BLUE] * 11] * 6
+        good["OpenRazer LED order"] = d.frames(d.MOUSE)[-1] == [[RED, BLUE, BLUE]]
+        good["OpenRazer devices without a matrix"] = (d.statics(d.HEADSET) == [("fx", "static", tuple(RED))]
+                                                     and d.statics(d.ESSENTIAL) == [("scroll", "static", tuple(RED)), ("logo", "static", tuple(BLUE))])
+        good["OpenRazer effect sync is off meanwhile"] = d.sync is False
+        good["OpenRazer names for local tools"] = d.KEYBOARD in rig.st.health()["devices"] and rig.st.backend_name == "openrazer"
+        d.log.clear()
+        rig.stream(0.6, RED, **pair)
+        good["OpenRazer: an unchanged color is not sent again"] = not d.log
+        for i in range(12):
+            rig.send(RED, flash=1.0 if i % 6 < 3 else 0.0, bass=i / 12, **pair)
+            time.sleep(0.05)
+        good["OpenRazer: flashes only on devices with a matrix"] = len(d.frames(d.KEYBOARD)) > 2 and not d.statics(d.HEADSET) and not d.statics(d.ESSENTIAL)
+        for i in range(8):   # a color that keeps changing is stored once, when it stays
+            rig.send([10 + i * 20, 0, 0])
+            time.sleep(0.05)
+        good["OpenRazer: a moving color is stored once"] = rig.stream(3, GREEN, cond=lambda: d.statics(d.HEADSET)) and [v[2] for v in d.statics(d.HEADSET)] == [tuple(GREEN)]
+        # One device does not answer, for example a wireless mouse that sleeps
+        d.asleep.add(d.MOUSE)
+        d.log.clear()
+        for i in range(8):
+            rig.send([20 + i * 20, 0, 0])
+            time.sleep(0.05)
+        good["a missing OpenRazer device does not stop the others"] = len(d.frames(d.KEYBOARD)) >= 3 and not d.frames(d.MOUSE) and rig.st.openrazer.connected
+        d.asleep.clear()
+        good["an OpenRazer device that is back gets colors"] = rig.stream(4, RED, cond=lambda: d.frames(d.MOUSE))
+        d.devices["Mock Mat"] = ((1, 15), {"fx": ["wave", [0] * 9, 1, 1]})
+        good["an OpenRazer device plugged in later is found"] = rig.stream(4, RED, cond=lambda: d.frames("Mock Mat"))
+        del d.devices["Mock Mat"]
+        # The daemon restarts. It has stored our color for the devices without a matrix, but what was there first counts
+        rig.m.stop("openrazer"), d.log.clear()
+        rig.stream(0.6, GREEN)
+        good["openrazer-daemon ends: no error"] = not rig.st.openrazer.connected and "does not answer" in rig.st.openrazer.problem
+        rig.m.start("openrazer")
+        good["openrazer-daemon restarted is found"] = rig.stream(4, GREEN, cond=lambda: d.frames(d.KEYBOARD) and d.frames(d.MOUSE)) and d.sync is False
+        release(rig)
+        good["OpenRazer effects come back"] = until(lambda: d.effects() == d.before and d.sync is True) and {n for n, what, _ in d.log if what == "restore"} == {d.KEYBOARD, d.MOUSE}
+        d.log.clear()
+        good["OpenRazer after a release"] = rig.stream(4, RED, cond=lambda: d.sync is False and d.statics(d.HEADSET))
+        time.sleep(0.1)
+        rig.m.stop("openrazer"), rig.m.start("openrazer")   # ... and the bridge lets go right after a restart
+        release(rig)
+        good["OpenRazer effects come back after a restart"] = until(lambda: d.effects() == d.before)
+        d.log.clear()
+        rig.stream(4, RED, cond=lambda: d.sync is False and d.statics(d.HEADSET))
+        rig.st.close()
+        good["the end of the bridge hands OpenRazer back"] = d.effects() == d.before and d.sync is True
+        rig.close()
+
+        # OpenRGB drives the devices of all brands, so OpenRazer lets go when it starts
+        rig = Rig("openrazer")
+        d = rig.m.openrazer
+        rig.stream(4, cond=lambda: d.statics(d.HEADSET))
+        rig.m.start("orgb")
+        good["OpenRGB takes over from OpenRazer"] = rig.stream(4, cond=lambda: d.effects() == d.before) and rig.st.backend_name == "openrgb"
+        rig.close()
+
+        # All devices are unplugged while the bridge sets their colors
+        rig = Rig("openrazer")
+        d = rig.m.openrazer
+        rig.stream(4, cond=lambda: d.sync is False)
+        d.devices.clear()
+        good["OpenRazer without devices: no error"] = rig.stream(4, cond=lambda: not rig.st.openrazer.connected)
+        rig.st.close()
+        good["OpenRazer effect sync comes back without devices"] = d.sync is True
+        rig.close()
+
+        # Malformed answers and a library that cannot be loaded
+        rig = Rig("openrazer")
+        d = rig.m.openrazer
+        for i, size in enumerate(((0, 0), (-1, 5), (1, 257), (99, 200))):
+            d.devices[f"Bad{'x' * i}"] = (size, {})
+        d.devices["\x1b[2JOdd"] = (None, {"fx": ["no-such-effect", [300, 1], "?", None]})
+        good["odd OpenRazer devices are left out"] = (rig.stream(4, cond=lambda: d.frames(d.KEYBOARD) and d.statics(d.HEADSET)) and not d.statics("\x1b[2JOdd")
+                                                     and not [n for n, _, _ in d.log if n.startswith("Bad")] and all(n.isprintable() for n in rig.st.health()["devices"]))
+        rig.close()
+        for answer, text in ((lambda: argparse.Namespace(devices=None), "does not answer"), (lambda: argparse.Namespace(devices=[None, 1, "x"]), "no device")):
+            backend = br.OpenRazerBackend()
+            backend._open = answer
+            good[f"OpenRazer answer without devices ({text})"] = not backend.update(tuple(RED), tuple(RED), {}) and text in backend.problem
+            backend.close()
+        def refuse(*a):
+            raise NotImplementedError
+        for wave in (refuse, lambda *a: False):   # openrazer 3.12 and before
+            did: list = []
+            br.OpenRazerBackend._write_effect(argparse.Namespace(wave=wave, spectrum=lambda: did.append("spectrum")), ("wave", [], 1, 1))
+            good[f"OpenRazer effect that cannot be set again ({wave.__name__})"] = did == ["spectrum"]
+        backend, tries = br.OpenRazerBackend(), []
+
+        def broken():
+            tries.append(1)
+            raise ImportError("No module named 'dbus'")
+        backend._open, backend.RETRY_S = broken, 0.0
+        good["a broken OpenRazer library is loaded once"] = not any(backend.update(tuple(RED), tuple(RED), {}) for _ in range(3)) and tries == [1] and "library" in backend.problem
+
+    def hyperion() -> None:
+        # Hyperion and HyperHDR: a color, or an image for two eyes; the source ends on release, or by itself
+        rig = Rig(hyperion=True)
+        m = rig.m
+        rig.stream(6, RED, cond=lambda: rig.st.hyperion.problem)   # Windows takes a while to refuse a connection
+        good["Hyperion missing: no error"] = rig.send()["state"] == "searching" and "Hyperion does not answer" in " ".join(rig.st.health()["problems"])
+        m.start("hyperion")
+        good["Hyperion started later is found"] = rig.stream(4, RED, cond=lambda: m.hyperion and m.hyperion[-1].get("color") == RED) and until(lambda: rig.st.hyperion.connected)
+        one = m.hyperion[-1]
+        good["Hyperion color"] = one["command"] == "color" and one["color"] == RED and one["duration"] > 5000 and 4 <= len(one["origin"]) <= 20 and one["priority"] == 60
+        good["Hyperion token"] = m.auth["hyperion"] == f"token {m.TOKEN}" and m.TOKEN not in json.dumps(rig.st.health())
+        m.hyperion.clear()
+        rig.stream(0.5, RED)
+        good["Hyperion: an unchanged color is not sent again"] = not m.hyperion
+        rig.stream(3, RED, dual=True, rightMain=BLUE, cond=lambda: m.hyperion)
+        two = m.hyperion[-1]
+        picture = Image.open(io.BytesIO(base64.b64decode(two["imagedata"])))
+        picture.load()
+        good["Hyperion image for two eyes"] = (two["command"], two["format"], picture.mode) == ("image", "auto", "RGB") and all(
+            picture.getpixel((x, y)) == tuple(RED if x < picture.width // 2 else BLUE) for x in range(picture.width) for y in range(picture.height))
+        m.stop("hyperion")
+        rig.stream(3, GREEN, cond=lambda: not rig.st.hyperion.connected)
+        m.hyperion.clear(), m.start("hyperion")
+        good["Hyperion restarted is found"] = rig.stream(4, GREEN, cond=lambda: m.hyperion)
+        release(rig)
+        good["release message: Hyperion"] = until(lambda: last(m.hyperion) == {"command": "clear", "priority": 60})
+        m.hyperion.clear(), m.start("orgb")
+        good["Hyperion next to OpenRGB, after a release"] = rig.stream(4, RED, cond=lambda: m.hyperion and rig.st.backend_name == "openrgb + hyperion")
+        for reply in ((200, b"<html>"), (200, []), (200, {"success": "yes"}), (200, {"success": False, "error": "No Authorization"}), (500, {})):
+            m.bad["hyperion"] = reply
+            failed = rig.stream(3, [len(str(reply)), 0, 0], cond=lambda: not rig.st.hyperion.connected and rig.st.hyperion.problem)
+            told = rig.st.hyperion.problem
+            m.bad.clear()
+            good[f"Hyperion answers {reply}"] = failed and (("token" in told) == ("Authorization" in str(reply))) and rig.stream(3, GREEN, cond=lambda: rig.st.hyperion.connected)
+        m.hyperion.clear()
+        rig.st.close()
+        good["the end of the bridge clears Hyperion"] = last(m.hyperion) == {"command": "clear", "priority": 60}
+        rig.close()
+
+    def home_assistant() -> None:
+        # Home Assistant: the state of the lamps is read first and applied again; steady colors only, not too often
+        rig = Rig(ha="light.desk,light.none,light.shelf")
+        m = rig.m
+        lamps = lambda: {k: (v["state"], {a: b for a, b in v["attributes"].items() if a in br.HomeAssistantBackend.KEPT and b is not None}) for k, v in m.lamps.items()}
+        before = lamps()
+        rig.stream(6, RED, cond=lambda: rig.st.homeassistant.problem)
+        good["Home Assistant missing: no error"] = rig.send()["state"] == "searching" and "Home Assistant does not answer" in " ".join(rig.st.health()["problems"])
+        m.start("ha")
+        pair = {"dual": True, "rightMain": [0, 0, 100]}
+        colors = lambda: {k: (v["state"], v["attributes"].get("brightness"), v["attributes"].get("rgb_color")) for k, v in m.lamps.items()}
+        good["Home Assistant started later is found"] = rig.stream(4, RED, **pair, cond=lambda: len(m.ha) >= 2)
+        # Three lamps are given and the second one does not exist: the first two are the left half
+        good["Home Assistant lamps left and right"] = rig.stream(4, RED, **pair, cond=lambda: colors() == {
+            "light.desk": ("on", 200, [255, 0, 0]), "light.shelf": ("on", 100, [0, 0, 255])})
+        m.ha.clear()
+        for i in range(20):
+            rig.send(RED, flash=1.0 if i % 6 < 3 else 0.0, **pair)
+            time.sleep(0.03)
+        good["Home Assistant: no flashes"] = not m.ha
+        for i in range(30):
+            rig.send([20 + i * 5, 0, 0], **pair)
+            time.sleep(0.03)
+        good["Home Assistant: not too many calls"] = 2 <= len(m.ha) <= 8 and all(b["entity_id"] == ["light.desk"] for _, b in m.ha)
+        m.stop("ha")
+        rig.stream(3, GREEN, cond=lambda: not rig.st.homeassistant.connected)
+        m.start("ha")
+        good["Home Assistant restarted is found"] = rig.stream(4, GREEN, cond=lambda: colors()["light.desk"] == ("on", 200, [0, 255, 0]))
+        release(rig)
+        good["release message: Home Assistant"] = until(lambda: lamps() == before) and m.ha[-1][0] == "/api/services/scene/apply"
+        good["Home Assistant after a release"] = rig.stream(4, RED, cond=lambda: colors()["light.desk"] == ("on", 200, [255, 0, 0]))
+        for reply in ((200, b"<html>"), (200, []), (200, {"state": "on"}), (200, {"state": 5, "attributes": {}}), (500, {"message": "x"})):
+            m.bad["ha"] = reply
+            failed = rig.stream(3, BLUE, cond=lambda: not rig.st.homeassistant.connected) if reply[0] != 200 else not br.HomeAssistantBackend(
+                f"http://127.0.0.1:{m.ports['ha']}", m.TOKEN, ["light.desk"]).update(tuple(RED), tuple(RED), {})
+            m.bad.clear()
+            good[f"Home Assistant answers {reply}"] = failed and rig.stream(3, RED, cond=lambda: rig.st.homeassistant.connected)
+        rig.st.close()
+        good["the end of the bridge hands the lamps back"] = lamps() == before
+        rig.close()
+        rig = Rig("ha", ha="light.desk", token="another-token-1")
+        good["Home Assistant refuses a token"] = (rig.stream(3, RED, cond=lambda: rig.st.homeassistant.problem) and "refuses the token" in rig.st.homeassistant.problem
+                                                 and not rig.m.ha and "another-token-1" not in json.dumps(rig.st.health()))
+        rig.close()
+
     def colors() -> None:
         # Flashes, brightness and the colors of a sleeping pair
         lum = lambda c: sum(w * ((v / 255 / 12.92) if v / 255 <= 0.04045 else ((v / 255 + 0.055) / 1.055) ** 2.4) for w, v in zip((0.2126, 0.7152, 0.0722), c))
@@ -1023,7 +1496,9 @@ def run_rgb_bridge_checks() -> list[str]:
 
         # Start with Windows: full paths in quotes, the windowless Python, other options kept
         cmd = br.autostart_command(r"C:\My Apps\py\python.exe", r"C:\My Apps\dojutsu_rgb_bridge.py", ["--backend", "auto", "--preview", "--autostart", "on", "--wled", "http://192.168.1.50"], lambda p: True)
-        good["autostart command"] = cmd == r'"C:\My Apps\py\pythonw.exe" "C:\My Apps\dojutsu_rgb_bridge.py" --quiet --backend auto --wled http://192.168.1.50'
+        good["autostart command"] = os.name != "nt" or cmd == r'"C:\My Apps\py\pythonw.exe" "C:\My Apps\dojutsu_rgb_bridge.py" --quiet --backend auto --wled http://192.168.1.50'
+        script = (RGB_DIR / "start-rgb-bridge.sh").read_bytes()
+        good["the start file for Linux"] = script.startswith(b"#!/bin/sh\n") and b"\r" not in script and b"dojutsu_rgb_bridge.py" in script
 
         # The real program: a second start says so and ends, --stop ends the first one
         with socket.socket() as probe:
@@ -1040,12 +1515,12 @@ def run_rgb_bridge_checks() -> list[str]:
             if first.poll() is None:
                 first.kill()
 
-    groups = (late_start, soon_again, openrgb_later, hand_back, razer, colors, page)
+    groups = (late_start, soon_again, openrgb_later, hand_back, razer, openrazer, hyperion, home_assistant, colors, page)
     with concurrent.futures.ThreadPoolExecutor(len(groups)) as pool:
         for done in [pool.submit(g) for g in groups]:
             done.result()
     assert all(good.values()), f"RGB bridge: {[k for k, v in good.items() if not v]}"
-    return [f"RGB BRIDGE OK: {len(good)} checks with stand-ins | late start of every program | two wallpapers | lights handed back | Razer halves and errors | flash limit | page status | stop and autostart"]
+    return [f"RGB BRIDGE OK: {len(good)} checks with stand-ins | late start of every program | two wallpapers | lights handed back | Razer halves and errors | OpenRazer, Hyperion and Home Assistant: missing, late, restarted, malformed, handed back | flash limit | page status | stop and autostart"]
 
 
 def start_mock_openrgb_and_bridge():
@@ -1146,7 +1621,7 @@ def start_mock_openrgb_and_bridge():
 
     ns = argparse.Namespace(
         port=0, backend="openrgb", openrgb_host="127.0.0.1", openrgb_port=orgb_port,
-        wled="", brightness=1.0, preview=False, quiet=True,
+        wled="", hyperion="", home_assistant="", brightness=1.0, preview=False, quiet=True,
     )
     bstate = bridge_mod.RGBBridgeState(ns)
     bhttpd = bridge_mod.ReusableTCPServer(("127.0.0.1", 0), bridge_mod.make_handler(bstate))

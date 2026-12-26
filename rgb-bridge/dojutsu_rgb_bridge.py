@@ -6,14 +6,17 @@ Receives the eye colors from the wallpaper on 127.0.0.1:17420 and sends them to:
   - the OpenRGB SDK server (127.0.0.1:6742), which supports keyboards, mice, RAM, fans and LED strips of many brands
   - Razer Chroma's REST API (localhost:54235, Razer Synapse)
   - SteelSeries GameSense (SteelSeries GG; the address is read from its coreProps.json, loopback only)
+  - OpenRazer on Linux (its daemon on the session bus, through its own Python library, if that is installed)
   - a WLED device on the local network (--wled http://<address>)
+  - Hyperion or HyperHDR, the ambient light behind a screen (--hyperion http://<address>:8090)
+  - lamps in Home Assistant (--home-assistant http://<address>:8123)
   - the console, as colored blocks (--backend preview)
 
 The left eye goes to the left half of the keyboard and the right eye to the right half (using the key matrix when
 OpenRGB reports one, and the 22 x 6 key grid of Razer Chroma and SteelSeries GG). Jutsu, click flashes, audio bass and
 lightning briefly switch to the "hot" color, at most three times per second, and sleep mode dims the LEDs. When the
 wallpaper pauses, closes or turns the sync off, the devices get their own lighting back. Only the Python standard
-library is used.
+library is used, and the library of OpenRazer where it is installed.
 
 Security:
   - Listens on 127.0.0.1 only and accepts requests only if they are addressed to a loopback host name (DNS
@@ -23,13 +26,18 @@ Security:
     (which file:// hosts such as Wallpaper Engine need).
   - Talks to each device program on its own thread, limits the size and time of OpenRGB replies, uses no proxy and no redirects
     for HTTP devices, and prints only printable characters from requests.
+  - Never searches the network: WLED, Hyperion and Home Assistant are only used with an address given on the command line.
+    Their tokens are read from a file and are neither printed nor part of any answer.
 
 Usage:
     python rgb-bridge/dojutsu_rgb_bridge.py
     python rgb-bridge/dojutsu_rgb_bridge.py --backend openrgb --openrgb-port 6742
     python rgb-bridge/dojutsu_rgb_bridge.py --backend razer
     python rgb-bridge/dojutsu_rgb_bridge.py --backend steelseries
+    python rgb-bridge/dojutsu_rgb_bridge.py --backend openrazer
     python rgb-bridge/dojutsu_rgb_bridge.py --wled http://192.168.1.50
+    python rgb-bridge/dojutsu_rgb_bridge.py --hyperion http://127.0.0.1:8090
+    python rgb-bridge/dojutsu_rgb_bridge.py --home-assistant http://192.168.1.60:8123 --ha-token-file ha-token.txt --ha-lights light.desk,light.shelf
     python rgb-bridge/dojutsu_rgb_bridge.py --backend preview
     python rgb-bridge/dojutsu_rgb_bridge.py --autostart on      (start with Windows, without a window; "off" undoes it)
     python rgb-bridge/dojutsu_rgb_bridge.py --stop              (ends a bridge that runs without a window)
@@ -37,13 +45,16 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import base64
 import errno
 import http.server
+import importlib.util
 import json
 import math
 import os
 import re
 import select
+import signal
 import socket
 import socketserver
 import struct
@@ -54,6 +65,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from typing import Any, Callable
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
@@ -65,9 +77,10 @@ def printable(text: Any, limit: int = 48) -> str:
     return "".join(ch for ch in text if ch.isprintable())[:limit] if isinstance(text, str) else ""
 
 
-# Outbound HTTP (Razer Chroma, SteelSeries GameSense, WLED): no proxy (not even the system proxy), no redirects and no file:/ftp:/data: URLs,
-# so neither a device nor a local process posing as one can send the bridge anywhere else. A bare OpenerDirector (unlike
-# urllib.request.urlopen / build_opener) has no ProxyHandler, so environment and Windows proxy settings are never used.
+# Outbound HTTP (Razer Chroma, SteelSeries GameSense, WLED, Hyperion, Home Assistant): no proxy (not even the system
+# proxy), no redirects and no file:/ftp:/data: URLs, so neither a device nor a local process posing as one can send the
+# bridge anywhere else. A bare OpenerDirector (unlike urllib.request.urlopen / build_opener) has no ProxyHandler, so
+# environment and Windows proxy settings are never used.
 _HTTP = urllib.request.OpenerDirector()
 for _handler in (urllib.request.UnknownHandler(), urllib.request.HTTPHandler(),
                  urllib.request.HTTPDefaultErrorHandler(), urllib.request.HTTPErrorProcessor()):
@@ -77,11 +90,13 @@ if hasattr(urllib.request, "HTTPSHandler"):
 
 
 def http_call(url: str, method: str, body: bytes | None = None, timeout: float = 0.35, limit: int = 65536,
-              host: str | None = None) -> bytes:
+              host: str | None = None, auth: str | None = None) -> bytes:
     """One small JSON request with a hard overall deadline and a bounded reply."""
     headers = {"Content-Type": "application/json"} if body is not None else {}
     if host:
         headers["Host"] = host
+    if auth:
+        headers["Authorization"] = auth
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
     deadline = time.monotonic() + max(1.0, timeout * 3)
     with _HTTP.open(req, timeout=timeout) as res:
@@ -118,6 +133,34 @@ def is_local_http_url(url: Any) -> bool:
         return False
     return (u.scheme == "http" and (u.hostname or "") in ("localhost", "127.0.0.1", "::1") and port is not None
             and not u.username and not u.password)
+
+
+def device_url(text: str) -> str | None:
+    """The http(s) address the user typed for a device, without a trailing slash, or None if it is not one."""
+    try:
+        u = urllib.parse.urlsplit(text)
+        u.port   # raises ValueError for a bad port
+    except ValueError:
+        return None
+    if (u.scheme not in ("http", "https") or not u.hostname or u.username is not None or u.password is not None or u.query
+            or u.fragment or any(ch.isspace() or not ch.isprintable() for ch in text)):
+        return None
+    return text.rstrip("/")
+
+
+def read_token(path: str) -> str | None:
+    """The token in a text file, or None. There is no option for the token itself, because every program of the user can
+    see the options of a running program. A relative path may start at the folder of this script, too."""
+    for folder in ("", os.path.dirname(os.path.abspath(__file__))):
+        try:
+            with open(os.path.join(folder, path), "rb") as f:
+                text = f.read(8193).decode("utf-8-sig").strip()
+        except OSError:
+            continue
+        except ValueError:
+            return None
+        return text if re.fullmatch(r"[\x21-\x7e]{8,8192}", text) else None
+    return None
 
 
 # ---------------- Colors and effects ----------------
@@ -220,6 +263,11 @@ def compute_frame_colors(pkt: dict[str, Any], brightness: float = 1.0, limiter: 
     return scale_rgb(left_c, brightness), scale_rgb(right_c, brightness)
 
 
+def steady_colors(pkt: dict[str, Any], brightness: float) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+    """The colors without flashes, for lights that are slow or store every color they get."""
+    return compute_frame_colors({**pkt, "flash": 0, "jutsu": 0, "bass": 0, "lightning": 0}, brightness)
+
+
 RGB = "tuple[int, int, int]"
 
 
@@ -231,6 +279,7 @@ class Backend:
     name = ""
     RETRY_S = 4.0
     KEEPALIVE_S = 5.0   # an unchanged frame is sent again after this long
+    problem = ""        # why it does not work, for the console and local tools; fixed texts without data of the user
     _last_try = -math.inf
 
     @property
@@ -871,6 +920,245 @@ class SteelSeriesBackend(Backend):
                     pass
 
 
+# ---------------- OpenRazer (Linux) ----------------
+class OpenRazerBackend(Backend):
+    """Razer devices on Linux: OpenRazer's own Python library, which talks to the openrazer-daemon over the session bus.
+
+    Devices with an LED matrix get whole frames, split like OpenRGB matrices. A frame does not change the effect that the
+    daemon remembers for a device, so release() only asks for that effect again. The other devices only know effects, and
+    the driver tells them to store each one. They get the steady color of the eye without flashes, once it has not changed
+    for SETTLE_S, and release() sets the effect that was read before the first color."""
+
+    name = "openrazer"
+    MISSING_S = 10.0    # a device that failed, such as a wireless mouse that sleeps, is left out for this long
+    RESCAN_S = 30.0     # the library lists the devices only once, so a new list is read for devices plugged in later
+    SETTLE_S = 1.0
+    MAX_DEVICES = 64
+    MAX_LEDS = 4096
+    # The LEDs a device without a matrix can have: capability, attribute of fx.misc, side (as on the mice of Razer Chroma)
+    ZONES = (("scroll_static", "scroll_wheel", 0), ("logo_static", "logo", 1), ("left_static", "left", 0),
+             ("right_static", "right", 1), ("backlight_static", "backlight", 0))
+    # Name of an effect in the daemon -> method of the library, how many color values it takes, what follows them
+    EFFECTS = {
+        "none": ("none", 0, ""), "on": ("on", 0, ""), "spectrum": ("spectrum", 0, ""), "static": ("static", 3, ""),
+        "blinking": ("blinking", 3, ""), "pulsate": ("pulsate", 3, ""), "reactive": ("reactive", 3, "speed"),
+        "wave": ("wave", 0, "wave_dir"), "wheel": ("wheel", 0, "wave_dir"),
+        "breathRandom": ("breath_random", 0, ""), "breathMono": ("breath_mono", 0, ""), "breathSingle": ("breath_single", 3, ""),
+        "breathDual": ("breath_dual", 6, ""), "breathTriple": ("breath_triple", 9, ""),
+        "starlightRandom": ("starlight_random", 0, "speed"), "starlightSingle": ("starlight_single", 3, "speed"),
+        "starlightDual": ("starlight_dual", 6, "speed"),
+        "ripple": ("ripple", 3, ""), "rippleRandomColour": ("ripple_random", 0, ""),
+    }
+
+    def __init__(self, brightness: float = 1.0):
+        self._brightness = brightness
+        self._manager: Any = None
+        self._devices: list[dict[str, Any]] = []
+        self._scanned = 0.0
+        self._unusable = False          # the library is broken, so it is not loaded again
+        self._own: dict[str, list] = {}         # serial number -> the effects it had before our first color
+        self._sync = False              # effect sync was on before our first color
+        self._sync_off = False          # ... and is off in this daemon now
+        self._shown: dict[str, tuple] = {}      # serial number -> the colors it has and when they were sent
+        self._missing: dict[str, float] = {}    # serial number -> when it failed
+        self._steady: tuple | None = None
+        self._steady_at = 0.0
+
+    @staticmethod
+    def installed() -> bool:
+        """True on Linux with OpenRazer's Python library. Nothing is loaded or contacted."""
+        if not sys.platform.startswith("linux"):
+            return False
+        try:
+            return importlib.util.find_spec("openrazer") is not None
+        except (ImportError, ValueError):
+            return False
+
+    @staticmethod
+    def _open() -> Any:
+        """A new connection to the daemon. The session bus starts the daemon if it is installed and not running."""
+        from openrazer.client import DeviceManager
+
+        return DeviceManager()
+
+    @property
+    def connected(self) -> bool:
+        return self._manager is not None
+
+    def device_names(self) -> list[str]:
+        return [d["name"] for d in self._devices] if self._manager is not None else []
+
+    def connect(self) -> bool:
+        if self._unusable:
+            return False
+        try:
+            self._missing.clear()
+            self._shown.clear()
+            if self._scan():
+                self.problem = ""
+                return True
+            self.problem = "OpenRazer runs, but it has no device with lighting."
+        except ImportError:
+            self._unusable = True
+            self.problem = "The Python library of OpenRazer cannot be loaded. Install the package python3-openrazer again."
+        except Exception:
+            self.problem = "OpenRazer does not answer. Is openrazer-daemon installed, and are you in the group plugdev?"
+        self._drop()
+        return False
+
+    def _drop(self) -> None:
+        self._manager, self._devices, self._sync_off = None, [], False
+
+    def _scan(self) -> bool:
+        """Reads the list of devices; False if there is none with lighting. Raises an error if the daemon is gone."""
+        manager = self._open()
+        devices = []
+        for dev in list(manager.devices)[:self.MAX_DEVICES]:
+            try:
+                info = self._describe(dev)
+            except Exception:
+                continue
+            if info:
+                devices.append(info)
+        self._manager, self._devices, self._scanned = manager, devices, time.monotonic()
+        self._sync_off = False   # it may be another daemon
+        return bool(devices)
+
+    def _describe(self, dev: Any) -> dict[str, Any] | None:
+        fx = dev.fx
+        info = {"serial": str(dev.serial), "name": printable(str(dev.name)) or "Razer device", "fx": fx, "matrix": None}
+        matrix = fx.advanced
+        if matrix is not None:
+            rows, cols = int(matrix.rows), int(matrix.cols)
+            if rows < 1 or not 1 <= cols <= 256 or rows * cols > self.MAX_LEDS:
+                return None
+            info["matrix"] = matrix
+            info["cells"] = [(r, c, 1 if cols > 1 and (c + 0.5) >= cols / 2 else 0) for r in range(rows) for c in range(cols)]
+            return info
+        zones = [(fx, 0)] if fx.has("static") else []
+        for capability, attr, side in self.ZONES:
+            # "backlight" is another name for the LEDs of fx itself
+            if fx.has(capability) and not (attr == "backlight" and zones and zones[0][0] is fx):
+                zones.append((getattr(fx.misc, attr), side))
+        info["zones"] = zones
+        return info if zones else None
+
+    @staticmethod
+    def _read_effect(fx: Any) -> tuple[str, list[int], int, int]:
+        return str(fx.effect), [int(v) for v in fx.colors][:9], int(fx.speed), int(fx.wave_dir)
+
+    @classmethod
+    def _write_effect(cls, fx: Any, own: tuple[str, list[int], int, int]) -> None:
+        effect, colors, speed, wave_dir = own
+        method, values, more = cls.EFFECTS.get(effect, cls.EFFECTS["spectrum"])
+        try:   # an effect that the device does not have: False up to version 3.11, an error since 3.12
+            done = getattr(fx, method)(*colors[:values], *([speed] if more == "speed" else [wave_dir] if more else []))
+        except Exception:
+            done = False
+        if done is False:
+            fx.spectrum()   # the daemon does the same with an effect it cannot restore
+
+    def _take(self, dev: dict[str, Any]) -> None:
+        """Before the first color of a device: remembers its effects once. After a restart of the daemon it may already
+        show our color, so what was read first stays."""
+        if not self._sync_off:
+            # With effect sync the daemon would repeat every change on all other devices
+            if self._manager.sync_effects:
+                self._sync = True
+                self._manager.sync_effects = False
+            self._sync_off = True
+        if dev["serial"] in self._own:
+            return
+        if dev["matrix"] is None:
+            self._own[dev["serial"]] = [self._read_effect(zone) for zone, _ in dev["zones"]]
+            return
+        own = []
+        try:
+            effect = self._read_effect(dev["fx"])
+            if effect[0].startswith("ripple"):   # drawn by the daemon itself, which does not start it again on its own
+                own.append(effect)
+        except Exception:
+            pass   # mice with a matrix have no effect for the device as a whole; the daemon knows those of their LEDs
+        self._own[dev["serial"]] = own
+
+    @staticmethod
+    def _draw(dev: dict[str, Any], frame: tuple[RGB, RGB]) -> None:
+        matrix = dev["matrix"]
+        if matrix is None:
+            for zone, side in dev["zones"]:
+                zone.static(*frame[side])
+            return
+        for row, col, side in dev["cells"]:
+            matrix.matrix[row, col] = frame[side]
+        matrix.draw()
+
+    def send(self, left_rgb: RGB, right_rgb: RGB, pkt: dict[str, Any]) -> bool:
+        now = time.monotonic()
+        try:
+            if now - self._scanned > self.RESCAN_S and not self._scan():
+                self._drop()
+                return False
+        except Exception:
+            self._drop()
+            return False
+        steady = steady_colors(pkt, self._brightness)
+        if steady != self._steady:
+            self._steady, self._steady_at = steady, now
+        settled = now - self._steady_at >= self.SETTLE_S
+        for dev in self._devices:
+            serial = dev["serial"]
+            shown, sent_at = self._shown.get(serial, (None, 0.0))
+            if dev["matrix"] is not None:
+                frame = (left_rgb, right_rgb)
+                due = frame != shown or now - sent_at >= self.KEEPALIVE_S
+            else:
+                frame = steady
+                due = settled and frame != shown
+            if not due or now - self._missing.get(serial, -math.inf) < self.MISSING_S:
+                continue
+            try:
+                self._take(dev)
+                self._draw(dev, frame)
+                self._shown[serial] = (frame, now)
+                self._missing.pop(serial, None)
+            except Exception:
+                self._missing[serial] = now
+                self._shown.pop(serial, None)
+        if all(d["serial"] in self._missing for d in self._devices):
+            self._drop()   # the daemon ended or was restarted: connect again
+            return False
+        return True
+
+    def release(self) -> None:
+        if not self._own and not self._sync:
+            self._drop()   # the next color reads the list of devices again
+            return
+        try:
+            self._scan()   # after a restart of the daemon the old connection is dead, and the last color may be older than that
+        except Exception:
+            pass
+        for dev in self._devices:
+            own = self._own.get(dev["serial"])
+            if own is None:
+                continue
+            try:
+                if dev["matrix"] is not None:
+                    dev["matrix"].restore()
+                for zone, effect in zip([dev["fx"]] if dev["matrix"] is not None else [z for z, _ in dev["zones"]], own):
+                    self._write_effect(zone, effect)
+            except Exception:
+                pass
+        if self._sync and self._manager is not None:
+            try:
+                self._manager.sync_effects = True
+            except Exception:
+                pass
+        self._own.clear()
+        self._shown.clear()
+        self._sync = False
+        self._drop()
+
+
 # ---------------- WLED (JSON API) ----------------
 class WLEDBackend(Backend):
     """WLED JSON API client for a device on the local network (set with --wled). Its state is read before the first color
@@ -928,6 +1216,189 @@ class WLEDBackend(Backend):
         if isinstance(seg, list) and seg and isinstance(seg[0], dict) and "col" in seg[0]:
             back["seg"] = [{"id": seg[0].get("id", 0), "col": seg[0]["col"]}]
         self._post(back)
+
+
+class JsonServiceBackend(Backend):
+    """A program with a JSON interface at an address the user typed, and a token if it wants one."""
+
+    title = ""
+    TOKEN_KIND = "Bearer"
+
+    def __init__(self, base_url: str, token: str = "", brightness: float = 1.0):
+        # Only plain HTTP: a certificate is made out to the name
+        self._base, self._host = via_ipv4_loopback(base_url) if base_url.startswith("http://") else (base_url, None)
+        self._auth = f"{self.TOKEN_KIND} {token}" if token else None
+        self._brightness = brightness
+        self._up = False
+
+    @property
+    def connected(self) -> bool:
+        return self._up
+
+    def _call(self, path: str, obj: dict[str, Any] | None = None, timeout: float = 1.0) -> bytes:
+        body = None if obj is None else json.dumps(obj, separators=(",", ":")).encode("utf-8")
+        return http_call(self._base + path, "GET" if obj is None else "POST", body, timeout=timeout, host=self._host, auth=self._auth)
+
+    def _failed(self, exc: Exception) -> None:
+        self._up = False
+        code = exc.code if isinstance(exc, urllib.error.HTTPError) else 0
+        self.problem = (f"{self.title} refuses the token." if code in (401, 403) else
+                        f"{self.title} answers with HTTP status {code}." if code else
+                        f"{self.title} does not answer as expected. Check the address.")
+
+
+# ---------------- Hyperion and HyperHDR (JSON API) ----------------
+def two_color_png(left_rgb: RGB, right_rgb: RGB, width: int = 32, height: int = 18) -> bytes:
+    """A small PNG with the left color on its left half and the right color on its right half."""
+    row = b"\0" + bytes(left_rgb) * (width // 2) + bytes(right_rgb) * (width - width // 2)
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(row * height)) + chunk(b"IEND", b""))
+
+
+class HyperionBackend(JsonServiceBackend):
+    """JSON API client for Hyperion.ng and HyperHDR, the ambient light behind a screen (set with --hyperion).
+
+    Both show the source with the lowest priority number. The colors are one more source: release() removes it and the
+    source that was shown before comes back. If the bridge ends without release(), the source ends after DURATION_MS."""
+
+    name = "hyperion"
+    title = "Hyperion"
+    TOKEN_KIND = "token"
+    PRIORITY = 60        # 2..99 is meant for remote control; the apps use 50, so a color picked in one of them wins
+    DURATION_MS = 15000
+
+    def __init__(self, base_url: str, token: str = "", brightness: float = 1.0):
+        super().__init__(base_url, token, brightness)
+        self._held = False
+        self._last: tuple | None = None
+        self._last_at = 0.0
+
+    def connect(self) -> bool:
+        self._last = None
+        return True   # the first color shows whether it answers
+
+    def _command(self, obj: dict[str, Any], timeout: float = 1.0) -> None:
+        reply = json.loads(self._call("/json-rpc", {**obj, "priority": self.PRIORITY}, timeout))
+        if not isinstance(reply, dict) or reply.get("success") is not True:   # errors come with HTTP status 200
+            refused = isinstance(reply, dict) and reply.get("error") == "No Authorization"
+            raise PermissionError if refused else ValueError
+
+    def send(self, left_rgb: RGB, right_rgb: RGB, pkt: dict[str, Any]) -> bool:
+        now, frame = time.monotonic(), (left_rgb, right_rgb)
+        if frame == self._last and now - self._last_at < self.KEEPALIVE_S:
+            return True
+        source: dict[str, Any] = {"command": "color", "color": list(left_rgb)}
+        if left_rgb != right_rgb:   # Hyperion knows where each LED is, so an image splits them by their place
+            source = {"command": "image", "format": "auto", "imagedata": base64.b64encode(two_color_png(*frame)).decode("ascii")}
+        self._held = True   # even if the answer gets lost
+        try:
+            self._command({**source, "duration": self.DURATION_MS, "origin": "Dojutsu Studio"})
+        except PermissionError:
+            self._up = False
+            self.problem = "Hyperion wants a token (--hyperion-token-file)." if self._auth is None else "Hyperion refuses the token."
+            return False
+        except Exception as exc:
+            self._failed(exc)
+            return False
+        self._up, self.problem = True, ""
+        self._last, self._last_at = frame, now
+        return True
+
+    def release(self) -> None:
+        held, self._held, self._up = self._held, False, False
+        if held:
+            try:
+                self._command({"command": "clear"})
+            except Exception:
+                pass
+
+
+# ---------------- Home Assistant (REST API) ----------------
+class HomeAssistantBackend(JsonServiceBackend):
+    """REST API client for the lamps of a Home Assistant (set with --home-assistant, --ha-lights and --ha-token-file).
+
+    The first half of the lamps shows the left eye and the second half the right eye. Lamps in a room are slow, so they get
+    the steady color without flashes, at most once in GAP_S. Their state is read before the first color, and release()
+    applies it again as a scene."""
+
+    name = "homeassistant"
+    title = "Home Assistant"
+    GAP_S = 1.0
+    MAX_LIGHTS = 32
+    LIGHT_ID = re.compile(r"light\.[a-z0-9_]{1,120}")
+    KEPT = ("brightness", "effect", "color_mode", "hs_color", "rgb_color", "rgbw_color", "rgbww_color", "xy_color", "color_temp_kelvin")
+
+    def __init__(self, base_url: str, token: str, lights: list[str], brightness: float = 1.0):
+        super().__init__(base_url, token, brightness)
+        self._lights = lights
+        self._sides: tuple[list[str], list[str]] = ([], [])   # the lamps that are there
+        self._saved: dict[str, dict[str, Any]] = {}           # lamp -> its state before our first color
+        self._last: list[RGB | None] = [None, None]
+        self._last_at = -math.inf
+
+    @classmethod
+    def light_list(cls, text: str) -> list[str] | None:
+        """The names of lamps from the command line, or None if one of them is not the name of a light entity."""
+        lights = list(dict.fromkeys(x.strip() for x in text.split(",") if x.strip()))
+        return lights if 0 < len(lights) <= cls.MAX_LIGHTS and all(cls.LIGHT_ID.fullmatch(x) for x in lights) else None
+
+    def _read(self, light: str) -> dict[str, Any] | None:
+        """The state of a lamp for scene.apply, or None if there is no such lamp or it is out of reach."""
+        try:
+            info = json.loads(self._call(f"/api/states/{light}"))
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            raise
+        if info["state"] not in ("on", "off"):
+            return None
+        return {"state": info["state"], **{k: v for k, v in info["attributes"].items() if k in self.KEPT and v is not None}}
+
+    def connect(self) -> bool:
+        try:
+            now = {light: self._read(light) for light in self._lights}
+        except Exception as exc:
+            self._failed(exc)
+            return False
+        there = [light for light in self._lights if now[light] is not None]
+        if not there:
+            self.problem = "Home Assistant has none of the lamps in --ha-lights, or they are out of reach."
+            return False
+        for light in there:
+            self._saved.setdefault(light, now[light])   # after an interruption the lamps still show our colors
+        half = (len(self._lights) + 1) // 2
+        self._sides = ([x for x in there if x in self._lights[:half]], [x for x in there if x in self._lights[half:]])
+        self._last, self._up, self.problem = [None, None], True, ""
+        return True
+
+    def send(self, left_rgb: RGB, right_rgb: RGB, pkt: dict[str, Any]) -> bool:
+        now, steady = time.monotonic(), steady_colors(pkt, self._brightness)
+        if list(steady) == self._last or now - self._last_at < self.GAP_S:
+            return True
+        self._last_at = now
+        try:
+            for side, lights in enumerate(self._sides):
+                color, level = steady[side], max(steady[side])
+                if lights and color != self._last[side]:
+                    self._call("/api/services/light/turn_on", {
+                        "entity_id": lights, "brightness": max(1, level), "transition": 1,
+                        "rgb_color": [round(v * 255 / level) for v in color] if level else [255, 255, 255]}, timeout=3.0)
+                self._last[side] = color
+        except Exception as exc:
+            self._failed(exc)
+            return False
+        return True
+
+    def release(self) -> None:
+        saved, self._saved, self._up = self._saved, {}, False
+        if saved:
+            try:
+                self._call("/api/services/scene/apply", {"entities": saved, "transition": 1}, timeout=3.0)
+            except Exception:
+                pass
 
 
 class DeviceWorker:
@@ -1027,17 +1498,24 @@ class RGBBridgeState:
         self.openrgb = OpenRGBBackend(args.openrgb_host, args.openrgb_port) if b in ("auto", "openrgb") else None
         self.razer = RazerChromaBackend() if b in ("auto", "razer") else None
         self.steelseries = SteelSeriesBackend() if b in ("auto", "steelseries") else None
+        self.openrazer = OpenRazerBackend(self.brightness) if b == "openrazer" or b == "auto" and OpenRazerBackend.installed() else None
         self.wled = WLEDBackend(args.wled) if args.wled else None
-        # auto: OpenRGB alone if its SDK server runs, because it drives the devices of all brands; otherwise Razer Synapse
-        # and SteelSeries GG, every one that runs, because they drive different devices. All of them are looked for as long
-        # as colors arrive, so they can be opened and closed in any order.
+        self.hyperion = HyperionBackend(args.hyperion, args.hyperion_token) if args.hyperion else None
+        self.homeassistant = (HomeAssistantBackend(args.home_assistant, args.ha_token, args.ha_lights, self.brightness)
+                              if args.home_assistant else None)
+        # auto: OpenRGB alone if its SDK server runs, because it drives the devices of all brands; otherwise Razer Synapse,
+        # SteelSeries GG and OpenRazer, every one that runs, because they drive different devices. All of them are looked
+        # for as long as colors arrive, so they can be opened and closed in any order. The others have an address from the
+        # command line and are always used.
         self._openrgb_tried = threading.Event()
         if not self.openrgb:
             self._openrgb_tried.set()
-        self._backends = [x for x in (self.openrgb, self.razer, self.steelseries, self.wled) if x]
+        self._vendor = [x for x in (self.razer, self.steelseries, self.openrazer) if x]
+        self._backends = [x for x in (self.openrgb, *self._vendor, self.wled, self.hyperion, self.homeassistant) if x]
+        self._told: set[str] = set()   # problems that were printed
         self._workers = [DeviceWorker(x.name, self._updater(x), x.hand_back, x.close) for x in self._backends]
         # The console has its own thread too: selecting text in a console window stops programs that write to it
-        if not args.quiet and (args.preview or b == "preview" or b == "auto"):
+        if not args.quiet and (args.preview or b in ("preview", "auto", "openrazer") or self.hyperion or self.homeassistant):
             self._workers.append(DeviceWorker("console", self._print_frame, lambda: None, lambda: None))
         self._watch = threading.Thread(target=self._watch_idle, name="dojutsu-rgb-watch", daemon=True)
         self._watch.start()
@@ -1050,7 +1528,7 @@ class RGBBridgeState:
                 finally:
                     self._openrgb_tried.set()
             return update
-        if backend is self.wled:
+        if backend not in self._vendor:
             return backend.update
 
         def update_vendor(*frame: Any) -> bool:
@@ -1063,9 +1541,8 @@ class RGBBridgeState:
 
     @property
     def backend_name(self) -> str:
-        on = [b.name for b in self._backends if b.connected]
-        if self.openrgb and self.openrgb.connected:
-            on = [n for n in on if n in ("openrgb", "wled")]
+        alone = self.openrgb is not None and self.openrgb.connected
+        on = [b.name for b in self._backends if b.connected and not (alone and b in self._vendor)]
         return " + ".join(on) or (f"{self.args.backend} (waiting)" if self._backends else "preview")
 
     def _state(self) -> str:
@@ -1132,8 +1609,21 @@ class RGBBridgeState:
                         self._let_go()
             last = now
 
+    def _problems(self) -> list[str]:
+        alone = self.openrgb is not None and self.openrgb.connected
+        return [b.problem for b in self._backends if b.problem and not (alone and b in self._vendor)]
+
     def _print_frame(self, left_rgb: RGB, right_rgb: RGB, pkt: dict[str, Any]) -> bool:
-        if sys.stdout is None or not (self.args.preview or not any(b.connected for b in self._backends)):
+        if sys.stdout is None:
+            return False
+        try:
+            for text in self._problems():
+                if text not in self._told:
+                    self._told.add(text)
+                    sys.stdout.write(f"\n[DOJUTSU RGB] {text}\n")
+        except (OSError, ValueError):
+            pass
+        if not (self.args.preview or not any(b.connected for b in self._backends)):
             return False
         lr, lg, lb = left_rgb
         rr, rg, rb = right_rgb
@@ -1151,7 +1641,8 @@ class RGBBridgeState:
             return {
                 "ok": True,
                 "backend": self.backend_name,
-                "devices": self.openrgb.device_names() if self.openrgb else [],
+                "devices": [name for b in (self.openrgb, self.openrazer) if b for name in b.device_names()],
+                "problems": self._problems(),
                 "packets": self.packets,
                 "droppedStale": self.dropped_stale,
                 "lastEye": self.last_eye,
@@ -1448,9 +1939,19 @@ def stop_bridge(port: int) -> bool:
     return True
 
 
+def stop_on_signals(stop: Callable[[], None]) -> None:
+    """Linux and macOS: kill, the end of a session and a closed terminal stop the server the way Ctrl+C does. Python would
+    end at once and leave the lights as they are. See on_console_close for Windows."""
+    if os.name == "nt":
+        return
+    for num in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(num) is not signal.SIG_IGN:   # nohup
+            signal.signal(num, lambda *_: stop())
+
+
 def set_autostart(on: bool, port: int) -> int:
     if os.name != "nt":
-        print("[DOJUTSU RGB] --autostart is only available on Windows.", file=sys.stderr)
+        print("[DOJUTSU RGB] --autostart is only available on Windows. README-RGB.md shows how to do it on Linux.", file=sys.stderr)
         return 2
     import winreg
 
@@ -1474,13 +1975,22 @@ def set_autostart(on: bool, port: int) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Dojutsu Studio Local RGB Keyboard/LED Bridge")
     ap.add_argument("--port", type=int, default=17420, help="Local HTTP bridge port (default: 17420)")
-    ap.add_argument("--backend", choices=["auto", "openrgb", "razer", "steelseries", "preview"], default="auto",
-                    help="auto (default): OpenRGB if its SDK server is running, otherwise Razer Chroma (Synapse) and "
-                         "SteelSeries GG (GameSense), every one that is running. steelseries reads the GameSense "
-                         "address from SteelSeries GG's coreProps.json. preview: console only")
+    ap.add_argument("--backend", choices=["auto", "openrgb", "razer", "steelseries", "openrazer", "preview"], default="auto",
+                    help="auto (default): OpenRGB if its SDK server is running, otherwise Razer Chroma (Synapse), "
+                         "SteelSeries GG (GameSense) and OpenRazer (Linux), every one that is running. steelseries reads the "
+                         "GameSense address from SteelSeries GG's coreProps.json. preview: console only")
     ap.add_argument("--openrgb-host", default="127.0.0.1", help="OpenRGB SDK host (default: 127.0.0.1)")
     ap.add_argument("--openrgb-port", type=int, default=6742, help="OpenRGB SDK port (default: 6742)")
     ap.add_argument("--wled", default="", help="Optional local WLED URL (e.g. http://192.168.1.50)")
+    ap.add_argument("--hyperion", default="", metavar="URL",
+                    help="Also send the colors to Hyperion or HyperHDR, the ambient light behind a screen (e.g. http://127.0.0.1:8090)")
+    ap.add_argument("--hyperion-token-file", default="", metavar="FILE",
+                    help="Text file with a Hyperion API token, if its settings ask for one")
+    ap.add_argument("--home-assistant", default="", metavar="URL",
+                    help="Also set lamps of a Home Assistant (e.g. http://192.168.1.60:8123); needs the next two options")
+    ap.add_argument("--ha-lights", default="", metavar="LIGHTS",
+                    help="The lamps, e.g. light.desk,light.shelf; the first half shows the left eye, the second half the right eye")
+    ap.add_argument("--ha-token-file", default="", metavar="FILE", help="Text file with a long-lived access token of Home Assistant")
     ap.add_argument("--brightness", type=float, default=1.0, help="Global LED brightness 0.05..1.0")
     ap.add_argument("--preview", action="store_true", help="Also print live ANSI color preview in console")
     ap.add_argument("--quiet", action="store_true", help="Suppress console output")
@@ -1495,14 +2005,27 @@ def main() -> int:
     args = ap.parse_args()
     if not 1 <= args.port <= 65535:
         ap.error("--port must be 1..65535")
-    if args.wled:
-        try:
-            wu = urllib.parse.urlsplit(args.wled)
-            wled_ok = wu.scheme in ("http", "https") and bool(wu.hostname) and (wu.port or 0) >= 0  # .port checks it
-        except ValueError:
-            wled_ok = False
-        if not wled_ok:
-            ap.error("--wled must be an http:// or https:// address, e.g. http://192.168.1.50")
+    if args.wled and not device_url(args.wled):
+        ap.error("--wled must be an http:// or https:// address, e.g. http://192.168.1.50")
+    if args.hyperion and not device_url(args.hyperion):
+        ap.error("--hyperion must be an http:// or https:// address, e.g. http://127.0.0.1:8090")
+    if args.home_assistant and not device_url(args.home_assistant):
+        ap.error("--home-assistant must be an http:// or https:// address, e.g. http://192.168.1.60:8123")
+    args.hyperion, args.home_assistant = device_url(args.hyperion) or "", device_url(args.home_assistant) or ""
+    args.hyperion_token = args.ha_token = ""
+    if args.hyperion and args.hyperion_token_file:
+        args.hyperion_token = read_token(args.hyperion_token_file)
+        if not args.hyperion_token:
+            ap.error("--hyperion-token-file must be a text file that contains only the token")
+    if args.home_assistant:
+        args.ha_lights = HomeAssistantBackend.light_list(args.ha_lights)
+        if not args.ha_lights:
+            ap.error(f"--home-assistant needs --ha-lights with 1 to {HomeAssistantBackend.MAX_LIGHTS} lamps, e.g. light.desk,light.shelf")
+        args.ha_token = read_token(args.ha_token_file) if args.ha_token_file else None
+        if not args.ha_token:
+            ap.error("--home-assistant needs --ha-token-file, a text file that contains only a long-lived access token")
+    if args.backend == "openrazer" and not args.stop and not OpenRazerBackend.installed():
+        ap.error("--backend openrazer needs Linux and the Python library of OpenRazer (package python3-openrazer)")
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(errors="replace")   # never crash on characters the console can't show
@@ -1536,12 +2059,17 @@ def main() -> int:
         print(f"[DOJUTSU RGB] {msg}", file=sys.stderr)
         return 2
     close_hook = on_console_close(state.close)   # kept referenced while the server runs
+    stop_on_signals(quit_later)
 
     if not args.quiet:
         print(f"=== Dojutsu RGB Bridge listening on http://127.0.0.1:{args.port}/rgb ===")
         print(f"  Backend : {args.backend}")
         if args.wled:
             print(f"  WLED    : {args.wled}")
+        if args.hyperion:
+            print(f"  Hyperion: {args.hyperion}")
+        if args.home_assistant:
+            print(f"  Home Assistant: {args.home_assistant} ({', '.join(args.ha_lights)})")
         print("  Turn on 'RGB keyboard / LED sync' in the Studio (CONFIG button) or in Lively / Wallpaper Engine.")
         print("  Press Ctrl+C to stop.\n")
 
@@ -1553,8 +2081,11 @@ def main() -> int:
         httpd.shutdown()
         httpd.server_close()
         state.close()
-        if not args.quiet:
-            print("\n[DOJUTSU RGB] Bridge stopped.")
+        try:
+            if not args.quiet:
+                print("\n[DOJUTSU RGB] Bridge stopped.")
+        except OSError:   # the terminal was closed
+            pass
     return 0
 
 
