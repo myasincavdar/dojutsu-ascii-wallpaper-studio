@@ -560,8 +560,8 @@ def store_description(host: str, reactive: bool = False) -> str:
     paras.append(
         "Animated anime eyes drawn live in ASCII characters with WebGL2: the Sharingan, Mangekyo, Rinnegan, Byakugan "
         "and other dojutsu from Naruto and Boruto, plus eyes from Jujutsu Kaisen, Bleach, Code Geass, Hunter x Hunter, "
-        "Tokyo Ghoul, Chainsaw Man and Attack on Titan. Each eye has its own pattern, colors and movement: it looks "
-        "around, blinks, and its pattern turns.")
+        "Tokyo Ghoul, Chainsaw Man and Attack on Titan. Each eye has its own pattern, colors and movement: it "
+        "follows the mouse, blinks, and its pattern turns.")
     panel = "Lively's Customise panel" if lively else "Wallpaper Engine's properties"
     extras = "a desktop clock, the playing track, a day eye and a night eye" if lively else         "a desktop clock, a day eye and a night eye"
     if reactive:
