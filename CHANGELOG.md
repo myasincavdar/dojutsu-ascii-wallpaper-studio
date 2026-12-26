@@ -35,6 +35,8 @@ are off or at full quality by default, so the wallpaper looks and runs as before
   shader was prepared. The eye now keeps moving, and the jutsu starts when it is ready. Changing the eye before that
   cancels it.
 - An empty frame next to *FPS limit* in the Studio is gone.
+- The eye no longer blinks while a jutsu runs. A double blink together with the light of a jutsu could flash more than
+  three times in a second.
 - The Windows start files and the RGB bridge now say what to do when they are started from inside the ZIP. Before, they
   asked for files or for Python that the extracted ZIP already has.
 

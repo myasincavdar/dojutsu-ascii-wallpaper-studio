@@ -14808,10 +14808,11 @@ function update(dt){
     S.lightning = 0;
   }
 
-  if(t > S.nextBlink && S.blinkT < 0){ S.blinkT = t; S.dbl = Math.random() < (beh === 'itachi' ? 0.08 : 0.18); }
+  // No blink while a jutsu runs: together with the light of the jutsu it could flash more than three times a second
+  if(t > S.nextBlink && S.blinkT < 0 && !(S.jutsu > 0)){ S.blinkT = t; S.dbl = Math.random() < (beh === 'itachi' ? 0.08 : 0.18); }
   if(S.blinkT >= 0){ const u = t - S.blinkT, dur = beh === 'itachi' ? 0.44 : 0.34;
     if(u < 0.12) S.blink = u / 0.12; else if(u < dur) S.blink = 1 - (u - 0.12) / (dur - 0.12); else { S.blink = 0;
-      if(S.dbl){ S.dbl = false; S.blinkT = t + 0.08; } else { S.blinkT = -1; S.nextBlink = t + (beh === 'hypnotic' ? rnd(9, 16) : (beh === 'itachi' ? rnd(4.5, 9) : rnd(3, 7.5))); } }
+      if(S.dbl && !(S.jutsu > 0)){ S.dbl = false; S.blinkT = t + 0.08; } else { S.blinkT = -1; S.nextBlink = t + (beh === 'hypnotic' ? rnd(9, 16) : (beh === 'itachi' ? rnd(4.5, 9) : rnd(3, 7.5))); } }
     S.blink = S.blink * S.blink * (3 - 2 * S.blink);
   }
 

@@ -2850,7 +2850,12 @@ def run_runtime_checks() -> list[str]:
               window.dispatchEvent(new PointerEvent('pointermove', {clientX: 200, clientY: 100})); while(frames === was && window.__now < at + 500) run(VS / 1000, 5), frames += was; out.woke = Math.round(window.__now - at); out.awake = run(1.5, 5).fps;
               // The wallpaper's clock keeps up with real time at the lowest rate
               D.applyConfig({calmFps: 5}); run(3, 5); const t0 = S.t; out.slowest = run(4, 5).fps; out.clock = (S.t - t0) / 4;
-              D.applyConfig({sleepMode: true, sleepSeconds: 15}); run(17, 5); out.asleep = [S.asleep, run(4, 5).fps]; D.applyConfig({sleepMode: false}); run(1, 5);
+              D.applyConfig({sleepMode: true, sleepSeconds: 15}); run(17, 5); out.asleep = [S.asleep, run(4, 5).fps]; D.applyConfig({sleepMode: false, calmFps: 0}); run(1, 5);
+              // The eye does not blink during a jutsu (flashing light), only afterwards; a blink that has begun ends without a second one
+              const blinks = (sec) => { let n = 0, shut = false; for(const end = window.__now + sec * 1000; window.__now < end;){ run(VS / 1000, 5); const b = S.blink > 0.5; if(b && !shut) n++; shut = b; } return n; };
+              const jutsu = () => { S.jutsuType = 19; S.jutsuWait = 0; S.jutsu = 1; S.jutsuUntil = S.t + 4; };
+              S.blinkT = -1; S.nextBlink = S.t + 0.5; jutsu(); out.blinks = [blinks(3.9)]; out.blinks.push(blinks(3) > 0);
+              S.blinkT = S.t; S.dbl = true; jutsu(); out.blinks.push(blinks(3.9));
               D._setPaused(true); window.__fake = false; NOOP.forEach(k => { proto[k] = saved[k]; }); D.applyConfig({calmFps: 0, jutsuOn: true}); D._setPaused(false);
               return out;
             }""")
@@ -2865,6 +2870,7 @@ def run_runtime_checks() -> list[str]:
             assert auto["moved"] >= 58 and 19 <= auto["calm"] <= 21 and auto["woke"] <= 35 and auto["awake"] >= 58, f"Calm FPS: {auto}"
             assert auto["slowest"] == 5 and abs(auto["clock"] - 1) < 0.06, f"At 5 FPS the animation must not run slower: {auto}"
             assert auto["asleep"] == [True, 5], f"Sleep mode must not raise a lower calm rate: {auto}"
+            assert auto["blinks"] == [0, True, 1], f"The eye must not blink during a jutsu: {auto}"
             # A jutsu whose shader is not ready: the page goes on drawing, a change of the eye or a broken shader ends the wait
             np_.goto(studio_url + "?eye=itachi-ms", wait_until="domcontentloaded")
             np_.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
@@ -2886,7 +2892,7 @@ def run_runtime_checks() -> list[str]:
             nctx.close()
             assert not nerrors, "Runtime errors in the performance tests:\n" + "\n".join(nerrors)
             notes.append(f"PERFORMANCE OK: same layout at 50 % | profiles | slow graphics card {steady['fps']} FPS at {round(steady['scale'] * 100)} %, back to 100 % | busy CPU keeps 100 % | "
-                         f"next casts {', '.join(str(round(c[1] * 100)) for c in casts)} % | calm {auto['calm']} FPS, awake after {auto['woke']} ms | battery | a jutsu waits for its shader without a pause")
+                         f"next casts {', '.join(str(round(c[1] * 100)) for c in casts)} % | calm {auto['calm']} FPS, awake after {auto['woke']} ms | battery | a jutsu waits for its shader without a pause | no blink during a jutsu")
 
             # ---- Test F: gallery.html ----
             gctx = browser.new_context(viewport={"width": 1280, "height": 800})
