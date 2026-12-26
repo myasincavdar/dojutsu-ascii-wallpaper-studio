@@ -26,6 +26,7 @@ set "STUDIO=%~dp0..\dojutsu-studio\index.html"
 if not exist "%STUDIO%" set "STUDIO=%~dp0index.html"
 if not exist "%STUDIO%" (
   echo Could not find dojutsu-studio\index.html - keep the project folder structure intact.
+  echo If you started this file from inside the ZIP, extract the whole ZIP first and start it from the extracted folder.
   pause
   exit /b 1
 )

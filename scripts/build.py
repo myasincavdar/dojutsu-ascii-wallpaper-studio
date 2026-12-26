@@ -120,6 +120,10 @@ WE_CONDITIONS = {
     "sleepSeconds": "sleepMode.value == true",
     "audioSens": "audioReactive.value == true",
     "rgbBrightness": "rgbSync.value == true",
+    "fps": "perfProfile.value == 0",
+    "renderScale": "perfProfile.value == 0",
+    "autoScale": "perfProfile.value == 0",
+    "calmFps": "perfProfile.value == 0",
 }
 
 # Wallpaper Engine shows no help text, so a label says what it needs to: its own FPS setting is the upper limit
@@ -235,6 +239,12 @@ ATMOSPHERE_LABELS = {
     "bloodmoon": "Crimson Tsukuyomi Moon",
     "embers": "Ember & Ash Storm",
     "none": "None (Pure Black)",
+}
+PERF_LABELS = {
+    "custom": "Own settings (Default)",
+    "saver": "Power saver",
+    "balanced": "Balanced",
+    "quality": "Best quality",
 }
 POSITION_LABELS = {
     "top-center": "Top center",
@@ -487,6 +497,7 @@ def parse_index_html() -> dict:
         "lively_behaviors": parse_js_array(html, "LIVELY_BEHAVIORS"),
         "lively_atmos": parse_js_array(html, "LIVELY_ATMOS"),
         "lively_positions": parse_js_array(html, "LIVELY_POSITIONS"),
+        "lively_perf_profiles": parse_js_array(html, "LIVELY_PERF_PROFILES"),
         "lively_jutsu_overrides": parse_js_array(html, "LIVELY_JUTSU_OVERRIDES", numeric=True),
     }
 
@@ -522,6 +533,12 @@ def build_config_json(data: dict) -> dict:
             "eyeGap": "25..75 spacing (%) between the eyes in dualEye mode (48 = default; higher for ultrawide/dual monitor)",
             "rgbBrightness": "10..100 brightness (%) of the RGB sync",
             "audioSens": "25..200 sensitivity (%) of the audio reaction (100 = default); the volume does not matter",
+            "fps": "10..144 frames per second at most",
+            "perfProfile": "custom | saver | balanced | quality; a profile sets fps, renderScale, autoScale and calmFps together, custom uses the values below",
+            "renderScale": "50..100 resolution (%) at which the picture is drawn; the layout stays the same",
+            "autoScale": "true = lower the resolution only while the graphics card cannot keep up",
+            "calmFps": "0 = off, 5..30 frames per second while the mouse has not moved for 2 seconds and no jutsu runs",
+            "batterySaver": "true = use the profile saver while the PC runs on battery",
             "sleepMode": "Auto-close eye and drop to 12 FPS after sleepSeconds of mouse inactivity",
             "availableEyes": [e["id"] for e in data["eyes"]],
             "availableThemes": [t["id"] for t in data["themes"]],
@@ -612,6 +629,7 @@ def check_property_defaults(data: dict, props: dict) -> None:
         "jutsuOverride": data["lively_jutsu_overrides"],
         "secondEye": data["lively_second_eyes"],
         "theme": [t["id"] for t in data["themes"]],
+        "perfProfile": data["lively_perf_profiles"],
     }
     for key, spec in props.items():
         if key not in d:
@@ -871,7 +889,18 @@ def build_lively_properties(data: dict) -> dict:
         },
         "rgbBrightness": {"type": "slider", "text": "RGB brightness (%)", "help": "Brightness of the keyboard, mouse and LED colors", "value": 100, "min": 10, "max": 100, "step": 5},
         "density": {"type": "slider", "text": "Character size", "help": "Smaller means more characters and finer detail", "value": 12, "min": 8, "max": 20, "step": 1},
-        "fps": {"type": "slider", "text": "FPS limit", "help": "60 is the smoothest; 30 or lower saves power", "value": 60, "min": 15, "max": 60, "step": 1},
+        "perfProfile": {
+            "type": "dropdown",
+            "text": "Performance profile",
+            "help": "A profile sets the four settings below. Own settings uses their values.",
+            "value": 0,
+            "items": [PERF_LABELS[p] for p in data["lively_perf_profiles"]],
+        },
+        "fps": {"type": "slider", "text": "FPS limit", "help": "30 or lower saves power; more than 60 needs a monitor with a higher refresh rate", "value": 60, "min": 15, "max": 144, "step": 1},
+        "renderScale": {"type": "slider", "text": "Resolution (%)", "help": "Lower values need much less graphics power and make the characters softer", "value": 100, "min": 50, "max": 100, "step": 5},
+        "autoScale": {"type": "checkbox", "text": "Automatic resolution", "help": "Lowers the resolution only while the graphics card cannot keep up, for example during a heavy jutsu (off by default)", "value": False},
+        "calmFps": {"type": "slider", "text": "Calm FPS (0 = off)", "help": "Fewer frames while the mouse has not moved for 2 seconds and no jutsu runs", "value": 0, "min": 0, "max": 30, "step": 5},
+        "batterySaver": {"type": "checkbox", "text": "Power saver on battery", "help": "Uses the profile Power saver while the PC runs on battery (off by default)", "value": False},
         "glow": {"type": "slider", "text": "Glow", "help": "Soft glow behind the characters", "value": 65, "min": 0, "max": 100, "step": 1},
         "spinSpeed": {"type": "slider", "text": "Spin speed %", "help": "Rotation speed of the pattern (0 = still)", "value": 100, "min": 0, "max": 200, "step": 5},
         "autoEvolve": {"type": "checkbox", "text": "Auto-evolve when idle", "help": "Move to the next eye on its own while the mouse is idle", "value": False},

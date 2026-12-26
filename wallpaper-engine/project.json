@@ -1179,19 +1179,81 @@
         "fraction": false,
         "editable": true
       },
-      "fps": {
+      "perfProfile": {
         "order": 139,
+        "text": "Performance profile",
+        "type": "combo",
+        "value": 0,
+        "options": [
+          {
+            "label": "Own settings (Default)",
+            "value": 0
+          },
+          {
+            "label": "Power saver",
+            "value": 1
+          },
+          {
+            "label": "Balanced",
+            "value": 2
+          },
+          {
+            "label": "Best quality",
+            "value": 3
+          }
+        ]
+      },
+      "fps": {
+        "order": 140,
         "text": "FPS limit (up to Wallpaper Engine's FPS)",
         "type": "slider",
         "value": 60,
         "min": 15,
-        "max": 60,
+        "max": 144,
         "step": 1,
         "fraction": false,
-        "editable": true
+        "editable": true,
+        "condition": "perfProfile.value == 0"
+      },
+      "renderScale": {
+        "order": 141,
+        "text": "Resolution (%)",
+        "type": "slider",
+        "value": 100,
+        "min": 50,
+        "max": 100,
+        "step": 5,
+        "fraction": false,
+        "editable": true,
+        "condition": "perfProfile.value == 0"
+      },
+      "autoScale": {
+        "order": 142,
+        "text": "Automatic resolution",
+        "type": "bool",
+        "value": false,
+        "condition": "perfProfile.value == 0"
+      },
+      "calmFps": {
+        "order": 143,
+        "text": "Calm FPS (0 = off)",
+        "type": "slider",
+        "value": 0,
+        "min": 0,
+        "max": 30,
+        "step": 5,
+        "fraction": false,
+        "editable": true,
+        "condition": "perfProfile.value == 0"
+      },
+      "batterySaver": {
+        "order": 144,
+        "text": "Power saver on battery",
+        "type": "bool",
+        "value": false
       },
       "glow": {
-        "order": 140,
+        "order": 145,
         "text": "Glow",
         "type": "slider",
         "value": 65,
@@ -1202,7 +1264,7 @@
         "editable": true
       },
       "spinSpeed": {
-        "order": 141,
+        "order": 146,
         "text": "Spin speed %",
         "type": "slider",
         "value": 100,
@@ -1213,19 +1275,19 @@
         "editable": true
       },
       "autoEvolve": {
-        "order": 142,
+        "order": 147,
         "text": "Auto-evolve when idle",
         "type": "bool",
         "value": false
       },
       "showHud": {
-        "order": 143,
+        "order": 148,
         "text": "Show title",
         "type": "bool",
         "value": true
       },
       "hudPos": {
-        "order": 144,
+        "order": 149,
         "text": "Title position",
         "type": "combo",
         "value": 0,
@@ -1258,7 +1320,7 @@
         "condition": "showHud.value == true"
       },
       "cfgOpacity": {
-        "order": 145,
+        "order": 150,
         "text": "CONFIG button opacity",
         "type": "slider",
         "value": 38,
@@ -1269,7 +1331,7 @@
         "editable": true
       },
       "background": {
-        "order": 146,
+        "order": 151,
         "text": "Background rain & dust",
         "type": "bool",
         "value": true

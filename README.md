@@ -107,7 +107,8 @@ Every eye is listed in [The eyes](#the-eyes). You can try all of them in the [we
   - the frame on screen as text: plain `.txt` (characters by brightness), colored `.html` or `.ans` with ANSI colors
     for a terminal, at the screen's size or smaller (160 to 40 characters wide), whole or cropped close on the eye as
     16:9, a 3:1 banner or a square (browser and standalone window)
-- 60 FPS by default (30 saves power); it runs on integrated graphics. Nothing is sent over the network (see
+- 60 FPS by default; it runs on integrated graphics, and the [performance settings](#performance) save power or keep heavy
+  jutsu smooth. Nothing is sent over the network (see
   [Privacy](#privacy)).
 
 ## Installation
@@ -142,13 +143,13 @@ Choose the Reactive edition only if you want the audio or CPU effects (both are 
   `...\steamapps\common\wallpaper_engine\projects\myprojects\dojutsu-studio\`; it then appears under *Installed*. You
   can also open the editor, choose *Open wallpaper → Open from file* and pick `project.json`.
 - All options are in Wallpaper Engine's properties panel. Audio reaction uses Wallpaper Engine's own audio feed.
-- Wallpaper Engine's own FPS setting (*Settings → Performance*) is an upper limit for the wallpaper. Set it to 60 for
-  the smoothest motion.
+- Wallpaper Engine's own FPS setting (*Settings → Performance*) is an upper limit for the wallpaper. Set it to 60 or
+  more for smooth motion.
 - Wallpaper Engine passes only mouse movement and the left button to wallpapers: no keyboard, right-click or mouse
-  wheel. Open the Studio with the *CONFIG* button in the top-right corner (it shows on hover). The panel moves with
-  the *Jump to* tabs at its top and the ▲ ▼ buttons next to ×, the playlist with its own ▲ ▼ rail, or by dragging. To
-  cast a jutsu, hold the left button for half a second. Make sure mouse input for wallpapers is on in Wallpaper
-  Engine's settings.
+  wheel. Open the Studio with the *CONFIG* button in the top-right corner (it shows on hover). Each tab at its top
+  shows one section. A long section moves with the ▲ ▼ buttons next to ×, the playlist with its own ▲ ▼ rail, or by
+  dragging. To cast a jutsu, hold the left button for half a second. Make sure mouse input for wallpapers is on in
+  Wallpaper Engine's settings.
 
 ### Which settings win?
 
@@ -177,7 +178,8 @@ casts that eye's jutsu; J and *Cast Jutsu* in the Studio let the two eyes take t
 
 ### Windows screen saver and standalone window
 
-1. Download `DOJUTSU-STUDIO-Windows.zip` and extract it. Keep the folder structure.
+1. Download `DOJUTSU-STUDIO-Windows.zip` and extract the whole ZIP to a folder that stays where it is; the screen saver
+   runs from there. After moving the folder, run `Install-ScreenSaver.bat` again.
 2. Standalone window: run `windows-standalone\Launch-Dojutsu-Studio.bat` (add `--fullscreen` for full screen, and
    `--gpu high` or `--gpu low` to choose the graphics card, see below).
 3. Screen saver: run `windows-standalone\Install-ScreenSaver.bat`, then choose the wait time in the dialog that opens.
@@ -187,7 +189,8 @@ casts that eye's jutsu; J and *Cast Jutsu* in the Studio let the two eyes take t
 4. Google Chrome or Microsoft Edge is required. With several monitors the eye is on the main one and the others are
    black. *Show the eye on every monitor* (off by default) puts it on all of them; one browser then runs for each
    monitor, which needs more memory and graphics power.
-5. The `.scr` file is not code-signed, so Windows SmartScreen may ask for confirmation. You can also build it yourself
+5. Windows may ask for confirmation before it runs the downloaded `.bat` files, and SmartScreen before it runs the `.scr`
+   file, because they are not code-signed. The `.bat` files are plain text. You can also build the `.scr` file yourself
    from `DojutsuStudio.cs` with `windows-standalone\build-scr.bat`, which uses the C# compiler included with Windows.
 
 ### Graphics card (computers with integrated and dedicated graphics)
@@ -329,6 +332,29 @@ round mirror (Itachi), a sword and black flames (Sasuke, Indra), two swords (Mad
 | White Rage (Kabuto) | `snake-sage` |
 
 </details>
+
+## Performance
+
+The section *Performance* in the Studio, also in the Lively and Wallpaper Engine panels, decides how much work the
+wallpaper gives the graphics card. Everything is off or at full quality by default.
+
+| Setting | What it does |
+|---|---|
+| *Performance profile* | sets the four settings below together; *Own settings* uses your own values |
+| *FPS limit* | 15 to 144 frames per second, never more than the monitor shows. With two monitors the main one can set the pace: a 144 Hz second monitor next to a 60 Hz main monitor got 60 |
+| *Resolution* | 50 to 100 %; the layout stays the same and the characters get softer. 75 % needs about half the graphics power |
+| *Automatic resolution* | lowers the resolution only while the graphics card cannot keep up, for example during a heavy jutsu on a large screen, and raises it again afterwards |
+| *Calm FPS* | fewer frames while the mouse has not moved for 2 seconds and no jutsu runs; 0 turns it off |
+| *Power saver on battery* | uses the profile *Power saver* while the PC runs on battery, if the browser or app reports it |
+
+| Profile | FPS limit | Resolution | Automatic resolution | Calm FPS |
+|---|---|---|---|---|
+| Power saver | 30 | 75 % | on | 15 |
+| Balanced | 60 | 100 % | on | 30 |
+| Best quality | 144 | 100 % | off | off |
+
+The line *Now* in the Studio shows the frames per second, the time the graphics card needs for a frame and the size at
+which the picture is drawn. Snapshots, clips and text exports always have the full resolution.
 
 ## Link to a look
 

@@ -53,51 +53,54 @@
   #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 
   /* Studio side panel (press C) */
-  #panel{position:fixed;top:0;right:0;bottom:0;width:min(410px,94vw);z-index:30;background:rgba(7,7,10,.94);
-         backdrop-filter:blur(12px);border-left:1px solid color-mix(in srgb,var(--c) 35%,#222);color:#ddd;
+  #panel{position:fixed;top:0;right:0;bottom:0;width:min(410px,94vw);z-index:30;background:#08080b;
+         border-left:1px solid color-mix(in srgb,var(--c) 35%,#222);color:#ddd;
          display:flex;flex-direction:column;transform:translateX(102%);visibility:hidden;
          transition:transform .28s cubic-bezier(.22,1,.36,1),visibility 0s linear .28s;
          cursor:default;box-shadow:-12px 0 40px rgba(0,0,0,.85);outline:none}
   #panel.open{transform:translateX(0);visibility:visible;transition:transform .28s cubic-bezier(.22,1,.36,1)}
-  .p-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid #222}
+  .p-head{display:flex;align-items:center;justify-content:space-between;padding:9px 16px;border-bottom:1px solid #222}
   .p-head h2{margin:0;font-size:12px;letter-spacing:.35em;color:var(--c);text-shadow:0 0 8px var(--c)}
   .p-close{background:none;border:1px solid #333;color:#aaa;width:26px;height:26px;cursor:pointer;font:14px monospace;border-radius:3px}
   .p-close:hover{border-color:var(--c);color:var(--c)}
-  /* Section tabs and page buttons: the panel moves with clicks alone (Wallpaper Engine passes no mouse wheel) */
+  /* Tabs and page buttons: the panel moves with clicks alone (Wallpaper Engine passes no mouse wheel) */
   .p-pages{display:flex;gap:6px;margin-left:auto;margin-right:6px}
   .p-pages .p-close{font-size:10px}
   .p-pages .p-close.dim{opacity:.3}
-  .p-nav{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;padding:4px 16px 0;border-bottom:1px solid #222;background:rgba(5,5,8,.95)}
-  .p-nav-lbl{font-size:9px;letter-spacing:.2em;color:#6a6a74;margin-right:6px}
-  .p-tab{background:none;border:0;border-bottom:2px solid transparent;color:#8a8a94;padding:6px 5px 5px;cursor:pointer;
-         font:9px Consolas,monospace;letter-spacing:.12em;transition:color .15s,border-color .15s}
+  .p-nav{display:flex;flex-wrap:wrap;padding:0 11px;border-bottom:1px solid #222;background:rgba(5,5,8,.95)}
+  .p-tab{flex:auto;height:32px;background:none;border:0;border-bottom:2px solid transparent;color:#a2a2ac;padding:2px 4px 0;cursor:pointer;
+         font:11px Consolas,monospace;letter-spacing:.04em;transition:color .15s,border-color .15s}
   .p-tab:hover{color:#ddd;border-bottom-color:#3a3a44}
   .p-tab.act{color:var(--c);border-bottom-color:var(--c);text-shadow:0 0 6px color-mix(in srgb,var(--c) 60%,transparent)}
   .p-tab:focus-visible{outline:1px solid var(--c);outline-offset:-1px}
   /* Features that work but are still being improved */
-  .cap-note{display:inline-block;margin-left:7px;padding:1px 5px;border:1px solid #6a5420;border-radius:3px;color:#e0b860;
+  .cap-note[hidden]{display:none}
+  .cap-note:not([hidden]){display:inline-block;margin-left:7px;padding:1px 5px;border:1px solid #6a5420;border-radius:3px;color:#e0b860;
             font-size:8px;letter-spacing:.12em;vertical-align:1px;line-height:1.3}
   .beta-tag{display:inline-block;margin-left:7px;padding:1px 5px;border:1px solid color-mix(in srgb,var(--c) 55%,#333);
             border-radius:3px;color:var(--c);font-size:8px;letter-spacing:.16em;vertical-align:1px;line-height:1.3}
   /* Scroll rail of the playlist: buttons and a track that work with clicks alone */
-  .pl-wrap{display:flex;gap:6px}
+  .pl-wrap{margin-top:6px;display:flex;gap:6px}
   .pl-wrap .playlist{flex:1;min-width:0;scrollbar-width:none}
-  .rail{display:flex;flex-direction:column;gap:3px;width:16px;flex-shrink:0}
-  .rail[hidden]{display:none}
-  .rail-btn{height:16px;padding:0;background:#141418;border:1px solid #2c2c34;border-radius:3px;cursor:pointer;
+  .rail{display:flex;flex-direction:column;gap:3px;width:20px;flex-shrink:0}
+  .rail-btn{height:24px;padding:0;background:#141418;border:1px solid #2c2c34;border-radius:3px;cursor:pointer;
             color:color-mix(in srgb,var(--c) 80%,#fff);font:8px/1 monospace}
   .rail-btn:hover{border-color:var(--c)}
   .rail-btn.dim{opacity:.3}
   .rail-track{position:relative;flex:1;background:#0e0e12;border:1px solid #22222a;border-radius:3px;cursor:pointer}
   .rail-thumb{position:absolute;left:1px;right:1px;top:0;border-radius:2px;background:color-mix(in srgb,var(--c) 55%,#1a1a20);
               box-shadow:0 0 6px color-mix(in srgb,var(--c) 35%,transparent)}
-  .p-body{flex:1;overflow-y:auto;user-select:none;padding:14px 16px 96px;display:flex;flex-direction:column;gap:16px} /* last rows can scroll above the taskbar */
+  .p-body{flex:1;overflow-y:auto;user-select:none;padding:14px 16px 96px} /* last rows can scroll above the taskbar */
   .p-body::-webkit-scrollbar{width:5px}
   .p-body::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--c) 30%,#2a2a30);border-radius:3px}
-  .sec-title{font-size:10px;letter-spacing:.26em;color:#888;text-transform:uppercase;margin:0 0 8px;display:flex;align-items:center;justify-content:space-between}
+  .p-body>:not(.on),#panel [hidden]{display:none}
+  .sec-title{font-size:11px;letter-spacing:.2em;color:#c6c6ce;text-transform:uppercase;margin:0 0 8px;display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+  .sec-title span:first-child{white-space:nowrap}
+  .sec-title:not(:first-child){margin-top:16px;padding-top:14px;border-top:1px solid #22222a}
   .sec-title span.cnt{color:var(--c)}
-  .btn-row{display:flex;flex-wrap:wrap;gap:6px}
-  .btn{background:#141418;border:1px solid #2c2c34;color:#ccc;padding:5px 9px;font:10px Consolas,monospace;letter-spacing:.12em;
+  .btn-row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+  .btn-row.two{display:grid;grid-template-columns:1fr 1fr}
+  .btn{background:#141418;border:1px solid #2c2c34;color:#ccc;min-height:26px;padding:4px 9px;font:11px Consolas,monospace;letter-spacing:.05em;
        cursor:pointer;border-radius:3px;transition:border-color .15s,color .15s,background .15s}
   .btn:hover{border-color:var(--c);color:#fff;background:#1c1215}
   .btn.pri{border-color:color-mix(in srgb,var(--c) 70%,#444);color:var(--c)}
@@ -105,8 +108,8 @@
   .btn.act{background:color-mix(in srgb,var(--c) 24%,#111);border-color:var(--c);color:#fff}
   .btn.warn{background:#2d1608;border-color:#ff9a2e;color:#ffd28a;box-shadow:0 0 10px rgba(255,154,46,.35)}
 
-  .playlist{display:flex;flex-direction:column;gap:4px;max-height:210px;overflow-y:auto;padding-right:2px}
-  .pl-item{display:flex;align-items:center;gap:6px;background:#111116;border:1px solid #22222a;padding:5px 7px;border-radius:3px;font-size:11px}
+  .playlist{display:flex;flex-direction:column;gap:4px;max-height:max(210px,100vh - 470px);overflow-y:auto;padding-right:2px}
+  .pl-item{display:flex;align-items:center;gap:6px;background:#111116;border:1px solid #22222a;padding:3px 5px;border-radius:3px;font-size:12px}
   .pl-item.active{border-color:var(--c);background:color-mix(in srgb,var(--c) 12%,#111)}
   .pl-num{color:#8a8a94;font-size:10px;width:20px;text-align:right;flex-shrink:0}
   .pl-name{flex:1;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#ddd;
@@ -114,57 +117,68 @@
   .pl-name:hover{color:var(--c)}
   .pl-item.active .pl-name{color:#fff;font-weight:700}
   .pl-act{display:flex;gap:3px}
-  .pl-act button{background:#18181f;border:1px solid #2b2b34;color:#999;width:21px;height:20px;font:11px monospace;cursor:pointer;border-radius:2px;padding:0}
+  .pl-act button{background:#18181f;border:1px solid #2b2b34;color:#aaa;width:24px;height:24px;font:11px monospace;cursor:pointer;border-radius:2px;padding:0}
   .pl-act button:hover{border-color:var(--c);color:#fff}
 
-  .cat-lbl{font-size:9px;letter-spacing:.22em;color:#8a8a94;margin:8px 0 5px;text-transform:uppercase}
+  .cat-lbl{font-size:10px;letter-spacing:.14em;color:#8a8a94;margin:10px 0 5px;text-transform:uppercase}
   .lib-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
   .lib-card{display:flex;align-items:center;justify-content:space-between;gap:4px;background:#101015;border:1px solid #23232c;
-            padding:6px 7px;border-radius:3px;font-size:10px;transition:border-color .15s}
+            padding:0 3px 0 0;border-radius:3px;font-size:11px;transition:border-color .15s}
   .lib-card:hover{border-color:#444}
   .lib-card.curr{border-color:var(--c);background:color-mix(in srgb,var(--c) 12%,#101015)}
-  .lib-info{flex:1;min-width:0;cursor:pointer;background:none;border:0;padding:0;text-align:left;font:inherit;color:inherit}
-  .lib-n,.lib-sub{display:block}
-  .lib-n{color:#e6e6ea;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}
-  .lib-sub{color:#8a8a94;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .lib-fav{background:transparent;border:none;color:#77777f;width:20px;height:22px;cursor:pointer;font:13px/1 monospace;flex-shrink:0;padding:0}
+  .lib-info{flex:1;min-width:0;height:28px;cursor:pointer;background:none;border:0;padding:0 0 0 7px;text-align:left;font:inherit;color:inherit}
+  .lib-n{display:block;color:#e6e6ea;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lib-fav{background:transparent;border:none;color:#77777f;width:24px;height:24px;cursor:pointer;font:13px/1 monospace;flex-shrink:0;padding:0}
   .lib-fav:hover{color:#ffd024}
   .lib-fav.on{color:#ffd024;text-shadow:0 0 6px #ffd024}
-  .lib-add{background:#191922;border:1px solid #30303b;color:var(--c);width:22px;height:22px;border-radius:2px;cursor:pointer;font:13px/1 monospace;flex-shrink:0}
+  .lib-add{background:#191922;border:1px solid #30303b;color:var(--c);width:24px;height:24px;border-radius:2px;cursor:pointer;font:13px/1 monospace;flex-shrink:0}
   .lib-add:hover{background:var(--c);color:#000;border-color:var(--c)}
-  .search-row{display:flex;gap:6px;margin-bottom:8px}
-  .search-in{flex:1;background:#14141a;color:#eee;border:1px solid #2e2e38;padding:5px 8px;font:11px Consolas,monospace;border-radius:3px;outline:none}
+  .search-row{display:flex;gap:6px;margin:6px 0}
+  .search-in{flex:1;min-width:0;box-sizing:border-box;height:26px;background:#14141a;color:#eee;border:1px solid #2e2e38;padding:5px 8px;font:11px Consolas,monospace;border-radius:3px;outline:none}
   .search-in:focus{border-color:var(--c)}
   .btn.act{border-color:var(--c);color:#fff;background:color-mix(in srgb,var(--c) 22%,#14141a)}
 
-  .ctrl{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11px;margin-bottom:7px;color:#bbb}
+  /* One setting per row. Lists and sliders share one column, values stand right before it, checkboxes at the right edge. */
+  .ctrl{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;font-size:12px;color:#c2c2ca}
+  .ctrl>span:first-child{flex:1;display:flex;align-items:center}
+  .ctrl>span:first-child b{order:1;margin-left:auto;padding-left:4px;color:#eee}
+  .ctrl select,.ctrl input[type=range],.meter{box-sizing:border-box;width:min(200px,56%);flex-shrink:0}
+  .ctrl select{height:24px;padding:0 0 0 5px;letter-spacing:-.2px}
+  .ctrl #sel-jutsu-type{width:min(222px,61%)} .ctrl #sel-second{width:min(280px,76%)} .ctrl #sel-atmo{width:min(210px,58%)} /* long names */
+  .swatches{display:flex;gap:6px}
+  /* Settings that count only while the switch above them is on */
+  .sub{margin:0 0 6px 2px;padding-left:10px;border-left:1px solid color-mix(in srgb,var(--c) 40%,#2a2a32)}
+  /* Values another choice sets at the moment. They stay usable: changing one makes it count. */
+  .eye-colors .one-theme,.own-colors .one-theme,#panel:not(.own-colors) .own-color,.by-profile .prof-val{opacity:.55}
+  #panel:not(.by-profile) .prof-note{display:none}
   .ctrl select,.ctrl input[type=range]{background:#14141a;color:#eee;border:1px solid #2e2e38;padding:3px 6px;font:11px Consolas,monospace;border-radius:3px}
   /* Controls in the eye's color instead of the browser's light defaults; --c changes with the eye */
   #panel{color-scheme:dark}
   .ctrl select{border-color:color-mix(in srgb,var(--c) 28%,#2e2e38)}
   .ctrl select:focus{outline:none;border-color:var(--c)}
-  .ctrl input[type=range]{appearance:none;width:150px;height:16px;border:none;padding:0;background:transparent;cursor:pointer}
+  .ctrl input[type=range]{appearance:none;height:24px;border:none;padding:0;background:transparent;cursor:pointer}
   .ctrl input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:color-mix(in srgb,var(--c) 32%,#24242c)}
   .ctrl input[type=range]::-webkit-slider-thumb{appearance:none;width:12px;height:12px;margin-top:-4.5px;border-radius:50%;
            background:var(--c);box-shadow:0 0 6px color-mix(in srgb,var(--c) 60%,transparent)}
   .ctrl input[type=range]:focus-visible{outline:1px solid var(--c);outline-offset:2px}
-  .ctrl input[type=checkbox]{appearance:none;margin:0;width:14px;height:14px;flex-shrink:0;cursor:pointer;border-radius:3px;
+  .ctrl input[type=checkbox]{appearance:none;margin:0;width:16px;height:16px;flex-shrink:0;cursor:pointer;border-radius:3px;
            border:1px solid color-mix(in srgb,var(--c) 45%,#3a3a44);background:#0e0e12;transition:background .15s,box-shadow .15s}
   .ctrl input[type=checkbox]:checked{background:var(--c);box-shadow:inset 0 0 0 3px #0e0e12,0 0 6px color-mix(in srgb,var(--c) 55%,transparent)}
   .ctrl input[type=checkbox]:focus-visible{outline:1px solid var(--c);outline-offset:2px}
-  .ctrl input[type=color]{appearance:none;width:30px;height:20px;padding:2px;cursor:pointer;border-radius:3px;
+  .ctrl input[type=color]{appearance:none;width:36px;height:24px;padding:2px;cursor:pointer;border-radius:3px;
            border:1px solid color-mix(in srgb,var(--c) 35%,#2e2e38);background:#0e0e12}
   .ctrl input[type=color]::-webkit-color-swatch-wrapper{padding:0}
   .ctrl input[type=color]::-webkit-color-swatch{border:none;border-radius:2px}
   /* Sound meter: upper bar bass, lower bar voices and melody */
-  .sound-row[hidden],.status-row[hidden]{display:none}
-  .meter{width:150px;display:grid;gap:3px;flex-shrink:0}
+  .meter{display:grid;gap:3px}
   .meter i{height:4px;border-radius:2px;background:#24242c;overflow:hidden}
   .meter s{display:block;height:100%;background:var(--c);transform:scaleX(0);transform-origin:left}
-  .p-foot{padding:10px 16px;border-bottom:1px solid #222;display:flex;flex-wrap:wrap;gap:6px;background:rgba(5,5,8,.95)} /* top: never under the taskbar */
-  .hint{font-size:9px;color:#8a8a94;letter-spacing:.08em;line-height:1.45}
-  .sec-hint{color:#8a8a94;font-size:9px;text-align:right}
-  .pl-name:focus-visible,.lib-info:focus-visible{outline:1px solid var(--c);outline-offset:2px}
+  .hint{font-size:11px;color:#9a9aa4;line-height:1.45;margin:2px 0 6px}
+  .hint p{margin:0 0 8px}
+  .hint b{color:#ddd}
+  .keys{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;margin-bottom:10px}
+  .sec-hint{color:#8a8a94;font-size:10px;letter-spacing:0;text-transform:none;text-align:right}
+  #panel button:focus-visible{outline:1px solid var(--c);outline-offset:1px}
   @media (pointer:coarse){ /* larger touch targets on touch screens */
     .btn{padding:8px 11px}
     .pl-act button{width:30px;height:28px}
@@ -178,7 +192,7 @@
   .host-note{padding:8px 16px;border-bottom:1px solid #222;background:rgba(40,28,6,.92);color:#e0b860;font-size:10px;line-height:1.5;letter-spacing:.04em}
   .host-note p{margin:0}.host-note p+p{margin-top:5px}
   .host-note{position:relative;padding-right:38px}
-  .host-note-x{position:absolute;top:7px;right:12px;width:20px;height:20px;padding:0;background:none;border:1px solid #6a5420;
+  .host-note-x{position:absolute;top:5px;right:10px;width:24px;height:24px;padding:0;background:none;border:1px solid #6a5420;
                border-radius:3px;color:#e0b860;font:12px/1 monospace;cursor:pointer}
   .host-note-x:hover{border-color:#e0b860}
   html.scr,html.scr *{cursor:none!important} /* Windows screen saver: no pointer on the full-screen page */
@@ -233,27 +247,45 @@
     </span>
     <button class="p-close" id="p-close" title="Close (C / Esc)" aria-label="Close the Studio">&times;</button>
   </div>
-  <div class="p-foot">
-    <button class="btn pri host-hide" id="btn-export">Export config.json</button>
-    <button class="btn we-hide" id="btn-import">Import JSON</button>
-    <button class="btn" id="btn-reload">Reload config.json</button>
-    <button class="btn" id="btn-reset" title="Clears Studio changes, the playlist, favorites, scenes and your own combos. Values set in the Lively or Wallpaper Engine panel are kept.">Reset Studio settings</button>
-  </div>
   <div class="host-note" id="host-note" role="note" hidden></div>
-  <nav class="p-nav" id="p-nav" aria-label="Panel sections"><span class="p-nav-lbl" aria-hidden="true">JUMP TO</span></nav>
+  <nav class="p-nav" id="p-nav" aria-label="Panel sections"></nav>
   <div class="p-body">
-    <div>
-      <div class="sec-title" data-nav="SCENES"><span>SCENE PROFILES</span><span class="sec-hint">SAVE AND LOAD A LOOK</span></div>
-      <div class="btn-row" id="scene-row" style="margin-bottom:6px"></div>
-      <div class="search-row" style="margin-bottom:0">
-        <input class="search-in" id="scene-name" type="text" maxlength="24" placeholder="Scene name (e.g. Night Desk)" aria-label="Scene name">
-        <button class="btn pri" id="btn-save-scene">+ Save Current Scene</button>
+    <div data-nav="EYES">
+      <label class="ctrl"><span>Dual-eye mode (Heterochromia)</span><input type="checkbox" id="chk-dual"></label>
+      <div class="sub" data-on="dualEye" id="dual-opts">
+      <label class="ctrl"><span>Right eye</span><select id="sel-second"></select></label>
+      <div class="btn-row" id="dual-presets" role="group" aria-label="Dual-eye combos">
+        <button class="btn" data-pair="sasuke-ems,sasuke-rinnegan">Sasuke</button>
+        <button class="btn" data-pair="obito-ms,rinnegan">Obito</button>
+        <button class="btn" data-pair="kokugan,otsutsuki-byakugan">Isshiki</button>
+        <button class="btn" data-pair="madara-ems,rinnegan">Madara</button>
+        <button class="btn" data-pair="obito-ms,three-tomoe">Kakashi</button>
+        <button class="btn" data-pair="jougan,byakugan">Boruto</button>
+        <button class="btn" data-pair="gojo-six-eyes,sukuna">Gojo + Sukuna</button>
+        <button class="btn" data-pair="kaneki,kurapika">Kaneki + Kurapika</button>
+        <button class="btn" data-pair="geass,geass">Lelouch</button>
+        <button class="btn" data-pair="mirror">Mirror</button>
       </div>
+      <div class="btn-row" id="dual-own" role="group" aria-label="Your own dual-eye combos">
+        <button class="btn" id="btn-pair-add" title="Keep the two eyes on show as a combo of your own">+ Add this combo</button>
+      </div>
+      <label class="ctrl"><span>Dual-eye spacing <b id="v-egap">48%</b></span><input type="range" id="rng-egap" min="25" max="75" step="1"></label>
+      <label class="ctrl"><span>Dual-eye independent click</span><input type="checkbox" id="chk-dualsplit"></label>
+      <label class="ctrl"><span>Dual-eye combo click</span><input type="checkbox" id="chk-dualpairs"></label>
+      </div>
+      <div class="sec-title"><span id="lib-title">EYE LIBRARY</span><span class="sec-hint">Name: show &middot; &#9733; favorite &middot; + playlist</span></div>
+      <div class="search-row">
+        <input class="search-in" id="lib-search" type="text" placeholder="Search eyes (itachi, ichigo, ulquiorra, rukia, gojo)..." aria-label="Search eyes">
+        <button class="btn" id="btn-search-clear" title="Clear search" aria-label="Clear search" style="display:none">&times;</button>
+        <button class="btn" id="btn-fav-filter" title="Show favorites only" aria-label="Show favorites only" aria-pressed="false">&#9733;</button>
+        <button class="btn" id="btn-fav-load" title="Use the favorites as the playlist">Load &#9733;</button>
+      </div>
+      <div id="lib-wrap"></div>
     </div>
 
-    <div>
-      <div class="sec-title" data-nav="PLAYLIST"><span>CLICK PLAYLIST</span><span class="cnt" id="pl-cnt">0 EYES</span></div>
-      <div class="btn-row" style="margin-bottom:8px" id="preset-row"></div>
+    <div data-nav="PLAYLIST">
+      <div class="sec-title"><span>CLICK PLAYLIST</span><span class="cnt" id="pl-cnt">0 EYES</span></div>
+      <div class="btn-row" id="preset-row"></div>
       <label class="ctrl">
         <span>Click order</span>
         <select id="sel-mode">
@@ -270,48 +302,56 @@
           <button type="button" class="rail-btn" title="Scroll the list down" aria-label="Scroll the playlist down">&#9660;</button>
         </div>
       </div>
-      <div class="btn-row" style="margin-top:7px">
+      <div class="btn-row">
         <button class="btn" id="btn-clear-pl">Clear</button>
         <button class="btn" id="btn-add-all">Use all eyes</button>
       </div>
-    </div>
-
-    <div>
-      <div class="sec-title" data-nav="LIBRARY"><span id="lib-title">EYE LIBRARY</span><span class="sec-hint">NAME = SHOW &middot; &#9733; = FAVORITE &middot; + = ADD TO PLAYLIST</span></div>
-      <div class="search-row">
-        <input class="search-in" id="lib-search" type="text" placeholder="Search eyes (itachi, ichigo, ulquiorra, rukia, gojo)..." aria-label="Search eyes">
-        <button class="btn" id="btn-search-clear" title="Clear search" aria-label="Clear search" style="display:none">&times;</button>
-        <button class="btn" id="btn-fav-filter" title="Show favorites only" aria-label="Show favorites only" aria-pressed="false">&#9733;</button>
-        <button class="btn" id="btn-fav-load" title="Use the favorites as the playlist">Load &#9733;</button>
+      <div class="sec-title"><span>CHANGE WITHOUT A CLICK</span></div>
+      <label class="ctrl"><span>Auto-evolve when idle</span><input type="checkbox" id="chk-auto"></label>
+      <label class="ctrl"><span>Day / Night auto eye</span><input type="checkbox" id="chk-daynight"></label>
+      <div class="sub" data-on="dayNightMode">
+      <label class="ctrl"><span>Day start hour <b id="v-dayh">07:00</b></span><input type="range" id="rng-dayh" min="0" max="23" step="1"></label>
+      <label class="ctrl"><span>Day eye</span><select id="sel-dayeye"></select></label>
+      <label class="ctrl"><span>Night start hour <b id="v-nighth">20:00</b></span><input type="range" id="rng-nighth" min="0" max="23" step="1"></label>
+      <label class="ctrl"><span>Night eye</span><select id="sel-nighteye"></select></label>
       </div>
-      <div id="lib-wrap"></div>
     </div>
 
-    <div>
-      <div class="sec-title" data-nav="VISUAL"><span>VISUAL &amp; SHADER</span></div>
+    <div data-nav="LOOK">
+      <div class="sec-title"><span>SCENE PROFILES</span><span class="sec-hint">Save and load a look</span></div>
+      <div class="btn-row" id="scene-row"></div>
+      <div class="search-row">
+        <input class="search-in" id="scene-name" type="text" maxlength="24" placeholder="Scene name (e.g. Night Desk)" aria-label="Scene name">
+        <button class="btn pri" id="btn-save-scene">+ Save Current Scene</button>
+      </div>
+      <div class="sec-title"><span>COLORS</span></div>
       <label class="ctrl"><span>Canonical eye colors</span><input type="checkbox" id="chk-eyetheme"></label>
-      <label class="ctrl"><span>Override theme</span><select id="sel-theme"></select></label>
+      <label class="ctrl one-theme"><span>Override theme</span><select id="sel-theme"></select></label>
       <label class="ctrl"><span>Use custom RGB colors</span><input type="checkbox" id="chk-customcol"></label>
-      <div class="ctrl"><span>Custom main / highlight color</span><span style="display:flex;gap:6px;align-items:center"><input type="color" id="col-main" value="#ff242e" aria-label="Custom main eye color" style="width:32px;height:22px;border:1px solid #333;background:#111;cursor:pointer"><input type="color" id="col-hot" value="#ffb88c" aria-label="Custom highlight color" style="width:32px;height:22px;border:1px solid #333;background:#111;cursor:pointer"></span></div>
-      <label class="ctrl"><span>Character set</span><select id="sel-charset">
-        <option value="ascii">ASCII (Default)</option>
-        <option value="katakana">Katakana / Seals</option>
-        <option value="braille">Braille Dots</option>
-        <option value="binary">Binary (01)</option>
-      </select></label>
-      <label class="ctrl"><span>Spin speed <b id="v-spin">100%</b></span><input type="range" id="rng-spin" min="0" max="200" step="5"></label>
-      <label class="ctrl"><span>Glow <b id="v-glow">65%</b></span><input type="range" id="rng-glow" min="0" max="100" step="1"></label>
-      <label class="ctrl"><span>Character size <b id="v-dens">12</b></span><input type="range" id="rng-dens" min="8" max="20" step="1"></label>
-      <label class="ctrl"><span>FPS limit <b id="v-fps">60</b><span class="cap-note" id="v-fps-cap" hidden></span></span><input type="range" id="rng-fps" min="15" max="60" step="1"></label>
-      <label class="ctrl"><span>Eye position X <b id="v-offx">0%</b></span><input type="range" id="rng-offx" min="-40" max="40" step="1"></label>
-      <label class="ctrl"><span>Eye position Y <b id="v-offy">0%</b></span><input type="range" id="rng-offy" min="-40" max="40" step="1"></label>
-      <label class="ctrl"><span>Eye size <b id="v-escale">100%</b></span><input type="range" id="rng-escale" min="50" max="150" step="5"></label>
+      <div class="ctrl own-color"><span>Custom main / highlight color</span><span class="swatches"><input type="color" id="col-main" value="#ff242e" aria-label="Custom main eye color"><input type="color" id="col-hot" value="#ffb88c" aria-label="Custom highlight color"></span></div>
+      <label class="ctrl"><span>Manga high-contrast filter</span><input type="checkbox" id="chk-manga"></label>
+      <div class="sec-title"><span>EYE</span></div>
       <label class="ctrl"><span>Eye personality</span><select id="sel-behavior">
         <option value="normal">Normal (Default)</option>
         <option value="itachi">Itachi (Calm / Half-Lidded)</option>
         <option value="predator">Predator (Kurama / Aggressive)</option>
         <option value="hypnotic">Hypnotic (Tsukuyomi Stare)</option>
       </select></label>
+      <label class="ctrl"><span>Spin speed <b id="v-spin">100%</b></span><input type="range" id="rng-spin" min="0" max="200" step="5"></label>
+      <label class="ctrl"><span>Glow <b id="v-glow">65%</b></span><input type="range" id="rng-glow" min="0" max="100" step="1"></label>
+      <label class="ctrl"><span>Eye size <b id="v-escale">100%</b></span><input type="range" id="rng-escale" min="50" max="150" step="5"></label>
+      <label class="ctrl"><span>Eye position X <b id="v-offx">0%</b></span><input type="range" id="rng-offx" min="-40" max="40" step="1"></label>
+      <label class="ctrl"><span>Eye position Y <b id="v-offy">0%</b></span><input type="range" id="rng-offy" min="-40" max="40" step="1"></label>
+      <div class="sec-title"><span>CHARACTERS AND BACKGROUND</span></div>
+      <label class="ctrl"><span>Character set</span><select id="sel-charset">
+        <option value="ascii">ASCII (Default)</option>
+        <option value="katakana">Katakana / Seals</option>
+        <option value="braille">Braille Dots</option>
+        <option value="binary">Binary (01)</option>
+      </select></label>
+      <label class="ctrl"><span>Character size <b id="v-dens">12</b></span><input type="range" id="rng-dens" min="8" max="20" step="1"></label>
+      <label class="ctrl"><span>Background rain &amp; dust</span><input type="checkbox" id="chk-bg"></label>
+      <div class="sub" data-on="bg">
       <label class="ctrl"><span>Background atmosphere</span><select id="sel-atmo">
         <option value="rain">Classic Rain &amp; Dust (Default)</option>
         <option value="amegakure">Amegakure Rain &amp; Lightning</option>
@@ -319,48 +359,13 @@
         <option value="embers">Ember &amp; Ash Storm</option>
         <option value="none">None (Pure Black)</option>
       </select></label>
-      <label class="ctrl"><span>Auto-evolve when idle</span><input type="checkbox" id="chk-auto"></label>
-      <label class="ctrl"><span>Show title</span><input type="checkbox" id="chk-hud"></label>
-      <label class="ctrl"><span>Title position</span><select id="sel-hudpos">
-        <option value="top-center">Top center (Default)</option>
-        <option value="top-left">Top left</option>
-        <option value="top-right">Top right</option>
-        <option value="bottom-center">Bottom center</option>
-        <option value="bottom-left">Bottom left</option>
-        <option value="bottom-right">Bottom right</option>
-      </select></label>
-      <label class="ctrl"><span>CONFIG button opacity <b id="v-cfgop">38%</b></span><input type="range" id="rng-cfgop" min="0" max="100" step="1"></label>
-      <label class="ctrl"><span>Background rain &amp; dust</span><input type="checkbox" id="chk-bg"></label>
+      </div>
     </div>
 
-    <div>
-      <div class="sec-title" data-nav="MODES"><span>OPTIONAL MODES</span><span class="sec-hint">ALL OFF EXCEPT LONG-PRESS JUTSU</span></div>
-      <label class="ctrl"><span>Dual-eye mode (Heterochromia)</span><input type="checkbox" id="chk-dual"></label>
-      <div id="dual-opts">
-      <label class="ctrl"><span>Right eye (Dual-eye mode)</span><select id="sel-second"></select></label>
-      <div class="btn-row" style="margin-bottom:9px" id="dual-presets" role="group" aria-label="Dual-eye combos">
-        <button class="btn" data-pair="sasuke-ems,sasuke-rinnegan">Sasuke</button>
-        <button class="btn" data-pair="obito-ms,rinnegan">Obito</button>
-        <button class="btn" data-pair="kokugan,otsutsuki-byakugan">Isshiki</button>
-        <button class="btn" data-pair="madara-ems,rinnegan">Madara</button>
-        <button class="btn" data-pair="obito-ms,three-tomoe">Kakashi</button>
-        <button class="btn" data-pair="jougan,byakugan">Boruto</button>
-        <button class="btn" data-pair="gojo-six-eyes,sukuna">Gojo + Sukuna</button>
-        <button class="btn" data-pair="kaneki,kurapika">Kaneki + Kurapika</button>
-        <button class="btn" data-pair="geass,geass">Lelouch</button>
-        <button class="btn" data-pair="mirror">Mirror</button>
-      </div>
-      <div class="btn-row" style="margin-bottom:9px" id="dual-own" role="group" aria-label="Your own dual-eye combos">
-        <button class="btn" id="btn-pair-add" title="Keep the two eyes on show as a combo of your own">+ Add this combo</button>
-      </div>
-      <label class="ctrl"><span>Dual-eye spacing <b id="v-egap">48%</b></span><input type="range" id="rng-egap" min="25" max="75" step="1"></label>
-      <label class="ctrl"><span>Dual-eye independent click</span><input type="checkbox" id="chk-dualsplit"></label>
-      <label class="ctrl"><span>Dual-eye combo click</span><input type="checkbox" id="chk-dualpairs"></label>
-      </div>
+    <div data-nav="JUTSU">
+      <div class="sec-title"><span>JUTSU</span></div>
       <label class="ctrl"><span>Jutsu</span><input type="checkbox" id="chk-jutsu-on"></label>
-      <div id="jutsu-opts">
-      <label class="ctrl"><span>Jutsu on long press</span><input type="checkbox" id="chk-jutsu-hold"></label>
-      <label class="ctrl host-hide"><span>Jutsu on right-click</span><input type="checkbox" id="chk-jutsu"></label>
+      <div class="sub" data-on="jutsuOn" id="jutsu-opts">
       <label class="ctrl"><span>Signature Jutsu type</span><select id="sel-jutsu-type">
         <option value="0">Auto (each eye's own jutsu)</option>
         <option value="3">Amaterasu (Black Flames)</option>
@@ -407,17 +412,29 @@
         <option value="43">Amenominaka (Kaguya)</option>
         <option value="44">White Rage (Kabuto)</option>
       </select></label>
-      <div class="btn-row" style="margin-bottom:8px">
+      <div class="btn-row">
         <button class="btn pri" id="btn-cast-jutsu" title="Cast the current eye's jutsu once">Cast Jutsu [J]</button>
       </div>
+      <label class="ctrl"><span>Jutsu on long press</span><input type="checkbox" id="chk-jutsu-hold"></label>
+      <label class="ctrl host-hide"><span>Jutsu on right-click</span><input type="checkbox" id="chk-jutsu"></label>
       </div>
-      <label class="ctrl"><span>Manga high-contrast filter</span><input type="checkbox" id="chk-manga"></label>
-      <label class="ctrl" title="Uses Wallpaper Engine's audio, the Lively Reactive edition, or, in a browser, the microphone"><span>Audio reactive mode</span><input type="checkbox" id="chk-audio"></label>
-      <label class="ctrl" title="How strongly the eyes follow the sound and how easily a beat counts. The volume does not matter."><span>Audio sensitivity <b id="v-asens">100%</b></span><input type="range" id="rng-asens" min="25" max="200" step="5"></label>
-      <div class="ctrl sound-row" id="sound-row" title="Upper bar: bass (spin, glow, shock waves). Lower bar: voices and melody (flames). No signal: nothing sends sound to the wallpaper." hidden><span>Sound <b id="v-sound">no signal</b></span><div class="meter" aria-hidden="true"><i><s id="m-bass"></s></i><i><s id="m-mid"></s></i></div></div>
-      <div class="btn-row host-hide" style="margin-bottom:8px"><button class="btn" id="btn-mic">Enable Browser Mic Input</button></div>
+    </div>
+
+    <div data-nav="SCREEN">
+      <div class="sec-title"><span>TITLE AND CLOCK</span></div>
+      <label class="ctrl"><span>Show title</span><input type="checkbox" id="chk-hud"></label>
+      <div class="sub" data-on="hud">
+      <label class="ctrl"><span>Title position</span><select id="sel-hudpos">
+        <option value="top-center">Top center (Default)</option>
+        <option value="top-left">Top left</option>
+        <option value="top-right">Top right</option>
+        <option value="bottom-center">Bottom center</option>
+        <option value="bottom-left">Bottom left</option>
+        <option value="bottom-right">Bottom right</option>
+      </select></label>
+      </div>
       <label class="ctrl"><span>Show ASCII clock</span><input type="checkbox" id="chk-clock"></label>
-      <label class="ctrl"><span>12-hour clock (AM/PM)</span><input type="checkbox" id="chk-clock12"></label>
+      <div class="sub" data-on="showClock">
       <label class="ctrl"><span>Clock position</span><select id="sel-clockpos">
         <option value="top-center">Top center</option>
         <option value="top-left">Top left</option>
@@ -426,36 +443,92 @@
         <option value="bottom-left">Bottom left</option>
         <option value="bottom-right">Bottom right</option>
       </select></label>
+      <label class="ctrl"><span>12-hour clock (AM/PM)</span><input type="checkbox" id="chk-clock12"></label>
+      </div>
       <label class="ctrl lively-only" title="Lively only"><span>Now Playing track (Spotify / YouTube)</span><input type="checkbox" id="chk-media"></label>
       <label class="ctrl lively-only" title="Lively only"><span>Album art color sync</span><input type="checkbox" id="chk-mediatheme"></label>
-      <label class="ctrl"><span>Day / Night auto eye</span><input type="checkbox" id="chk-daynight"></label>
-      <label class="ctrl"><span>Day start hour <b id="v-dayh">07:00</b></span><input type="range" id="rng-dayh" min="0" max="23" step="1"></label>
-      <label class="ctrl"><span>Night start hour <b id="v-nighth">20:00</b></span><input type="range" id="rng-nighth" min="0" max="23" step="1"></label>
-      <label class="ctrl"><span>Day eye</span><select id="sel-dayeye"></select></label>
-      <label class="ctrl"><span>Night eye</span><select id="sel-nighteye"></select></label>
+      <div class="sec-title"><span>SCREEN</span></div>
       <label class="ctrl" title="Moves the picture a few pixels over time and dims the title and clock. A black background helps too."><span>OLED care (pixel shift, dimmer text)</span><input type="checkbox" id="chk-oled"></label>
-      <label class="ctrl"><span>Smart sleep / power saver</span><input type="checkbox" id="chk-sleep"></label>
-      <label class="ctrl"><span>Sleep idle delay <b id="v-sleep">45s</b></span><input type="range" id="rng-sleep" min="15" max="300" step="5"></label>
-      <label class="ctrl lively-only" title="Lively Reactive edition only"><span>System CPU/GPU stress reactive</span><input type="checkbox" id="chk-sys"></label>
-      <label class="ctrl"><span>Synthesized chakra sound FX</span><input type="checkbox" id="chk-sfx"></label>
-      <label class="ctrl"><span>RGB keyboard / LED sync (Local Bridge)<span class="beta-tag" title="Works, and is still being improved">BETA</span></span><input type="checkbox" id="chk-rgb"></label>
-      <div class="ctrl status-row" id="rgb-row" hidden><span>RGB status</span><b id="v-rgb">looking for the bridge</b></div>
-      <div class="hint" id="rgb-hint" style="margin:-2px 0 8px" hidden></div>
-      <label class="ctrl"><span>RGB brightness <b id="v-rgblevel">100%</b></span><input type="range" id="rng-rgblevel" min="10" max="100" step="5"></label>
+      <label class="ctrl"><span>CONFIG button opacity <b id="v-cfgop">38%</b></span><input type="range" id="rng-cfgop" min="0" max="100" step="1"></label>
     </div>
 
-    <div class="host-hide">
-      <div class="sec-title" data-nav="EXPORT"><span>CAPTURE &amp; EXPORT</span><span class="sec-hint">DESKTOP &amp; 9:16 MOBILE</span></div>
+    <div data-nav="PERF">
+      <div class="sec-title"><span>PERFORMANCE</span><span class="sec-hint">Lower values save power</span></div>
+      <label class="ctrl" title="A profile sets the four settings below. Changing one of them goes back to your own settings."><span>Performance profile</span><select id="sel-perf">
+        <option value="custom">Own settings (Default)</option>
+        <option value="saver">Power saver</option>
+        <option value="balanced">Balanced</option>
+        <option value="quality">Best quality</option>
+      </select></label>
+      <label class="ctrl prof-val"><span>FPS limit <b id="v-fps">60</b><span class="cap-note" id="v-fps-cap" hidden></span></span><input type="range" id="rng-fps" min="15" max="144" step="1"></label>
+      <label class="ctrl prof-val" title="Lower values need much less graphics power and make the characters softer. The layout stays the same."><span>Resolution <b id="v-rscale">100%</b></span><input type="range" id="rng-rscale" min="50" max="100" step="5"></label>
+      <label class="ctrl prof-val" title="Lowers the resolution only while the graphics card cannot keep up, for example during a heavy jutsu, and raises it again afterwards."><span>Automatic resolution</span><input type="checkbox" id="chk-autoscale"></label>
+      <label class="ctrl prof-val" title="Fewer frames while the mouse has not moved for 2 seconds and no jutsu runs. Not used while this panel is open."><span>Calm FPS (0 = off) <b id="v-calm">0</b></span><input type="range" id="rng-calm" min="0" max="30" step="5"></label>
+      <div class="hint prof-note">The profile sets the dimmed values. Changing one goes back to your own settings.</div>
+      <div class="ctrl status-row" title="Frames per second, time the graphics card needs for a frame (where the browser reports it) and the size at which the picture is drawn."><span>Now</span><b id="v-perf">-</b></div>
+      <div class="sec-title"><span>SAVE POWER</span></div>
+      <label class="ctrl" title="Uses the profile Power saver while the PC runs on battery."><span>Power saver on battery</span><input type="checkbox" id="chk-batt"></label>
+      <div class="hint" id="batt-hint" hidden></div>
+      <label class="ctrl"><span>Smart sleep / power saver</span><input type="checkbox" id="chk-sleep"></label>
+      <div class="sub" data-on="sleepMode">
+      <label class="ctrl"><span>Sleep idle delay <b id="v-sleep">45s</b></span><input type="range" id="rng-sleep" min="15" max="300" step="5"></label>
+      </div>
+    </div>
+
+    <div data-nav="MORE">
+      <div class="sec-title"><span>REACTIONS AND SOUND</span></div>
+      <label class="ctrl" title="Uses Wallpaper Engine's audio, the Lively Reactive edition, or, in a browser, the microphone"><span>Audio reactive mode</span><input type="checkbox" id="chk-audio"></label>
+      <div class="sub" data-on="audioReactive">
+      <label class="ctrl" title="How strongly the eyes follow the sound and how easily a beat counts. The volume does not matter."><span>Audio sensitivity <b id="v-asens">100%</b></span><input type="range" id="rng-asens" min="25" max="200" step="5"></label>
+      <div class="ctrl sound-row" id="sound-row" title="Upper bar: bass (spin, glow, shock waves). Lower bar: voices and melody (flames). No signal: nothing sends sound to the wallpaper." hidden><span>Sound <b id="v-sound">no signal</b></span><div class="meter" aria-hidden="true"><i><s id="m-bass"></s></i><i><s id="m-mid"></s></i></div></div>
+      <div class="btn-row host-hide"><button class="btn" id="btn-mic">Enable Browser Mic Input</button></div>
+      </div>
+      <label class="ctrl lively-only" title="Lively Reactive edition only"><span>System CPU/GPU stress reactive</span><input type="checkbox" id="chk-sys"></label>
+      <label class="ctrl"><span>Synthesized chakra sound FX</span><input type="checkbox" id="chk-sfx"></label>
+      <div class="sec-title"><span>KEYBOARD LIGHTS</span></div>
+      <label class="ctrl"><span>RGB keyboard / LED sync (Local Bridge)<span class="beta-tag" title="Works, and is still being improved">BETA</span></span><input type="checkbox" id="chk-rgb"></label>
+      <div class="sub" data-on="rgbSync">
+      <div class="ctrl status-row" id="rgb-row" hidden><span>RGB status</span><b id="v-rgb">looking for the bridge</b></div>
+      <div class="hint" id="rgb-hint" hidden></div>
+      <label class="ctrl"><span>RGB brightness <b id="v-rgblevel">100%</b></span><input type="range" id="rng-rgblevel" min="10" max="100" step="5"></label>
+      </div>
+      <div class="sec-title"><span>SETTINGS FILE</span></div>
+      <div class="btn-row two">
+        <button class="btn host-hide" id="btn-export">Export config.json</button>
+        <button class="btn we-hide" id="btn-import">Import JSON</button>
+        <button class="btn" id="btn-reload">Reload config.json</button>
+        <button class="btn" id="btn-reset" title="Clears Studio changes, the playlist, favorites, scenes and your own combos. Values set in the Lively or Wallpaper Engine panel are kept.">Reset Studio settings</button>
+      </div>
+      <div class="sec-title"><span>HELP</span></div>
+      <div class="hint keys keys-only">
+        <span><b>Click / Space</b> next eye</span><span><b>&larr; / &rarr;</b> previous / next</span>
+        <span><b>J</b> jutsu</span><span><b>C</b> Studio</span>
+        <span><b>T</b> theme</span><span><b>H</b> title</span>
+        <span><b>G</b> glitch</span><span><b>P</b> 4K PNG</span>
+        <span><b>R</b> reload config.json</span>
+      </div>
+      <div class="hint">
+        <p class="host-hide">In a browser you can drop a config.json file onto the page, or use Export config.json above and replace the file.</p>
+        <p>Lively and Wallpaper Engine block downloads and the microphone, so snapshots, clips, the config.json export and the
+        microphone are only in the browser and the standalone window. Wallpaper hosts may also block keyboard shortcuts.</p>
+        <p>Privacy: nothing is sent anywhere. Settings stay in this browser's storage on your PC; Reset Studio settings clears them.</p>
+      </div>
+    </div>
+
+    <div class="host-hide" data-nav="EXPORT">
+      <div class="sec-title"><span>LINK TO THIS LOOK</span></div>
       <div class="btn-row">
         <button class="btn pri" id="btn-share" title="A link that opens this eye with the colors, size, atmosphere and the other settings you see now">Copy link to this look</button>
       </div>
-      <input class="search-in" id="share-url" type="text" readonly hidden aria-label="Link to this look" style="box-sizing:border-box;width:100%;margin:6px 0 8px">
-      <div class="btn-row">
+      <input class="search-in" id="share-url" type="text" readonly hidden aria-label="Link to this look">
+      <div class="sec-title"><span>PICTURE AND CLIP</span><span class="sec-hint">Desktop and 9:16 mobile</span></div>
+      <div class="btn-row two">
         <button class="btn pri" id="btn-snap4k">4K Desktop PNG [P]</button>
         <button class="btn" id="btn-rec">6s Desktop WebM</button>
         <button class="btn pri" id="btn-snap4km">4K Mobile 9:16 PNG</button>
         <button class="btn" id="btn-recm">6s Mobile 9:16 WebM</button>
       </div>
+      <div class="sec-title"><span>TEXT</span><span class="sec-hint">The frame on screen as characters</span></div>
       <label class="ctrl" title="Fewer characters draw the frame again at a smaller size, for a banner or a terminal"><span>Text width (characters)</span><select id="sel-ascii-cols">
         <option value="0">Screen</option><option value="160">160</option><option value="120">120</option><option value="100">100</option>
         <option value="80">80</option><option value="60">60</option><option value="40">40</option>
@@ -463,19 +536,11 @@
       <label class="ctrl" title="The eye framings crop close on the eye, so it fills the text"><span>Text framing</span><select id="sel-ascii-shape">
         <option value="screen">Whole screen</option><option value="16:9">Eye 16:9</option><option value="3:1">Eye banner 3:1</option><option value="1:1">Eye square 1:1</option>
       </select></label>
-      <div class="btn-row" title="The frame on screen as characters: plain text, colored HTML or ANSI colors for a terminal">
+      <div class="btn-row two" title="The frame on screen as characters: plain text, colored HTML or ANSI colors for a terminal">
         <button class="btn" id="btn-ascii-txt">ASCII Text .txt</button>
         <button class="btn" id="btn-ascii-html">ASCII Color .html</button>
         <button class="btn" id="btn-ascii-ansi">ASCII ANSI .ans</button>
       </div>
-    </div>
-
-    <div class="hint">
-      <span class="keys-only">Keys: <b>Click/Space</b> next eye &middot; <b>&larr;/&rarr;</b> previous/next &middot; <b>J</b> jutsu &middot; <b>P</b> 4K PNG &middot; <b>T</b> theme &middot; <b>G</b> glitch &middot; <b>H</b> title &middot; <b>C</b> Studio &middot; <b>R</b> reload config.json.<br></span>
-      In a browser you can drop a config.json file onto the page, or use Export config.json at the top and replace the file.
-      Lively and Wallpaper Engine block downloads and the microphone, so snapshots, clips, the config.json export and the
-      microphone are only in the browser and the standalone window. Wallpaper hosts may also block keyboard shortcuts.<br>
-      Privacy: nothing is sent anywhere. Settings stay in this browser's storage on your PC; Reset Studio settings clears them.
     </div>
   </div>
 </aside>
@@ -1822,6 +1887,7 @@ precision highp float;
 float sq(float x){ return x * x; } // GLSL ES pow() is undefined for negative bases, so square explicitly
 uniform sampler2D uScene, uSceneA, uAtlas;
 uniform vec2 uRes, uCell, uGrid, uIrisPos, uEyePos;
+uniform vec2 uPix; // screen pixels per drawn pixel: 1 at full resolution (see viewScale)
 uniform float uN, uTime, uGlitch, uGlow, uIrisRad, uJutsu, uManga;
 // Each eye changes on its own in dual-eye mode. Cells from column uSplit.x or row uSplit.y on belong to the right eye
 // (single eye: both are past the grid). uMorph = progress of the left and right eye; uMorphL / uMorphR = iris center
@@ -1940,7 +2006,7 @@ void main(){ jutsuCells(floor(gl_FragCoord.xy) - 16.0, oA, oB, oC, oD); }
 #else
 
 void main(){
-  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  vec2 px = vec2(gl_FragCoord.x * uPix.x, uRes.y - gl_FragCoord.y * uPix.y);
   vec2 cf = px / uCell;
   vec2 cell = floor(cf), lp = fract(cf);
   float g = uGlitch;
@@ -2071,8 +2137,8 @@ void main(){
     col = mix(vec3(bw * 1.05), col * (1.25 + 0.35 * bw), smoothstep(0.25, 0.60, sat));
   }
 
-  col *= 0.9 + 0.1 * sin(px.y * 3.14159);
-  vec2 q = gl_FragCoord.xy / uRes - 0.5;
+  col *= 0.9 + (uPix.y > 1.0 ? 0.0 : 0.1 * sin(px.y * 3.14159)); // every other pixel row, so only at full resolution
+  vec2 q = gl_FragCoord.xy * uPix / uRes - 0.5;
   col *= 1.0 - dot(q, q) * 0.95;
   o = vec4(col, 1.0);
 }
@@ -11242,6 +11308,11 @@ const DEFAULT_CONFIG = {
   customHotColor: '#ffb88c',
   density: 12,
   fps: 60,
+  perfProfile: 'custom',
+  renderScale: 100,
+  autoScale: false,
+  calmFps: 0,
+  batterySaver: false,
   glow: 65,
   spinSpeed: 100,
   autoEvolve: false,
@@ -11366,6 +11437,28 @@ function cancelFullConfigLoad(){
 let albumReqGen = 0, micReqGen = 0;
 let hostControlled = !!HOST_DETECTED, hostPaused = false, isDisposed = false;
 
+// A performance profile sets these four values together. With 'custom' the settings of the same names count.
+const PERF_PROFILES = dict({
+  saver:    {fps: 30,  renderScale: 75,  autoScale: true,  calmFps: 15},
+  balanced: {fps: 60,  renderScale: 100, autoScale: true,  calmFps: 30},
+  quality:  {fps: 144, renderScale: 100, autoScale: false, calmFps: 0},
+});
+const calmRate = (v) => { const n = Math.round(safeNum(v, 0, 0, 30)); return n > 0 ? Math.max(5, n) : 0; }; // 0 = off, 5 to 30
+// The browser's battery object: undefined = not asked yet, null = the browser does not report the battery
+let battery;
+function watchBattery(){
+  if(!CFG.batterySaver || battery !== undefined) return;
+  battery = null;
+  if(typeof navigator.getBattery !== 'function') return;
+  navigator.getBattery().then((b) => {
+    if(isDisposed) return;
+    battery = b; b.onchargingchange = syncPerfUi; syncPerfUi();
+  }).catch(() => {});
+}
+const onBattery = () => !!battery && battery.charging === false;
+// The values in use now
+const perf = () => PERF_PROFILES[CFG.batterySaver && onBattery() ? 'saver' : CFG.perfProfile] || CFG;
+
 const CFG = {
   clickMode: 'sequence',
   useEyeTheme: true,
@@ -11375,6 +11468,11 @@ const CFG = {
   customHotColor: '#ffb88c',
   density: 12,
   fps: 60,
+  perfProfile: 'custom',
+  renderScale: 100,
+  autoScale: false,
+  calmFps: 0,
+  batterySaver: false,
   glow: 0.65,
   spinSpeed: 1.0,
   auto: false,
@@ -11549,6 +11647,11 @@ function exportConfigObject(){
     customHotColor: CFG.customHotColor,
     density: CFG.density || 12,
     fps: CFG.fps,
+    perfProfile: CFG.perfProfile,
+    renderScale: CFG.renderScale,
+    autoScale: CFG.autoScale,
+    calmFps: CFG.calmFps,
+    batterySaver: CFG.batterySaver,
     glow: Math.round(CFG.glow * 100),
     spinSpeed: Math.round(CFG.spinSpeed * 100),
     autoEvolve: CFG.auto,
@@ -11654,6 +11757,11 @@ function applyConfig(raw, resetIdx){
   if(raw.customHotColor !== undefined) CFG.customHotColor = normalizeHexColor(raw.customHotColor, '#ffb88c');
   if(raw.density !== undefined) CFG.density = Math.round(safeNum(raw.density, 12, 6, 24));
   if(raw.fps !== undefined) CFG.fps = Math.round(safeNum(raw.fps, 30, 10, 144));
+  if(raw.perfProfile !== undefined) CFG.perfProfile = String(raw.perfProfile) in PERF_PROFILES ? String(raw.perfProfile) : 'custom';
+  if(raw.renderScale !== undefined) CFG.renderScale = Math.round(safeNum(raw.renderScale, 100, 50, 100));
+  if(raw.autoScale !== undefined) CFG.autoScale = toBool(raw.autoScale, CFG.autoScale);
+  if(raw.calmFps !== undefined) CFG.calmFps = calmRate(raw.calmFps);
+  if(raw.batterySaver !== undefined){ CFG.batterySaver = toBool(raw.batterySaver, CFG.batterySaver); watchBattery(); }
   if(raw.glow !== undefined){ const gv = pctOrFrac(raw.glow, 1.5); if(gv !== null) CFG.glow = clamp(gv, 0, 1.5); }
   if(raw.spinSpeed !== undefined){ const sv = pctOrFrac(raw.spinSpeed, 5); if(sv !== null) CFG.spinSpeed = clamp(sv, 0, 3.0); }
   if(raw.autoEvolve !== undefined) CFG.auto = toBool(raw.autoEvolve, CFG.auto);
@@ -12091,6 +12199,7 @@ let Wd = 0, Hd = 0, dpr = 1, cw = 8, ch = 14, cols = 2, rows = 2, glyphN = 2;
 let atlasKey = '', atlasBuilds = 0;
 // The atlas glyphs as the text export reads them: characters, their masks (one row of cells), font size and glyph width
 let atlasGlyphs = [], atlasMask = null, atlasFontPx = 12, atlasSampleW = 7;
+let atlasSmooth = false; // glyphs are read with smoothing below full resolution
 
 function buildAtlas(){
   const cs = CHARSETS[CFG.charset] || CHARSETS.ascii;
@@ -12120,6 +12229,7 @@ function buildAtlas(){
   const r8 = new Uint8Array(cv.width * ch); for(let i = 0; i < r8.length; i++) r8[i] = fin[i * 4];
   atlasGlyphs = ramp.map(e => e.s); atlasMask = r8; atlasFontPx = fontPx; atlasSampleW = sampleW;
   if(atlasTex) gl.deleteTexture(atlasTex); atlasTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+  atlasSmooth = false;
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, cv.width, ch, 0, gl.RED, gl.UNSIGNED_BYTE, r8);
   cv.width = 0; cv.height = 0; // Immediately release 2D canvas backing store memory
@@ -12201,6 +12311,19 @@ function resize(customW, customH, customDpr){
   if(!M.has){ M.x = eye.x; M.y = eye.y; }
 }
 
+// Resolution of the last pass, as a part of the screen's. The characters keep their places at every resolution, because
+// all positions are counted in screen pixels; the browser enlarges the picture. Exports and clips have full resolution.
+let fullRes = false;
+// State of the automatic resolution (autoScaleFrame): k = factor in use, known = what the scenes needed (0 = no jutsu)
+const AUTO = {k: 1, scene: 0, known: new Map(), n: 0, sum: 0, hitches: 0, due: 0, good: 0, wait: 5, from: 0, drop: null, vain: 0, offUntil: 0};
+// Time the graphics card needs for a frame. Not every host offers the measurement (ms stays 0).
+const GPU = {ext: gl.getExtension('EXT_disjoint_timer_query_webgl2'), query: null, ms: 0};
+const viewScale = () => fullRes ? 1 : Math.max(0.5, Math.min(1, perf().renderScale / 100 * AUTO.k));
+function fitCanvas(){
+  const k = viewScale(), w = Math.max(1, Math.round(Wd * k)), h = Math.max(1, Math.round(Hd * k));
+  if(canvas.width !== w || canvas.height !== h){ canvas.width = w; canvas.height = h; }
+}
+
 /* ---------------- Runtime State ---------------- */
 const eye = {x:0, y:0, scale:1};
 const M = {x:0, y:0, has:false, last:-1e9};
@@ -12221,7 +12344,7 @@ const S = {
     prox: 0, pupil: 0.2, slit: 0.13, stress: 0, aura: 0, drip: 0, void: 0, sing: 0, crack: 0, temple: 0, open: 1,
     deep: [0.34, 0, 0.02], main: [1, 0.06, 0.08], hot: [1, 0.72, 0.55],
   },
-  jutsu:0, jutsuType:0, jutsuUntil:-1, jutsuStart:-1, jutsuDur:3, jutsuSeed:0, jutsuWait:0, jutsuUsed:false, jutsuAim:[0, 0], jutsuCol:[1, 0.2, 0.2], jutsuSide:0, castSide:0, audioBass:0, audioMid:0, sysLoad:0,
+  jutsu:0, jutsuType:0, jutsuUntil:-1, jutsuStart:-1, jutsuDur:3, jutsuSeed:0, jutsuEye:'', jutsuWait:0, jutsuUsed:false, jutsuAim:[0, 0], jutsuCol:[1, 0.2, 0.2], jutsuSide:0, castSide:0, audioBass:0, audioMid:0, sysLoad:0,
   izanagi:0, izanagiT:0, izanagiClose:0, izanagiReborn:false, izanagiSide:2, // 0 = left eye, 1 = right eye, 2 = both
   sleepClose:0, asleep:false, sleepRefT:0, rPlIdx:1, pairIdx:-1, nextPair:-1,
   lightning:0, nextLightning:2.5,
@@ -12333,10 +12456,13 @@ function updateCfgLabel(){
   const cast = document.getElementById('btn-cast-jutsu');
   if(cast) cast.textContent = keys ? 'Cast Jutsu [J]' : 'Cast Jutsu';
 }
-// Options under a switch are shown only while the switch is on (Dual-eye mode, Jutsu)
+// Options under a switch are shown only while the switch is on (data-on names its setting). Values that another choice
+// sets at the moment are dimmed (see the styles).
 function syncPanelGroups(){
-  document.getElementById('dual-opts').hidden = !CFG.dualEye;
-  document.getElementById('jutsu-opts').hidden = !CFG.jutsuOn;
+  for(const el of panel.querySelectorAll('[data-on]')) el.hidden = !CFG[el.dataset.on];
+  panel.classList.toggle('eye-colors', CFG.useEyeTheme);
+  panel.classList.toggle('own-colors', CFG.customColorEnabled);
+  panel.classList.toggle('by-profile', CFG.perfProfile !== 'custom');
 }
 function placeAt(el, pos, stack){
   const [v, h] = pos.split('-');
@@ -12571,6 +12697,7 @@ function capture4K(download, mobile){
       th = Math.max(2, Math.floor(th * ratio));
     }
     settleView();
+    fullRes = true;
     resize(tw, th, 2);
     render();
     const dataUrl = canvas.toDataURL('image/png');
@@ -12587,6 +12714,7 @@ function capture4K(download, mobile){
     toast('4K SNAPSHOT FAILED');
     return null;
   } finally {
+    fullRes = false;
     resize(prevW, prevH, prevDpr);
     render();
   }
@@ -12772,6 +12900,7 @@ function exportAscii(format, download, opts){
   const prevBlink = S.blink;
   S.blink = 0;
   settleView();
+  fullRes = true;
   let text = null, size = '';
   try {
     if(resized){
@@ -12795,6 +12924,7 @@ function exportAscii(format, download, opts){
   } catch(e){
     text = null;
   } finally {
+    fullRes = false;
     S.blink = prevBlink;
     if(resized){
       [CFG.offsetX, CFG.offsetY, CFG.eyeScale] = prevLayout;
@@ -12842,11 +12972,12 @@ function toggleRecordWebM(mobile){
     return;
   }
   try {
+    fullRes = true;
     if(mobile){
       recRestore = {w: Wd, h: Hd, d: dpr};
       resize(1080, 1920, 1);
-      render();
     }
+    render();
     const stream = canvas.captureStream(30);
     recStream = stream;
     const mime = pickRecorderMime();
@@ -12855,13 +12986,13 @@ function toggleRecordWebM(mobile){
     activeRecorder = mime ? new MediaRecorder(stream, {mimeType: mime, videoBitsPerSecond: 6000000}) : new MediaRecorder(stream);
     activeRecorder.ondataavailable = (ev) => { if(ev.data && ev.data.size > 0) chunks.push(ev.data); };
     activeRecorder.onerror = () => {
-      clearTimeout(recTimer); recTimer = 0; stopRecStream();
+      clearTimeout(recTimer); recTimer = 0; stopRecStream(); fullRes = false;
       if(recRestore){ resize(recRestore.w, recRestore.h, recRestore.d); render(); recRestore = null; }
       activeRecorder = null; recBusy = false;
       toast('CLIP RECORD FAILED');
     };
     activeRecorder.onstop = () => {
-      clearTimeout(recTimer); recTimer = 0; stopRecStream();
+      clearTimeout(recTimer); recTimer = 0; stopRecStream(); fullRes = false;
       if(recRestore && !isDisposed){ resize(recRestore.w, recRestore.h, recRestore.d); render(); }
       recRestore = null;
       const b1 = document.getElementById('btn-rec'), b2 = document.getElementById('btn-recm');
@@ -12885,7 +13016,7 @@ function toggleRecordWebM(mobile){
     toast(`RECORDING 6s ${mobile ? '9:16 ' : ''}${ext.toUpperCase()}...`);
     recTimer = setTimeout(() => { if(activeRecorder && activeRecorder.state === 'recording' && !recBusy){ recBusy = true; activeRecorder.stop(); } }, 6000);
   } catch(e){
-    clearTimeout(recTimer); recTimer = 0; stopRecStream(); activeRecorder = null; recBusy = false;
+    clearTimeout(recTimer); recTimer = 0; stopRecStream(); activeRecorder = null; recBusy = false; fullRes = false;
     if(recRestore){ resize(recRestore.w, recRestore.h, recRestore.d); render(); recRestore = null; }
     toast('CLIP RECORD FAILED');
   }
@@ -13083,6 +13214,7 @@ function castJutsu(force, side){
   const J = JUTSU[id];
   S.jutsuUsed = true; // from now on the shown eye's jutsu are prepared in the background
   S.jutsuType = id;
+  S.jutsuEye = entry.eye.id;
   S.jutsuDur = J.dur;
   S.jutsuSeed = Math.random();
   S.jutsuSide = side;
@@ -13716,10 +13848,9 @@ function renderLibrary(){
       const card = document.createElement('div');
       card.className = 'lib-card' + (e.id === curId ? ' curr' : '');
       const info = document.createElement('button'); info.type = 'button'; info.className = 'lib-info';
-      info.title = `Show ${e.name} (the next click on the wallpaper continues the playlist)`;
+      info.title = `Show ${e.name} (${e.id}; the next click on the wallpaper continues the playlist)`;
       const nm = document.createElement('span'); nm.className = 'lib-n'; nm.textContent = e.name;
-      const sub = document.createElement('span'); sub.className = 'lib-sub'; sub.textContent = e.id;
-      info.append(nm, sub);
+      info.append(nm);
       // Shown until the next click, like the Day/Night eye; "Lock single eye" in the host keeps one eye for good
       info.onclick = () => selectEyeDirect(e.id, false, false, !CFG.playlist.some(p => p.eye.id === e.id));
       const favBtn = document.createElement('button');
@@ -13837,7 +13968,7 @@ function renderPanel(){
   for(const [k, list] of Object.entries(CFG.presets)){
     const b = document.createElement('button');
     b.className = 'btn';
-    b.textContent = k.toUpperCase();
+    b.textContent = k.charAt(0).toUpperCase() + k.slice(1);
     b.onclick = () => {
       CFG.playlist = list.map(normalizeEntry);
       jumpPlaylist(0, false);
@@ -13902,7 +14033,7 @@ function renderPanel(){
   document.getElementById('rng-glow').value = glw; document.getElementById('v-glow').textContent = glw + '%';
   const dn = CFG.density || 12;
   document.getElementById('rng-dens').value = dn; document.getElementById('v-dens').textContent = dn;
-  document.getElementById('rng-fps').value = CFG.fps; document.getElementById('v-fps').textContent = CFG.fps; updateFpsCapNote();
+  syncPerfUi();
   document.getElementById('rng-offx').value = CFG.offsetX; document.getElementById('v-offx').textContent = CFG.offsetX + '%';
   document.getElementById('rng-offy').value = CFG.offsetY; document.getElementById('v-offy').textContent = CFG.offsetY + '%';
   document.getElementById('rng-escale').value = CFG.eyeScale; document.getElementById('v-escale').textContent = CFG.eyeScale + '%';
@@ -14032,29 +14163,28 @@ function setupUI(){
   };
   panel.addEventListener('change', studioEdit);
   panel.addEventListener('click', (e) => { if(e.target.closest('button')) studioEdit(e); });
-  // Section tabs and page buttons: one click moves the panel. The tab of the section at the top is highlighted, and a
-  // page button dims at its end.
   const pUp = document.getElementById('p-up'), pDown = document.getElementById('p-down');
   const scrollMode = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
-  const secTabs = [...pBody.querySelectorAll('.sec-title[data-nav]')].map((t) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'p-tab' + (t.parentElement.classList.contains('host-hide') ? ' host-hide' : ''); b.textContent = t.dataset.nav; b.title = 'Go to ' + t.firstElementChild.textContent;
-    b.onclick = () => pBody.scrollTo({top: pBody.scrollTop + t.parentElement.getBoundingClientRect().top - pBody.getBoundingClientRect().top - 10, behavior: scrollMode()});
-    document.getElementById('p-nav').appendChild(b);
-    return {t, b};
-  });
   pUp.onclick = () => pBody.scrollBy({top: -pBody.clientHeight * 0.8, behavior: scrollMode()});
   pDown.onclick = () => pBody.scrollBy({top: pBody.clientHeight * 0.8, behavior: scrollMode()});
-  const syncPanelNav = () => {
-    const line = pBody.getBoundingClientRect().top + 40;
-    const atEnd = pBody.scrollTop + pBody.clientHeight >= pBody.scrollHeight - 2;
-    let cur = secTabs[0];
-    for(const s of secTabs) if(s.t.getBoundingClientRect().top <= line) cur = s;
-    if(atEnd) cur = secTabs[secTabs.length - 1];               // the last section can't reach the top
-    for(const s of secTabs) s.b.classList.toggle('act', s === cur);
+  // A page button dims at its end
+  const syncPages = () => {
     pUp.classList.toggle('dim', pBody.scrollTop <= 2);
-    pDown.classList.toggle('dim', atEnd);
+    pDown.classList.toggle('dim', pBody.scrollTop + pBody.clientHeight >= pBody.scrollHeight - 2);
   };
+  // One tab per section, and only the section of the chosen tab is shown
+  const sections = [...pBody.children], tabs = sections.map((sec) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'p-tab' + (sec.classList.contains('host-hide') ? ' host-hide' : ''); b.textContent = sec.dataset.nav;
+    b.onclick = () => {
+      sections.forEach((s, i) => { s.classList.toggle('on', s === sec); tabs[i].classList.toggle('act', s === sec); tabs[i].setAttribute('aria-pressed', String(s === sec)); });
+      pBody.scrollTop = 0; syncPages(); syncRail();
+    };
+    document.getElementById('p-nav').appendChild(b);
+    return b;
+  });
+  // A changed setting can show, hide or dim others
+  for(const type of ['input', 'change']) panel.addEventListener(type, () => { syncPanelGroups(); syncPages(); });
   // Playlist rail: ▲ ▼ step through the list, a click on the track jumps there and the thumb can be dragged. The press
   // is tracked here (not by the browser), so it works in Wallpaper Engine too.
   const plBox = document.getElementById('pl-list'), rail = plBox.nextElementSibling;
@@ -14083,11 +14213,12 @@ function setupUI(){
   addEventListener('pointerup', () => { railDrag = null; }, true);
   plBox.addEventListener('scroll', syncRail, {passive: true});
   new MutationObserver(syncRail).observe(plBox, {childList: true});
-  pBody.addEventListener('scroll', syncPanelNav, {passive: true});
+  pBody.addEventListener('scroll', syncPages, {passive: true});
   panel.addEventListener('transitionend', syncRail);
   addEventListener('resize', syncRail);
-  panel.addEventListener('transitionend', syncPanelNav);
-  addEventListener('resize', syncPanelNav);
+  panel.addEventListener('transitionend', syncPages);
+  addEventListener('resize', syncPages);
+  tabs[0].onclick();
 
   // Inline scene-name field (native JS dialogs are blocked or invisible inside Lively / Wallpaper Engine)
   const sceneIn = document.getElementById('scene-name');
@@ -14155,7 +14286,14 @@ function setupUI(){
   document.getElementById('col-hot').oninput = (e) => { CFG.customHotColor = e.target.value; CFG.customColorEnabled = true; document.getElementById('chk-customcol').checked = true; updateHud(); saveLocal(); };
   document.getElementById('rng-spin').oninput = (e) => { CFG.spinSpeed = (+e.target.value) / 100; document.getElementById('v-spin').textContent = e.target.value + '%'; saveLocal(); };
   document.getElementById('rng-glow').oninput = (e) => { CFG.glow = (+e.target.value) / 100; document.getElementById('v-glow').textContent = e.target.value + '%'; saveLocal(); };
-  document.getElementById('rng-fps').oninput = (e) => { CFG.fps = clamp(+e.target.value | 0, 15, 60); document.getElementById('v-fps').textContent = CFG.fps; updateFpsCapNote(); saveLocal(); };
+  document.getElementById('sel-perf').onchange = (e) => { CFG.perfProfile = e.target.value; syncPerfUi(); saveLocal(); };
+  // Changing one value of a profile keeps the others and makes them the user's own settings
+  const ownPerf = (key, val) => { const p = PERF_PROFILES[CFG.perfProfile]; if(p) Object.assign(CFG, p); CFG.perfProfile = 'custom'; CFG[key] = val; syncPerfUi(); saveLocal(); };
+  document.getElementById('rng-fps').oninput = (e) => ownPerf('fps', clamp(+e.target.value | 0, 15, 144));
+  document.getElementById('rng-rscale').oninput = (e) => ownPerf('renderScale', clamp(+e.target.value || 100, 50, 100));
+  document.getElementById('chk-autoscale').onchange = (e) => ownPerf('autoScale', e.target.checked);
+  document.getElementById('rng-calm').oninput = (e) => ownPerf('calmFps', clamp(+e.target.value || 0, 0, 30));
+  document.getElementById('chk-batt').onchange = (e) => { CFG.batterySaver = e.target.checked; watchBattery(); syncPerfUi(); saveLocal(); };
   document.getElementById('rng-dens').oninput = (e) => { CFG.density = +e.target.value; document.getElementById('v-dens').textContent = e.target.value; resize(); saveLocal(); };
   document.getElementById('rng-offx').oninput = (e) => { CFG.offsetX = +e.target.value; document.getElementById('v-offx').textContent = e.target.value + '%'; updateEyeMetrics(); saveLocal(); };
   document.getElementById('rng-offy').oninput = (e) => { CFG.offsetY = +e.target.value; document.getElementById('v-offy').textContent = e.target.value + '%'; updateEyeMetrics(); saveLocal(); };
@@ -14254,6 +14392,12 @@ function setupUI(){
         dayStartHour: '0..23 hour when Day eye activates',
         nightStartHour: '0..23 hour when Night eye activates',
         eyeGap: '25..75 spacing (%) between the eyes in dualEye mode',
+        fps: '10..144 frames per second at most',
+        perfProfile: 'custom | saver | balanced | quality; a profile sets fps, renderScale, autoScale and calmFps together, custom uses the values below',
+        renderScale: '50..100 resolution (%) at which the picture is drawn; the layout stays the same',
+        autoScale: 'true = lower the resolution only while the graphics card cannot keep up',
+        calmFps: '0 = off, 5..30 frames per second while the mouse has not moved for 2 seconds and no jutsu runs',
+        batterySaver: 'true = use the profile saver while the PC runs on battery',
         sleepMode: 'Auto-close eye and drop to 12 FPS after sleepSeconds of inactivity',
         availableEyes: EYES.map(e => e.id),
         availableThemes: THEMES.map(t => t.id),
@@ -14368,6 +14512,7 @@ const LONG_PRESS_MS = 450;
 const setMouse = (e) => {
   M.x = e.clientX * dpr; M.y = e.clientY * dpr; M.has = true; M.last = S.t;
   if(S.asleep){ S.asleep = false; S.flash = 0.72; S.spinBoost = 4.2; shockEyes(0.85); playSfx('evolve'); }
+  wakeLoop();
 };
 addEventListener('pointermove', (e) => { setMouse(e); if(press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 12) press.moved = true; }, {passive:true});
 const endPress = () => { if(press){ clearTimeout(press.timer); press = null; } };
@@ -14595,10 +14740,12 @@ function update(dt){
   // Jutsu envelope decay
   if(S.jutsuWait){
     S.jutsuWait += dt;
-    // Started as soon as its shader is ready; after 0.4 s it is compiled at once (and dropped if it fails)
-    const late = S.jutsuWait > 0.4;
-    if(getJutsuProgram(S.jutsuType, late)) startJutsuTimeline();
-    else if(late) stopJutsu();
+    // Starts as soon as its shader is ready. That can take several seconds right after the start of the wallpaper; the eye
+    // goes on moving until then. The cast is dropped when its eye is no longer shown, the shader fails or it takes too long.
+    const caster = S.jutsuSide === 1 && rightIsOwn() ? getRightEyeCached().entry : S.curEntry;
+    if(caster && caster.eye.id !== S.jutsuEye) stopJutsu();
+    else if(getJutsuProgram(S.jutsuType, false)) startJutsuTimeline();
+    else if(S.jutsuWait > 20 || (JUTSU_PROGS.get(S.jutsuType) || {}).failed) stopJutsu();
   }
   if(t < S.jutsuUntil){
     const rem = S.jutsuUntil - t;
@@ -14793,6 +14940,7 @@ const irisY = (st, cy, sc) => cy - 1.08 * Math.sin(st.pitch) * sc;
 
 function render(){
   if(gl.isContextLost()) return;
+  fitCanvas();
   const T = S.t % 16384; // float32 keeps 2 ms steps at 16384 s; a shorter period made a visible jump every 33 min
   const shake = reduceMotion() ? S.shake * 0.25 : S.shake;
   const shx = (Math.random() - 0.5) * 14 * shake * dpr, shy = (Math.random() - 0.5) * 10 * shake * dpr;
@@ -14811,7 +14959,7 @@ function render(){
   }
   drawScenePass(passProg[0], passProg[1], fboB, sceneTexB, T, shx, shy, g);
 
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, Wd, Hd);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
   const atmoVal = CFG.bg ? (ATMO_IDX[CFG.atmosphere] || 0) : 4;
   const jProg = S.jutsu > 0.001 && !S.jutsuWait ? getJutsuProgram(S.jutsuType, true) : null;
   const jVal = jProg ? S.jutsu : 0.0;
@@ -14822,11 +14970,16 @@ function render(){
   const lx = (dual ? PAIR.x[0] : eye.x) + shx, ly = (dual ? PAIR.y[0] : eye.y) + shy;
   const rx = dual ? PAIR.x[1] + shx : lx, ry = dual ? PAIR.y[1] + shy : ly;
   const rad = 1.08 * 0.388 * sc;
+  const smooth = canvas.width < Wd || canvas.height < Hd;
   const setUniforms = (v) => {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneTexB); gl.uniform1i(v.uScene, 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, atlasTex); gl.uniform1i(v.uAtlas, 1);
+    if(atlasSmooth !== smooth){
+      atlasSmooth = smooth;
+      for(const side of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, side, smooth ? gl.LINEAR : gl.NEAREST);
+    }
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, doMorph ? sceneTexA : sceneTexB); gl.uniform1i(v.uSceneA, 2);
-    gl.uniform2f(v.uRes, Wd, Hd); gl.uniform2f(v.uCell, cw, ch); gl.uniform2f(v.uGrid, cols, rows);
+    gl.uniform2f(v.uRes, Wd, Hd); gl.uniform2f(v.uPix, Wd / canvas.width, Hd / canvas.height); gl.uniform2f(v.uCell, cw, ch); gl.uniform2f(v.uGrid, cols, rows);
     gl.uniform1f(v.uN, glyphN); gl.uniform1f(v.uTime, T); gl.uniform1f(v.uGlitch, g);
     gl.uniform1f(v.uGlow, CFG.glow + S.audioBass * 0.45);
     gl.uniform2f(v.uSplit, dual ? PAIR.splitCol : cols, dual ? PAIR.splitRow : rows);
@@ -14871,7 +15024,7 @@ function render(){
     ensureCells();
     gl.bindFramebuffer(gl.FRAMEBUFFER, cellFbo); gl.viewport(0, 0, cellW, cellH);
     gl.useProgram(cellPass.p); setUniforms(cellPass.u); gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, Wd, Hd);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
   } else freeCells();
   if(compProg.table) makeNoiseTable();
   gl.useProgram(compProg.p); setUniforms(compProg.u);
@@ -14917,6 +15070,7 @@ canvas.addEventListener('webglcontextrestored', () => {
   clearTimeout(glLostTimer); glLostTimer = 0;
   PROG_CACHE.clear(); JUTSU_PROGS.clear(); warmQueue = []; warmActive = null; atlasKey = '';
   parallelExt = gl.getExtension('KHR_parallel_shader_compile'); // extensions belong to the lost context
+  GPU.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'); GPU.query = null; GPU.ms = 0;
   floatTargets = !!gl.getExtension('EXT_color_buffer_float'); cellTex = [];
   noiseTex = cellFbo = sharedVS = warmFbo = warmTex = atlasTex = sceneTexA = fboA = sceneTexB = fboB = P2Full = null;
   try { init(); last = -1; render(); if(!isDeterministic && !document.hidden) startLoop(); } catch(err){ console.error(err); }
@@ -14925,6 +15079,7 @@ canvas.addEventListener('webglcontextrestored', () => {
 /* ---------------- Loop, host pause and resource cleanup ---------------- */
 let raf = 0, rafTimer = 0, loopOn = false, last = -1, lastRender = -1, lastTick = -1, vsync = 1 / 60, directRaf = false;
 let offscreen = false; // embedded page scrolled out of view
+let refresh = 1 / 60, tickMin = 1, ticks = 0; // shortest time between two animation frames = refresh interval of the monitor
 function stopLoop(goesOn){
   loopOn = false;
   if(raf){ cancelAnimationFrame(raf); raf = 0; }
@@ -14952,19 +15107,120 @@ function loop(ts){
   if(document.hidden || hostPaused || isDisposed || offscreen || !loopOn){ loopOn = false; return; }
   const now = ts / 1000;
   // Refresh interval, measured only between back-to-back animation frames (not across timer waits)
-  if(lastTick >= 0 && directRaf){ const d = now - lastTick; if(d > 0.002 && d < 0.05) vsync += (d - vsync) * 0.1; }
+  if(lastTick >= 0 && directRaf){
+    const d = now - lastTick;
+    if(d > 0.002 && d < 0.05){ vsync += (d - vsync) * 0.1; tickMin = Math.min(tickMin, d); }
+    if(++ticks >= 240){ if(tickMin < 1) refresh = tickMin; tickMin = 1; ticks = 0; }
+  }
   lastTick = now;
   if(last < 0){ last = now; lastRender = now; }
-  let effFps = S.asleep ? Math.min(CFG.fps, 12) : CFG.fps;
+  const pf = perf();
+  calm = isCalm(pf.calmFps);
+  let effFps = Math.min(pf.fps, S.asleep ? 12 : pf.fps, calm ? pf.calmFps : pf.fps);
   if(hostFpsCap > 0) effFps = Math.min(effFps, hostFpsCap);
   const frameMin = 1 / clamp(effFps, 1, 144);
   if(now - last < frameMin * 0.92){ scheduleFrame(frameMin - (now - last)); return; }
   // The frame clock advances by whole frame periods, so the average rate matches the limit even when the display rate
   // isn't a multiple of it (60 FPS on a 144 Hz screen); after a stall it restarts from now.
   last = now - last > frameMin * 3 ? now : last + frameMin;
-  const dt = Math.min(0.1, now - lastRender); lastRender = now;
+  // A long pause must not jump ahead, but at a low limit (5 FPS = 0.2 s) every frame counts in full
+  const gap = now - lastRender, dt = Math.min(Math.max(0.1, frameMin * 1.5), gap); lastRender = now;
   scheduleFrame(frameMin - (now - last)); // scheduled first, so an error in this frame doesn't stop the loop
-  update(dt); render();
+  if(!pf.autoScale || fullRes) AUTO.k = 1;
+  else if(!S.asleep && !calm && gap > 0) autoScaleFrame(now, gap, Math.max(frameMin, refresh));
+  if(panelOpen) countFrame(now);
+  update(dt);
+  const timed = (panelOpen || pf.autoScale) && gpuTimerStart();
+  try { render(); } finally { if(timed) gl.endQuery(GPU.ext.TIME_ELAPSED_EXT); }
+}
+
+// Calm FPS: fewer frames while the mouse has not moved for 2 s and nothing fast happens. Blinks and glances still show.
+let calm = false;
+function isCalm(limit){
+  return limit > 0 && !panelOpen && !activeRecorder && S.t - Math.max(M.last, 0) > 2 && S.jutsu === 0 && !S.jutsuWait && !(S.izanagiT > 0)
+    && S.morph >= 1 && (!S.dual || SR.morph >= 1) && !S.shocks.length && !(CFG.audioReactive && AU.age < 1);
+}
+// The mouse moves again: the next frame does not wait for the timer of the slow rate
+function wakeLoop(){
+  if(!calm || !loopOn || !rafTimer) return;
+  clearTimeout(rafTimer); rafTimer = 0;
+  raf = requestAnimationFrame(loop);
+}
+
+// Automatic resolution. While frames come later than they should, the last pass draws fewer pixels. What a jutsu needed
+// is kept for its next cast, which tries a step more after a cast without late frames; between jutsu the resolution goes
+// back up in steps. When fewer pixels do not help (busy CPU, slower monitor), the resolution goes back to what it was and
+// stays there for a minute.
+const AUTO_FRAMES = 30, AUTO_FORGET = 600; // frames per reading; seconds until a resolution that was too high is tried again
+function autoScaleFrame(now, gap, due){
+  const A = AUTO, scene = S.jutsu > 0 && !S.jutsuWait ? S.jutsuType : 0;
+  const restart = () => { A.n = 0; A.sum = 0; A.hitches = 0; A.due = due; };
+  // max = the lowest factor that was too much for this scene
+  const use = (k, max) => {
+    const r = A.known.get(A.scene) || {max: 2, fine: 0};
+    A.k = Math.round(k * 100) / 100;
+    A.known.set(A.scene, {k: A.k, max: max || r.max, fine: r.fine, at: now, late: true});
+    GPU.ms = 0; restart();
+  };
+  if(scene !== A.scene){
+    const r = A.known.get(scene), rest = A.known.get(0);
+    let k = r ? r.k : 1;
+    if(r && scene){
+      if(now - r.at > AUTO_FORGET) r.max = 2;
+      if(!r.late){ r.fine = k; if(k + 0.1 < r.max - 0.001) k += 0.1; }
+      r.k = k; r.late = false;
+    }
+    A.scene = scene; A.k = Math.min(1, k, rest ? rest.k : 1); A.good = 0; A.from = 0; A.drop = null; A.vain = 0; GPU.ms = 0;
+    restart(); return;
+  }
+  if(gap > 0.25 || Math.abs(due - A.due) > A.due * 0.05){ restart(); return; }
+  if(now < A.offUntil) return;
+  if(gap > due * 3 && A.hitches < 2){ A.hitches++; return; } // a single long frame, for example while a shader is prepared
+  A.sum += gap;
+  if(++A.n < (A.from ? 10 : AUTO_FRAMES)) return; // a step up is judged after a few frames
+  const frames = A.n, mean = A.sum / frames, least = Math.min(1, 50 / perf().renderScale);
+  restart();
+  if(mean <= due * 1.08){
+    A.drop = null; A.vain = 0; A.good += mean * frames;
+    if(A.from){ A.from = 0; A.wait = 5; }
+    // Up again, later when the time of the graphics card says that the step would be too much
+    const up = Math.min(1, A.k + 0.1), tight = GPU.ms * up * up / (A.k * A.k) > due * 0.95;
+    if(!scene && A.k < 1 && A.good > A.wait * (tight ? 8 : 1)){ const from = A.k; A.good = 0; use(up); A.from = from; }
+    return;
+  }
+  A.good = 0;
+  if(GPU.ms > 0 && GPU.ms < due * 0.5) return;     // the graphics card is fast enough: something else is late
+  if(A.from){ const back = A.from; A.from = 0; A.wait = Math.min(A.wait * 2, 160); use(back); return; } // the step up was too much
+  A.vain = A.drop && mean > A.drop.mean * 0.96 ? A.vain + 1 : 0;
+  if(A.vain >= 2){ const first = A.drop.first; A.drop = null; A.vain = 0; A.offUntil = now + 60; use(first, 2); return; }
+  if(A.k <= least) return;
+  const r = A.known.get(scene) || {max: 2, fine: 0}, max = Math.min(A.k, r.max);
+  if(scene && r.fine && A.k > r.fine){ use(r.fine, max); return; } // the last cast was fine with this
+  A.drop = {mean, first: A.drop ? A.drop.first : A.k};
+  use(Math.max(least, Math.floor(A.k * clamp(Math.sqrt(due * 0.85 / (GPU.ms || mean)), 0.75, 0.92) * 20) / 20), max);
+}
+
+// One measurement at a time
+function gpuTimerStart(){
+  const {ext, query} = GPU;
+  if(!ext) return false;
+  if(query){
+    if(!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) return false;
+    if(!gl.getParameter(ext.GPU_DISJOINT_EXT)){ const ms = gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6; GPU.ms = GPU.ms ? GPU.ms + (ms - GPU.ms) * 0.3 : ms; }
+    gl.deleteQuery(query);
+  }
+  GPU.query = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, GPU.query);
+  return true;
+}
+// The line "Now" in the Studio, twice a second
+const SEEN = {n: 0, since: 0};
+function countFrame(now){
+  if(now - SEEN.since > 2){ SEEN.since = now; SEEN.n = 0; return; }
+  SEEN.n++;
+  if(now - SEEN.since < 0.5) return;
+  document.getElementById('v-perf').textContent = `${Math.round(SEEN.n / (now - SEEN.since))} FPS \u00B7 ` + (GPU.ms ? `${GPU.ms.toFixed(1)} ms \u00B7 ` : '')
+    + `${canvas.width} \u00D7 ${canvas.height} (${Math.round(canvas.width / Wd * 100)} %)`;
+  SEEN.since = now; SEEN.n = 0;
 }
 function setHostPaused(paused){
   hostPaused = toBool(paused, !!paused);
@@ -15007,6 +15263,9 @@ function dispose(){
   if(actx){ try { actx.close(); } catch(_){} actx = null; }
   EVENT_BUS.clear();
   warmQueue = []; warmActive = null;
+  if(battery) battery.onchargingchange = null;
+  if(GPU.query && gl) gl.deleteQuery(GPU.query);
+  GPU.query = null;
   if(gl && !gl.isContextLost()){
     for(const entry of PROG_CACHE.values()){
       if(entry.fs){ try { gl.deleteShader(entry.fs); } catch(_){} entry.fs = null; }
@@ -15079,6 +15338,7 @@ const LIVELY_CHARSETS = ['ascii', 'katakana', 'braille', 'binary'];
 const LIVELY_BEHAVIORS = ['normal', 'itachi', 'predator', 'hypnotic'];
 const LIVELY_POSITIONS = ['top-center', 'top-left', 'top-right', 'bottom-center', 'bottom-left', 'bottom-right'];
 const LIVELY_ATMOS = ['rain', 'amegakure', 'bloodmoon', 'embers', 'none'];
+const LIVELY_PERF_PROFILES = ['custom', 'saver', 'balanced', 'quality'];
 // Index = position in the host dropdown (stored by the host), value = jutsu id. Append new entries at the end only.
 const LIVELY_JUTSU_OVERRIDES = [0, 3, 2, 1, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44];
 
@@ -15143,11 +15403,24 @@ function hostEyeHint(name, val){
   else if(name === 'dualClickPairs' && CFG.dualClickPairs && CFG.dualClickSplit) toast('TURN OFF INDEPENDENT CLICK TO CHANGE BOTH EYES WITH A CLICK');
   else if(name === 'secondEye' && hostComboPair()) toast('COMBO PRESET SETS THE RIGHT EYE · CHOOSE CUSTOM TO USE IT');
 }
+// The performance settings in the Studio: the values of the chosen profile, or the user's own
+function syncPerfUi(){
+  if(!uiReady || !panelOpen) return;
+  const p = PERF_PROFILES[CFG.perfProfile] || CFG, put = (id, val, text) => { document.getElementById('rng-' + id).value = val; document.getElementById('v-' + id).textContent = text; };
+  document.getElementById('sel-perf').value = CFG.perfProfile;
+  put('fps', p.fps, p.fps); put('rscale', p.renderScale, p.renderScale + '%'); put('calm', p.calmFps, p.calmFps);
+  document.getElementById('chk-autoscale').checked = p.autoScale;
+  document.getElementById('chk-batt').checked = CFG.batterySaver;
+  const hint = document.getElementById('batt-hint');
+  hint.hidden = !CFG.batterySaver;
+  hint.textContent = battery ? (onBattery() ? 'On battery now: Power saver is in use.' : 'Plugged in now: the settings above are in use.') : 'This browser or app does not report the battery.';
+  updateFpsCapNote();
+}
 // Shows next to the FPS slider when Wallpaper Engine's own FPS setting is lower than the wallpaper's limit
 function updateFpsCapNote(){
   const el = document.getElementById('v-fps-cap');
   if(!el) return;
-  const capped = hostFpsCap > 0 && hostFpsCap < CFG.fps;
+  const capped = hostFpsCap > 0 && hostFpsCap < perf().fps;
   el.hidden = !capped;
   if(capped){
     el.textContent = 'WE CAP ' + hostFpsCap;
@@ -15260,6 +15533,11 @@ function applyProp(name, val){
       case 'rgbBrightness': CFG.rgbBrightness = Math.round(safeNum(val, 100, 10, 100)); break;
       case 'density': CFG.density = Math.round(safeNum(val, 12, 6, 24)); resize(); break;
       case 'fps': CFG.fps = Math.round(safeNum(val, 60, 10, 144)); updateFpsCapNote(); break;
+      case 'perfProfile': CFG.perfProfile = LIVELY_PERF_PROFILES[val | 0] || 'custom'; updateFpsCapNote(); break;
+      case 'renderScale': CFG.renderScale = Math.round(safeNum(val, 100, 50, 100)); break;
+      case 'autoScale': CFG.autoScale = toBool(val, false); break;
+      case 'calmFps': CFG.calmFps = calmRate(val); break;
+      case 'batterySaver': CFG.batterySaver = toBool(val, false); watchBattery(); break;
       case 'glow': CFG.glow = safeNum(val, 65, 0, 150) / 100; break;
       case 'spinSpeed': CFG.spinSpeed = safeNum(val, 100, 0, 300) / 100; break;
       case 'autoEvolve': CFG.auto = toBool(val, false); break;
@@ -15332,6 +15610,7 @@ window.DOJUTSU = {
       rgbSent: rgbSentCount,
       hasAudioCtx: !!actx,
       hostFpsCap,
+      perf: {scale: +viewScale().toFixed(2), size: [canvas.width, canvas.height], calm, battery: battery === undefined ? 'not asked' : battery ? (onBattery() ? 'in use' : 'plugged in') : 'not reported', gpuMs: GPU.ms},
       configLoading: configLoadKind !== null,
       hasMic: !!(micStream || micSrcNode || micAnalyser),
       activeTimers: (clockInterval ? 1 : 0) + (dayNightInterval ? 1 : 0) + (saveTimer ? 1 : 0) + (recTimer ? 1 : 0) + (toastTimer ? 1 : 0),

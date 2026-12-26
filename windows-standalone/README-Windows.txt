@@ -2,7 +2,9 @@ Dojutsu ASCII Wallpaper Studio - Windows Standalone & Screen Saver
 ==================================================================
 
 Requirements: Windows 10/11 with Google Chrome or Microsoft Edge.
-Keep this folder next to ..\dojutsu-studio\ (the page the launcher and screen saver open).
+Extract the whole ZIP to a folder that stays where it is: the launcher and the screen saver open ..\dojutsu-studio\ from
+there. After moving the folder, run "Install-ScreenSaver.bat" again.
+Windows may show a security warning before it runs a downloaded file. The .bat files are plain text you can read.
 
 1. Standalone window (no wallpaper app needed)
    - Double-click "Launch-Dojutsu-Studio.bat" for a frameless window.
@@ -34,7 +36,8 @@ Keep this folder next to ..\dojutsu-studio\ (the page the launcher and screen sa
      saver's Settings window (screen saver and standalone window) or use "--gpu high" (standalone window).
    - If Chrome or Edge has its own choice under Windows Settings > System > Display > Graphics, Windows uses
      that one instead.
-   - Lively: see "Graphics card" in README.md.
+   - Lively: see "Graphics card" in the README at
+     https://github.com/myasincavdar/dojutsu-ascii-wallpaper-studio
 
 5. Lively Wallpaper / Wallpaper Engine (live desktop wallpaper)
    - Use DOJUTSU-STUDIO-Lively.zip (or DOJUTSU-STUDIO-Lively-Reactive.zip for audio / CPU reactivity) or

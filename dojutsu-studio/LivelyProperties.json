@@ -493,14 +493,56 @@
     "max": 20,
     "step": 1
   },
+  "perfProfile": {
+    "type": "dropdown",
+    "text": "Performance profile",
+    "help": "A profile sets the four settings below. Own settings uses their values.",
+    "value": 0,
+    "items": [
+      "Own settings (Default)",
+      "Power saver",
+      "Balanced",
+      "Best quality"
+    ]
+  },
   "fps": {
     "type": "slider",
     "text": "FPS limit",
-    "help": "60 is the smoothest; 30 or lower saves power",
+    "help": "30 or lower saves power; more than 60 needs a monitor with a higher refresh rate",
     "value": 60,
     "min": 15,
-    "max": 60,
+    "max": 144,
     "step": 1
+  },
+  "renderScale": {
+    "type": "slider",
+    "text": "Resolution (%)",
+    "help": "Lower values need much less graphics power and make the characters softer",
+    "value": 100,
+    "min": 50,
+    "max": 100,
+    "step": 5
+  },
+  "autoScale": {
+    "type": "checkbox",
+    "text": "Automatic resolution",
+    "help": "Lowers the resolution only while the graphics card cannot keep up, for example during a heavy jutsu (off by default)",
+    "value": false
+  },
+  "calmFps": {
+    "type": "slider",
+    "text": "Calm FPS (0 = off)",
+    "help": "Fewer frames while the mouse has not moved for 2 seconds and no jutsu runs",
+    "value": 0,
+    "min": 0,
+    "max": 30,
+    "step": 5
+  },
+  "batterySaver": {
+    "type": "checkbox",
+    "text": "Power saver on battery",
+    "help": "Uses the profile Power saver while the PC runs on battery (off by default)",
+    "value": false
   },
   "glow": {
     "type": "slider",

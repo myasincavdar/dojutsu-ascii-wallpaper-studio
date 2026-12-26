@@ -13,7 +13,8 @@ if not defined PYCMD (
 )
 if not defined PYCMD (
   echo [!] Python 3.8 or newer is required: https://www.python.org/downloads/
-  echo     Or download DOJUTSU-STUDIO-RGB-Bridge.zip, which needs no Python.
+  echo     DOJUTSU-STUDIO-RGB-Bridge.zip needs no Python: extract the whole ZIP first, then start this file from the
+  echo     extracted folder.
   pause
   exit /b 1
 )

@@ -10,12 +10,15 @@ for %%I in ("%STUDIO%") do set "FULL_HTML=%%~fI"
 if /I "%~1"=="--uninstall" goto :uninstall
 
 if not exist "%FULL_SCR%" (
-  echo ERROR: DojutsuStudio.scr not found next to this script. Run build-scr.bat first.
+  echo ERROR: DojutsuStudio.scr not found next to this script.
+  echo If you started this file from inside the ZIP, extract the whole ZIP first and start it from the extracted folder.
+  echo To build DojutsuStudio.scr yourself, run build-scr.bat.
   pause
   exit /b 1
 )
 if not exist "%FULL_HTML%" (
   echo ERROR: dojutsu-studio\index.html not found. Keep the project folder structure intact.
+  echo If you started this file from inside the ZIP, extract the whole ZIP first and start it from the extracted folder.
   pause
   exit /b 1
 )

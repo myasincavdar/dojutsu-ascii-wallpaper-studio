@@ -1,5 +1,43 @@
 # Changelog
 
+## v11.6
+
+### Performance settings
+
+The Studio has a new section *Performance*. Its settings are also in the Lively and Wallpaper Engine panels. All of them
+are off or at full quality by default, so the wallpaper looks and runs as before.
+
+- *Resolution* (50 to 100 %): the picture is drawn with fewer pixels and enlarged. The layout stays the same, the
+  characters get softer, and at 75 % a frame needs about half the graphics power.
+- *Automatic resolution* lowers the resolution only while the graphics card cannot keep up and raises it again afterwards.
+  It remembers what each jutsu needed. At 3440 x 1440 on an Intel UHD graphics chip, the Nine-Tails ran at 35 to 41 FPS
+  before and runs at 55 FPS in the first cast and 60 FPS in the next ones.
+- *Calm FPS* draws fewer frames while the mouse has not moved for 2 seconds and no jutsu runs. The next movement brings
+  the full rate back at once.
+- *Power saver on battery* uses the profile *Power saver* while the PC runs on battery.
+- *Performance profile* sets all of this together: *Power saver*, *Balanced* or *Best quality*. Changing a single value in
+  the Studio keeps the others and goes back to *Own settings*.
+- *FPS limit* goes up to 144 for fast monitors. Before, the panels ended at 60.
+- The line *Now* in the Studio shows the frames per second, the time the graphics card needs for a frame and the size at
+  which the picture is drawn.
+
+### Studio panel
+
+- The panel was one long page. Now each tab shows one section: *Eyes*, *Playlist*, *Look*, *Jutsu*, *Screen*, *Perf*,
+  *More* and *Export*. It opens with the eye library. *Export* is only in the browser and the standalone window.
+- Settings that belong to a switch are hidden while the switch is off, and values that a performance profile or the eye's
+  own colors decide are dimmed.
+- The buttons for `config.json` and the help are in *More*. No setting was removed or renamed in `config.json`.
+
+### Fixed
+
+- A jutsu that was cast in the first seconds after the start could freeze the wallpaper for about 5 seconds while its
+  shader was prepared. The eye now keeps moving, and the jutsu starts when it is ready. Changing the eye before that
+  cancels it.
+- An empty frame next to *FPS limit* in the Studio is gone.
+- The Windows start files and the RGB bridge now say what to do when they are started from inside the ZIP. Before, they
+  asked for files or for Python that the extracted ZIP already has.
+
 ## v11.5
 
 ### Fifteen new jutsu

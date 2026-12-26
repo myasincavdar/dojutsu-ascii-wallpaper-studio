@@ -63,6 +63,17 @@ SLOW = max(1.0, float(os.environ.get("DOJUTSU_TEST_SLOWDOWN", "1")))
 TEST_SCALE = min(1.0, max(0.25, float(os.environ.get("DOJUTSU_TEST_SCALE", "1"))))
 PAGES_URL = "https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/"   # GitHub Pages
 
+# Timers and animation frames on a virtual clock while window.__fake is true
+FAKE_CLOCK = """
+window.__fake = false; window.__q = []; window.__timers = []; window.__now = 0;
+const rRaf = window.requestAnimationFrame.bind(window), rCaf = window.cancelAnimationFrame.bind(window);
+const rST = window.setTimeout.bind(window), rCT = window.clearTimeout.bind(window); let nid = 1e6;
+window.requestAnimationFrame = (cb) => { if(!window.__fake) return rRaf(cb); const id = ++nid; window.__q.push([id, cb]); return id; };
+window.cancelAnimationFrame = (id) => { if(!window.__fake) return rCaf(id); window.__q = window.__q.filter(x => x[0] !== id); };
+window.setTimeout = (cb, ms, ...a) => { if(!window.__fake || typeof cb !== 'function') return rST(cb, ms, ...a); const id = ++nid; window.__timers.push([id, window.__now + Math.max(0, +ms || 0), () => cb(...a)]); return id; };
+window.clearTimeout = (id) => { window.__timers = window.__timers.filter(x => x[0] !== id); rCT(id); };
+"""
+
 OPTIONAL_BOOLS = [
     "customColorEnabled",
     "autoEvolve",
@@ -81,6 +92,8 @@ OPTIONAL_BOOLS = [
     "systemStress",
     "soundFx",
     "rgbSync",
+    "autoScale",
+    "batterySaver",
 ]
 
 
@@ -281,7 +294,8 @@ def run_static_checks() -> list[str]:
         cond = spec.get("condition")
         if cond:
             master = cond.split(".", 1)[0]
-            assert master in we_props and we_props[master]["type"] == "bool", f"WE condition on '{k}' references unknown/non-bool '{master}'"
+            kind = "combo" if re.search(r"== \d+$", cond) else "bool"
+            assert master in we_props and we_props[master]["type"] == kind, f"WE condition on '{k}': '{master}' is unknown or not a {kind}"
         if spec["type"] == "slider":
             assert spec.get("fraction") is False, f"WE slider '{k}' must declare fraction:false (integer values)"
     assert 'http-equiv="Content-Security-Policy"' in html, "Missing CSP meta tag in dojutsu-studio/index.html"
@@ -290,8 +304,8 @@ def run_static_checks() -> list[str]:
     assert "innerHTML" not in gallery_html, "Unexpected innerHTML usage in gallery.html"
     assert len(cfg["playlist"]) == EXPECTED_EYES, f"Expected {EXPECTED_EYES} eyes in config.json playlist, got {len(cfg['playlist'])}"
     assert len(cfg["_help"]["availableEyes"]) == EXPECTED_EYES
-    assert len(lprops) == 48 and len(r_props) == 51, f"Expected 48 (+3 Reactive) Lively props, got {len(lprops)} / {len(r_props)}"
-    assert len(we_props) == 48, f"Expected 48 WE props, got {len(we_props)}"
+    assert len(lprops) == 53 and len(r_props) == 56, f"Expected 53 (+3 Reactive) Lively props, got {len(lprops)} / {len(r_props)}"
+    assert len(we_props) == 53, f"Expected 53 WE props, got {len(we_props)}"
     assert len(lprops["singleEye"]["items"]) == EXPECTED_EYES + 1, "singleEye must have Auto + every eye"
     assert len(we_props["singleEye"]["options"]) == EXPECTED_EYES + 1
 
@@ -327,6 +341,7 @@ def run_static_checks() -> list[str]:
     # The two options that make a jutsu faster (see CONTRIBUTING.md) are complete where they are used
     for name, mark, code in re.findall(r'<script id="fsj-([a-z0-9_-]+)" type="x-shader/x-jutsu"( data-noise-table)? data-jutsu="[0-9,]+">(.*?)</script>', html, re.S):
         assert not mark or re.search(r"\bn2\(", code), f"{name}: data-noise-table without a call of n2()"
+        assert "gl_FragCoord" not in code, f"{name}: use px (screen pixels at every resolution) instead of gl_FragCoord"
         cells = ["#define JUTSU_CELLS" in code, "void jutsuCells(" in code, " jCells(" in code]
         assert all(cells) or not any(cells), f"{name}: JUTSU_CELLS, jutsuCells() and jCells() belong together: {cells}"
     eye_lists = re.search(r"const EYE_JUTSUS = dict\(\{(.*?)\}\);", html, re.S).group(1)
@@ -344,6 +359,7 @@ def run_static_checks() -> list[str]:
                                          ("sel-behavior", "behavior", "LIVELY_BEHAVIORS", False),
                                          ("sel-atmo", "atmosphere", "LIVELY_ATMOS", False),
                                          ("sel-hudpos", "hudPos", "LIVELY_POSITIONS", False),
+                                         ("sel-perf", "perfProfile", "LIVELY_PERF_PROFILES", False),
                                          ("sel-clockpos", "clockPos", "LIVELY_POSITIONS", False),
                                          ("sel-charset", "charset", "LIVELY_CHARSETS", False),
                                          ("sel-jutsu-type", "jutsuOverride", "LIVELY_JUTSU_OVERRIDES", True)):
@@ -406,7 +422,7 @@ def run_static_checks() -> list[str]:
 
     notes.append(f"STATIC OK: {len(required)} required files | SHA-256 synced (studio <-> WE <-> 3 ZIPs) | no file > 100 MB")
     notes.append("COMPLIANCE OK: CSP active | 0 innerHTML | 0 prompt() | LICENSE+NOTICE shipped in every package")
-    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 48 (+3 Reactive) Lively & 48 WE props wired | {len(OPTIONAL_BOOLS)} optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
+    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 53 (+3 Reactive) Lively & 53 WE props wired | {len(OPTIONAL_BOOLS)} optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
     return notes
 
 
@@ -1548,7 +1564,8 @@ def run_runtime_checks() -> list[str]:
                 plLen: window.DOJUTSU.cfg.playlist.length,
                 fps: window.DOJUTSU.cfg.fps,
                 fpsCap: window.DOJUTSU._stats().hostFpsCap,
-                capNoteBelow: document.getElementById('v-fps-cap').hidden,
+                capNoteProfile: document.getElementById('v-fps-cap').textContent,   // the sweep chose the profile with 60 FPS
+                capNoteBelow: (window.DOJUTSU.prop('perfProfile', 0), document.getElementById('v-fps-cap').hidden),
                 capNoteAbove: (window.DOJUTSU.prop('fps', 60), document.getElementById('v-fps-cap').textContent)
               };
             }""", [lprops, we_props, rgb_url])
@@ -1556,7 +1573,7 @@ def run_runtime_checks() -> list[str]:
             n_naruto = len(json.loads((STUDIO_DIR / "config.json").read_text(encoding="utf-8"))["presets"]["naruto"])
             assert sweep_res["favorites"] == 0 and sweep_res["plLen"] == n_naruto, sweep_res  # WE preset combo value 2 = Naruto
             assert sweep_res["fps"] == 15 and sweep_res["fpsCap"] == 30, f"WE general FPS must cap, not overwrite, the FPS property: {sweep_res}"
-            assert sweep_res["capNoteBelow"] is True and sweep_res["capNoteAbove"] == "WE CAP 30", f"Studio note for the Wallpaper Engine FPS cap: {sweep_res}"
+            assert sweep_res["capNoteProfile"] == "WE CAP 30" and sweep_res["capNoteBelow"] is True and sweep_res["capNoteAbove"] == "WE CAP 30", f"Studio note for the Wallpaper Engine FPS cap: {sweep_res}"
 
             # ---- Test E2: host integration (property order, pause / resume, stereo audio) ----
             host_res = page.evaluate("""async () => {
@@ -2117,15 +2134,7 @@ def run_runtime_checks() -> list[str]:
             ictx.close()
             # 5) Frame pacing on a simulated 144 Hz display (timers and animation frames on a virtual clock)
             pctx = browser.new_context(viewport={"width": 320, "height": 180})
-            pctx.add_init_script("""
-              window.__fake = false; window.__q = []; window.__timers = []; window.__now = 0;
-              const rRaf = window.requestAnimationFrame.bind(window), rCaf = window.cancelAnimationFrame.bind(window);
-              const rST = window.setTimeout.bind(window), rCT = window.clearTimeout.bind(window); let nid = 1e6;
-              window.requestAnimationFrame = (cb) => { if(!window.__fake) return rRaf(cb); const id = ++nid; window.__q.push([id, cb]); return id; };
-              window.cancelAnimationFrame = (id) => { if(!window.__fake) return rCaf(id); window.__q = window.__q.filter(x => x[0] !== id); };
-              window.setTimeout = (cb, ms, ...a) => { if(!window.__fake || typeof cb !== 'function') return rST(cb, ms, ...a); const id = ++nid; window.__timers.push([id, window.__now + Math.max(0, +ms || 0), () => cb(...a)]); return id; };
-              window.clearTimeout = (id) => { window.__timers = window.__timers.filter(x => x[0] !== id); rCT(id); };
-            """)
+            pctx.add_init_script(FAKE_CLOCK)
             pp = i_page(pctx, studio_url + "?embed=1")
             pacing = pp.evaluate("""() => {
               const D = window.DOJUTSU, out = {};
@@ -2240,7 +2249,7 @@ def run_runtime_checks() -> list[str]:
             # wait until the panel has slid fully in
             jp.wait_for_function("() => { const r = document.getElementById('panel').getBoundingClientRect(); return Math.abs(r.right - innerWidth) < 1.5; }", timeout=4000 * SLOW)
             spot = jp.evaluate("""() => { const b = document.querySelector('#panel .p-body');
-              const t = [...b.querySelectorAll('.sec-title')].map(e => e.getBoundingClientRect()).find(r => r.top > 200 && r.bottom < 340);
+              const t = [...b.querySelectorAll('.sec-title, .cat-lbl')].map(e => e.getBoundingClientRect()).find(r => r.top > 200 && r.bottom < 340);
               return t ? {x: t.left + 20, y: t.top + t.height / 2} : null; }""")
             dragged = None
             if spot:
@@ -2259,7 +2268,8 @@ def run_runtime_checks() -> list[str]:
                 pass
             tabbed = jp.evaluate("() => document.querySelector('#p-nav .p-tab.act').textContent")
             # The playlist's own rail: ▼ steps down, a click near the bottom of the track jumps to the end
-            jp.evaluate("() => { const b = document.querySelector('#panel .p-body'); b.scrollTop = 0; document.getElementById('pl-list').scrollTop = 0; }")
+            jp.click("#p-nav .p-tab:nth-child(2)")
+            jp.evaluate("() => { document.getElementById('pl-list').scrollTop = 0; }")
             jp.wait_for_timeout(200)
             rail_ok = jp.evaluate("() => ({hidden: document.querySelector('#pl-list + .rail').hidden, items: document.getElementById('pl-list').children.length})")
             if not rail_ok["hidden"]:
@@ -2275,6 +2285,7 @@ def run_runtime_checks() -> list[str]:
             lp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
             label = lambda: lp.evaluate("() => document.getElementById('cfg-btn').textContent")
             labels = [label()]
+            lp.evaluate("() => document.querySelector('#p-nav .p-tab:last-child').click()")   # the capture buttons are in this tab
             hidden = "() => ['btn-mic', 'btn-export', 'btn-snap4k', 'btn-ascii-txt'].map(id => getComputedStyle(document.getElementById(id).closest('.host-hide')).display === 'none')"
             shown_in_browser = lp.evaluate(hidden)
             lp.evaluate("() => window.wallpaperPropertyListener.applyUserProperties({showHud: {value: true}})")
@@ -2678,7 +2689,7 @@ def run_runtime_checks() -> list[str]:
             meter = kp.evaluate("""() => { const D = DOJUTSU, row = document.getElementById('sound-row'), out = {}; if(!row) return null;
               const read = () => [document.getElementById('v-sound').textContent, ...['m-bass', 'm-mid'].map(id => +(document.getElementById(id).style.transform.match(/[0-9.]+/) || [0])[0])];
               const play = (sec, f) => { for(let k = 0; k < sec * 60; k++){ if(k % 3 === 0 && f){ const [b, m] = f(k / 60), a = new Array(128).fill(0), j = () => 1 + Math.random() * 1e-3; for(let i = 1; i < 7; i++) a[i] = b * j(); for(let i = 10; i < 61; i++) a[i] = m * j(); D._audio(a, 'lively'); } D.step(1 / 60); } return read(); };
-              D.resetDefaults(); D.openConfig(true); D.step(0.05); out.off = row.offsetHeight; D.applyConfig({audioReactive: true}); out.none = play(3, null); out.shown = row.offsetHeight;
+              D.resetDefaults(); D.openConfig(true); [...document.querySelectorAll('.p-tab')].find(t => t.textContent === 'MORE').click(); D.step(0.05); out.off = row.offsetHeight; D.applyConfig({audioReactive: true}); out.none = play(3, null); out.shown = row.offsetHeight;
               out.silent = play(2, () => [0, 0]); out.melody = play(3, () => [0, 0.3]); out.bass = play(6, () => [0.5, 0.005]); out.ended = play(3, null);
               D.openConfig(false); play(2, () => [0, 0.3]); out.closed = read(); return out; }""")
             good["sound meter in the Studio"] = bool(meter) and meter["off"] == 0 and meter["shown"] > 0 and meter["none"] == ["no signal", 0, 0] \
@@ -2700,7 +2711,7 @@ def run_runtime_checks() -> list[str]:
                 return down ? Promise.reject(new TypeError('refused')) : Promise.resolve({ok: true, json: () => Promise.resolve(state === null ? {ok: true, stale: false} : {ok: true, stale: false, state})}); };
               const run = async (n = 2) => { for(let i = 0; i < n; i++){ await wait(90); D.step(1 / 60); } await wait(5); }, last = () => calls[calls.length - 1];
               const row = document.getElementById('rgb-row'), hint = document.getElementById('rgb-hint'), text = () => row.offsetHeight ? document.getElementById('v-rgb').textContent : null;
-              const url = 'http://127.0.0.1:17999/rgb'; D.resetDefaults(); D.openConfig(true); await run(); out.off = [calls.length, text()];
+              const url = 'http://127.0.0.1:17999/rgb'; D.resetDefaults(); D.openConfig(true); [...document.querySelectorAll('.p-tab')].find(t => t.textContent === 'MORE').click(); await run(); out.off = [calls.length, text()];
               D.applyConfig({rgbSync: true, rgbBridgeUrl: url, dualEye: true, secondEye: 'sasuke-rinnegan', atmosphere: 'none'}); D.step(0.05); await run(3); const p = out.packet = last(); out.on = text(); out.hintOn = hint.offsetHeight;
               for(const s of ['searching', 'other', 'preview', null]){ state = s; await run(3); (out.texts = out.texts || []).push([text(), hint.offsetHeight > 0]); }
               state = 'connected'; const slider = document.getElementById('rng-rgblevel'); slider.value = 40; slider.oninput({target: slider}); await run(3); out.level = [last().level, D.cfg.rgbBrightness, document.getElementById('v-rgblevel').textContent];
@@ -2760,6 +2771,122 @@ def run_runtime_checks() -> list[str]:
             assert all(good.values()), f"RGB sync in the page: {[k for k, v in good.items() if not v]}\n{rgb}\n{calm}\n{files}"
             assert not kerrors, f"Console errors during RGB sync: {kerrors}"
             notes.append(f"RGB SYNC OK: {len(good)} checks | status line | brightness | lights handed back on pause, off and another address | found again within 5 s | file:// pages with and without the launcher's flag")
+
+            # ---- Test N: performance settings (resolution, profiles, automatic resolution, calm FPS, battery) ----
+            nerrors: list[str] = []
+            nctx = browser.new_context(viewport={"width": 640, "height": 360})
+            nctx.add_init_script(FAKE_CLOCK + """
+              const rGet = WebGL2RenderingContext.prototype.getExtension;   // no timer: the virtual clock decides alone
+              WebGL2RenderingContext.prototype.getExtension = function(n){ return n === 'EXT_disjoint_timer_query_webgl2' ? null : rGet.call(this, n); };
+              window.__battery = {charging: false, onchargingchange: null};
+              if(!location.search.includes('nobattery')) navigator.getBattery = () => Promise.resolve(window.__battery); else navigator.getBattery = undefined;
+            """)
+            np_ = open_page(nctx, studio_url + "?manual=1&eye=itachi-ms", lambda p_: p_.on("pageerror", lambda e: nerrors.append(f"pageerror: {e}")))
+            np_.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            # The layout is the same at every resolution, and exports keep the full one
+            scaled = np_.evaluate("""() => {
+              const D = window.DOJUTSU, S = D.state, cv = document.getElementById('c'), out = {};
+              const small = document.createElement('canvas'); small.width = 64; small.height = 36; const x = small.getContext('2d', {willReadFrequently: true});
+              const shot = () => { D.step(0); x.imageSmoothingQuality = 'high'; x.drawImage(cv, 0, 0, 64, 36); return [...x.getImageData(0, 0, 64, 36).data]; };
+              for(let i = 0; i < 20; i++) D.step(0.1);
+              const full = shot(), size = [cv.width, cv.height], text = D.exportAscii('txt'); S.shake = 0;
+              D.prop('renderScale', 50); const half = shot(); out.half = [cv.width / size[0], cv.height / size[1]];
+              out.diff = full.reduce((a, v, i) => a + Math.abs(v - half[i]), 0) / full.length; out.light = full.reduce((a, v) => a + v, 0) / full.length;
+              out.text = D.exportAscii('txt') === text;
+              const url = D.capture4K(false), head = atob(url.slice(22, 22 + 64)); const be = (o) => [0, 1, 2, 3].reduce((a, k) => a * 256 + head.charCodeAt(o + k), 0);
+              out.png = [be(16), be(20)]; D.step(0); out.after = cv.width / size[0];
+              D.applyConfig({renderScale: 1, calmFps: 900, perfProfile: 'bogus', autoScale: 'abc'}); const c = D.cfg; out.range = [c.renderScale, c.calmFps, c.perfProfile, c.autoScale]; D.applyConfig({calmFps: 2}); out.range.push(c.calmFps); D.prop('calmFps', 1); out.range.push(c.calmFps); D.prop('calmFps', 0); out.range.push(c.calmFps);
+              return out;
+            }""")
+            assert abs(scaled["half"][0] - 0.5) < 0.01 and abs(scaled["half"][1] - 0.5) < 0.01 and scaled["after"] == scaled["half"][0], f"Resolution 50 %: {scaled}"
+            assert scaled["diff"] < 0.12 * scaled["light"], f"The picture moves or changes with the resolution: {scaled}"
+            assert scaled["text"] and scaled["png"] == [3840, 2160], f"Exports must not depend on the resolution: {scaled}"
+            assert scaled["range"] == [50, 30, "custom", False, 5, 5, 0], f"Range of the performance settings: {scaled['range']}"
+            # A profile sets four values; changing one in the Studio keeps the others as the user's own
+            prof = np_.evaluate("""() => {
+              const D = window.DOJUTSU, get = (id) => document.getElementById(id), out = {};
+              D.applyConfig({fps: 50, renderScale: 90, autoScale: false, calmFps: 0, perfProfile: 'custom'}); D.openConfig(true);
+              const shown = () => [get('sel-perf').value, +get('rng-fps').value, +get('rng-rscale').value, get('chk-autoscale').checked, +get('rng-calm').value, D._stats().perf.scale];
+              out.own = shown(); D.prop('perfProfile', 1); out.saver = shown(); D.prop('perfProfile', 3); out.quality = shown(); D.prop('perfProfile', 0); out.back = shown();
+              get('sel-perf').value = 'saver'; get('sel-perf').onchange({target: get('sel-perf')});
+              const r = get('rng-fps'); r.value = 45; r.oninput({target: r}); out.changed = shown(); D.openConfig(false); D.applyConfig({fps: 60, renderScale: 100, autoScale: false, calmFps: 0}); return out;
+            }""")
+            assert prof == {"own": ["custom", 50, 90, False, 0, 0.9], "saver": ["saver", 30, 75, True, 15, 0.75], "quality": ["quality", 144, 100, False, 0, 1],
+                            "back": ["custom", 50, 90, False, 0, 0.9], "changed": ["custom", 45, 75, True, 15, 0.75]}, f"Performance profiles: {prof}"
+            # Power saver on battery, and a browser that does not report the battery
+            batt = np_.evaluate("""async () => {
+              const D = window.DOJUTSU, b = window.__battery, now = () => [D._stats().perf.battery, D._stats().perf.scale], out = [now()], hint = () => document.getElementById('batt-hint').textContent;
+              D.openConfig(true); D.applyConfig({batterySaver: true}); await new Promise(r => setTimeout(r, 50)); out.push(now(), hint());
+              b.charging = true; b.onchargingchange(); out.push(now(), hint()); b.charging = false; b.onchargingchange(); D.applyConfig({batterySaver: false}); out.push(now()); return out;
+            }""")
+            assert batt[:5] == [["not asked", 1], ["in use", 0.75], "On battery now: Power saver is in use.", ["plugged in", 1], "Plugged in now: the settings above are in use."] and batt[5][1] == 1, f"Power saver on battery: {batt}"
+            np_.goto(studio_url + "?manual=1&nobattery=1", wait_until="domcontentloaded")
+            np_.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            nobatt = np_.evaluate("() => { const D = window.DOJUTSU; D.openConfig(true); D.applyConfig({batterySaver: true}); return [D._stats().perf.battery, D._stats().perf.scale, document.getElementById('batt-hint').textContent]; }")
+            assert nobatt == ["not reported", 1, "This browser or app does not report the battery."], f"Battery that is not reported: {nobatt}"
+            np_.goto(studio_url + "?embed=1&eye=itachi-ms", wait_until="domcontentloaded")
+            np_.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            # A graphics card (or a CPU) of a given speed on the virtual clock of a 60 Hz monitor; the pictures are not drawn
+            auto = np_.evaluate("""() => {
+              const D = window.DOJUTSU, S = D.state, out = {}, proto = WebGL2RenderingContext.prototype, VS = 1000 / 60;
+              const NOOP = ['generateMipmap', 'drawArrays', 'clear'], saved = Object.fromEntries(NOOP.map(k => [k, proto[k]]));
+              let frames = 0; NOOP.forEach(k => { proto[k] = function(){}; }); proto.generateMipmap = function(){ frames++; };
+              const scale = () => D._stats().perf.scale;
+              const timers = (to) => { for(;;){ window.__timers.sort((a, b) => a[1] - b[1]); const t = window.__timers[0]; if(!t || t[1] > to) break; window.__timers.shift(); window.__now = t[1]; t[2](); } window.__now = to; };
+              // gpu = ms per frame at full resolution, cpu = ms per frame whatever the resolution; frames wait for the monitor
+              const run = (sec, gpu, cpu = 0) => { const end = window.__now + sec * 1000, seen = []; frames = 0;
+                while(window.__now < end - 0.01){ const before = frames, q = (timers(window.__now), window.__q); window.__q = []; q.forEach(([, cb]) => cb(window.__now));
+                  const cost = frames > before ? Math.max(cpu, gpu * scale() * scale()) : 0; timers(window.__now + VS * Math.max(1, Math.ceil(cost / VS - 0.001))); seen.push(scale()); }
+                return {fps: Math.round(frames / sec), scale: scale(), least: Math.min(...seen)}; };
+              const start = () => { D._setPaused(true); window.__fake = true; window.__q = []; window.__timers = []; window.__now = 1000; D._setPaused(false); };
+              D.applyConfig({perfProfile: 'custom', fps: 60, renderScale: 100, autoScale: true, calmFps: 0, jutsuOn: false}); start();
+              out.fast = run(5, 12); out.slow = run(4, 24); out.steady = run(4, 24); out.again = run(30, 8); out.busy = run(8, 5, 30); out.rest = run(30, 5, 30);
+              // A jutsu starts at the resolution its last cast needed
+              const cast = (gpu) => { S.jutsuType = 19; S.jutsuWait = 0; S.jutsu = 1; S.jutsuUntil = S.t + 5; const a = (run(0.1, gpu), scale()), r = run(4.8, gpu); run(2, 5); return [a, r.scale]; };
+              D.applyConfig({autoScale: false}); run(1, 5); out.off = run(3, 24); D.applyConfig({autoScale: true}); run(70, 5);
+              out.casts = [cast(30), cast(30), cast(30), cast(30)]; out.between = scale();
+              // Calm FPS: fewer frames 2 s after the last movement, all of them right after the next one
+              D.applyConfig({autoScale: false, calmFps: 20}); D.look(100, 100); out.moved = run(1.5, 5).fps; run(2, 5); out.calm = run(5, 5).fps; const was = frames, at = window.__now;
+              window.dispatchEvent(new PointerEvent('pointermove', {clientX: 200, clientY: 100})); while(frames === was && window.__now < at + 500) run(VS / 1000, 5), frames += was; out.woke = Math.round(window.__now - at); out.awake = run(1.5, 5).fps;
+              // The wallpaper's clock keeps up with real time at the lowest rate
+              D.applyConfig({calmFps: 5}); run(3, 5); const t0 = S.t; out.slowest = run(4, 5).fps; out.clock = (S.t - t0) / 4;
+              D.applyConfig({sleepMode: true, sleepSeconds: 15}); run(17, 5); out.asleep = [S.asleep, run(4, 5).fps]; D.applyConfig({sleepMode: false}); run(1, 5);
+              D._setPaused(true); window.__fake = false; NOOP.forEach(k => { proto[k] = saved[k]; }); D.applyConfig({calmFps: 0, jutsuOn: true}); D._setPaused(false);
+              return out;
+            }""")
+            fast, slow, steady, again, busy, rest = (auto[k] for k in ("fast", "slow", "steady", "again", "busy", "rest"))
+            assert fast["least"] == 1 and fast["fps"] == 60, f"Automatic resolution lowers it without need: {auto}"
+            assert 0.6 <= slow["scale"] <= 0.85 and steady["fps"] >= 55 and steady["scale"] >= 0.6, f"Automatic resolution on a slow graphics card: {auto}"
+            assert again["scale"] == 1, f"The resolution does not come back: {auto}"
+            assert rest["scale"] == 1 and rest["least"] >= 0.95, f"A busy CPU must not cost resolution for long: {auto}"
+            assert auto["off"]["least"] == 1 and auto["off"]["fps"] == 30, f"The resolution changes although the option is off: {auto}"
+            casts = auto["casts"]
+            assert casts[0][0] == 1 and 0.5 <= casts[0][1] <= 0.75 and casts[1][0] == casts[0][1] and casts[3][1] >= 0.6 and auto["between"] == 1, f"Resolution of a jutsu and its next casts: {auto}"
+            assert auto["moved"] >= 58 and 19 <= auto["calm"] <= 21 and auto["woke"] <= 35 and auto["awake"] >= 58, f"Calm FPS: {auto}"
+            assert auto["slowest"] == 5 and abs(auto["clock"] - 1) < 0.06, f"At 5 FPS the animation must not run slower: {auto}"
+            assert auto["asleep"] == [True, 5], f"Sleep mode must not raise a lower calm rate: {auto}"
+            # A jutsu whose shader is not ready: the page goes on drawing, a change of the eye or a broken shader ends the wait
+            np_.goto(studio_url + "?eye=itachi-ms", wait_until="domcontentloaded")
+            np_.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            waits = np_.evaluate("""async () => {
+              const D = window.DOJUTSU, S = D.state, P = WebGL2RenderingContext.prototype, out = {}, wait = (ms) => new Promise(r => setTimeout(r, ms));
+              const until = async (f, ms = 30000) => { const t = performance.now(); while(!f() && performance.now() - t < ms) await wait(5); return f(); };
+              const ext = document.getElementById('c').getContext('webgl2').getExtension('KHR_parallel_shader_compile'); if(!ext) return null;
+              // While held, a shader that was not linked before reports "not ready"; blocked = the page waited for one anyway
+              const real = P.getProgramParameter, known = new WeakSet(); let held = true, broken = false, blocked = 0;
+              P.getProgramParameter = function(p, n){ const fresh = !known.has(p); if(held && fresh){ if(n === 0x91B1) return false; if(n === this.LINK_STATUS) blocked++; }
+                if(broken && fresh) return n === 0x91B1; known.add(p); return real.call(this, p, n); };
+              const cast = (id) => { D.applyConfig({jutsuEnabled: true, jutsuOverride: id}); D.castJutsu(); };
+              cast(9); const t = S.t, type = S.jutsuType; await until(() => S.t > t + 1.5); out.held = [S.jutsuWait > 1, S.jutsu, blocked];
+              held = false; await until(() => S.jutsu > 0); out.started = [S.jutsuType === type, S.jutsuWait, S.jutsu > 0]; await until(() => S.jutsu === 0);
+              held = true; cast(5); await wait(200); out.waiting = S.jutsuWait > 0; D.setEye('geass'); await wait(300); out.changed = [S.jutsuWait, S.jutsu, blocked];
+              held = false; broken = true; cast(4); await until(() => !S.jutsuWait, 5000); out.broken = [S.jutsuWait, S.jutsu]; broken = false; P.getProgramParameter = real; return out;
+            }""")
+            assert waits is None or waits == {"held": [True, 0, 0], "started": [True, 0, True], "waiting": True, "changed": [0, 0, 0], "broken": [0, 0]}, f"A jutsu that waits for its shader: {waits}"
+            nctx.close()
+            assert not nerrors, "Runtime errors in the performance tests:\n" + "\n".join(nerrors)
+            notes.append(f"PERFORMANCE OK: same layout at 50 % | profiles | slow graphics card {steady['fps']} FPS at {round(steady['scale'] * 100)} %, back to 100 % | busy CPU keeps 100 % | "
+                         f"next casts {', '.join(str(round(c[1] * 100)) for c in casts)} % | calm {auto['calm']} FPS, awake after {auto['woke']} ms | battery | a jutsu waits for its shader without a pause")
 
             # ---- Test F: gallery.html ----
             gctx = browser.new_context(viewport={"width": 1280, "height": 800})
