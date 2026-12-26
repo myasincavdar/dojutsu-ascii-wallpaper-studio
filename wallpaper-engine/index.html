@@ -61,6 +61,7 @@
     #cfg-btn:hover,#fs-btn:hover{opacity:1!important;background:rgba(20,8,10,.92);border-color:var(--c);box-shadow:0 0 12px color-mix(in srgb,var(--c) 40%,transparent)}
   }
   #cfg-btn.hidden,#fs-btn.hidden{display:none!important}
+  html.wallpaper :is(#corner,#hud,#toast){display:none!important} /* Android wallpaper: the home screen lies on top */
 
   /* Toast notification: below the title, clear of the clock and track line at the bottom (and of the taskbar) */
   #toast{position:fixed;left:50%;top:calc(var(--hud-top) + 66px);transform:translateX(-50%) translateY(-12px);z-index:40;pointer-events:none;
@@ -166,8 +167,8 @@
   /* Settings that count only while the switch above them is on */
   .sub{margin:0 0 6px 2px;padding-left:10px;border-left:1px solid color-mix(in srgb,var(--c) 40%,#2a2a32)}
   /* Values another choice sets at the moment. They stay usable: changing one makes it count. */
-  .eye-colors .one-theme,.own-colors .one-theme,#panel:not(.own-colors) .own-color,.by-profile .prof-val{opacity:.55}
-  #panel:not(.by-profile) .prof-note{display:none}
+  .eye-colors .one-theme,.own-colors .one-theme,#panel:not(.own-colors) .own-color,.by-profile .prof-val,.no-clicks .click-val{opacity:.55}
+  #panel:not(.by-profile) .prof-note,#panel:not(.no-clicks) .click-note{display:none}
   .ctrl select,.ctrl input[type=range]{background:#14141a;color:#eee;border:1px solid #2e2e38;padding:3px 6px;font:11px Consolas,monospace;border-radius:3px}
   /* Controls in the eye's color instead of the browser's light defaults; --c changes with the eye */
   #panel{color-scheme:dark}
@@ -347,6 +348,8 @@
     <div data-nav="PLAYLIST">
       <div class="sec-title"><span>CLICK PLAYLIST</span><span class="cnt" id="pl-cnt">0 EYES</span></div>
       <div class="btn-row" id="preset-row"></div>
+      <label class="ctrl"><span>React to clicks and taps</span><input type="checkbox" id="chk-click-on"></label>
+      <div class="hint click-note">Off: a click, a tap or a long press on the picture does nothing. Keys, the buttons here and the changes without a click still work.</div>
       <label class="ctrl">
         <span>Click order</span>
         <select id="sel-mode">
@@ -476,8 +479,9 @@
       <div class="btn-row">
         <button class="btn pri" id="btn-cast-jutsu" title="Cast the current eye's jutsu once">Cast Jutsu [J]</button>
       </div>
-      <label class="ctrl"><span>Jutsu on long press</span><input type="checkbox" id="chk-jutsu-hold"></label>
-      <label class="ctrl host-hide"><span>Jutsu on right-click</span><input type="checkbox" id="chk-jutsu"></label>
+      <label class="ctrl click-val"><span>Jutsu on long press</span><input type="checkbox" id="chk-jutsu-hold"></label>
+      <label class="ctrl click-val host-hide"><span>Jutsu on right-click</span><input type="checkbox" id="chk-jutsu"></label>
+      <div class="hint click-note">Not used now: Playlist &rarr; React to clicks and taps is off.</div>
       </div>
     </div>
 
@@ -568,7 +572,7 @@
         <span><b>G</b> glitch</span><span><b>P</b> 4K PNG</span>
         <span><b>R</b> reload config.json</span><span class="host-hide"><b>F</b> full screen</span>
       </div>
-      <div class="hint keys touch-only"><span><b>Tap</b> next eye</span><span><b>Hold</b> jutsu</span></div>
+      <div class="hint keys touch-only click-val"><span><b>Tap</b> next eye</span><span><b>Hold</b> jutsu</span></div>
       <div class="hint">
         <p class="host-hide touch-only">For a phone or tablet: use Add to Home Screen in the browser's share or menu button. The page
         then opens without the browser's bars, and also without a connection.</p>
@@ -11363,6 +11367,7 @@ const DEFAULT_PRESETS = dict({
 });
 
 const DEFAULT_CONFIG = {
+  clickOn: true,
   clickMode: 'sequence',
   startIndex: 0,
   useEyeTheme: true,
@@ -11450,6 +11455,9 @@ const isDeterministic = qs.has('freeze') || qs.get('manual') === '1';
 const isEmbed = qs.get('embed') === '1';
 // ?screensaver=1 (Windows .scr host): uses the saved Studio settings but never changes them
 const isScreensaver = qs.get('screensaver') === '1';
+// ?wallpaper=1 (Android app, behind the home screen): only the picture, without title, buttons and messages
+const isWallpaper = qs.get('wallpaper') === '1';
+document.documentElement.classList.toggle('wallpaper', isWallpaper);
 const noPersist = isDeterministic || isEmbed;
 const readOnlyStore = noPersist || isScreensaver;
 if(noPersist) store = {};
@@ -11524,6 +11532,7 @@ const onBattery = () => !!battery && battery.charging === false;
 const perf = () => PERF_PROFILES[CFG.batterySaver && onBattery() ? 'saver' : CFG.perfProfile] || CFG;
 
 const CFG = {
+  clickOn: true,
   clickMode: 'sequence',
   useEyeTheme: true,
   theme: 0,
@@ -11702,6 +11711,7 @@ function flushSave(){
 
 function exportConfigObject(){
   return {
+    clickOn: CFG.clickOn,
     clickMode: CFG.clickMode,
     startIndex: S.plIdx,
     useEyeTheme: CFG.useEyeTheme,
@@ -11813,6 +11823,7 @@ function applyConfig(raw, resetIdx){
     }
     CFG.presets = merged;
   }
+  if(raw.clickOn !== undefined) CFG.clickOn = toBool(raw.clickOn, CFG.clickOn);
   if(typeof raw.clickMode === 'string' && (raw.clickMode === 'sequence' || raw.clickMode === 'random' || raw.clickMode === 'single')) CFG.clickMode = raw.clickMode;
   if(raw.useEyeTheme !== undefined) CFG.useEyeTheme = toBool(raw.useEyeTheme, CFG.useEyeTheme);
   if(raw.theme !== undefined) CFG.theme = themeIdx(raw.theme);
@@ -12157,7 +12168,7 @@ function tickPrewarm(dt){
     }
     warmActive = null;
   }
-  if(!warmQueue.length && parallelExt && ((CFG.jutsuOn && (CFG.jutsuHold || CFG.jutsuEnabled)) || S.jutsuWait || S.jutsuUsed)){
+  if(!warmQueue.length && parallelExt && ((CFG.jutsuOn && CFG.clickOn && (CFG.jutsuHold || CFG.jutsuEnabled)) || S.jutsuWait || S.jutsuUsed)){
     // Prepare the jutsu the shown eye can cast, so a cast starts without waiting for its shader
     for(const id of jutsuWarmList()){
       const known = JUTSU_PROGS.get(id);
@@ -12530,7 +12541,7 @@ function resolveParams(entry){
 // The [C] hint only where keys reach the page: Wallpaper Engine passes none, Lively only with its keyboard input on, and
 // phones have none
 const touchQuery = matchMedia('(hover: none) and (pointer: coarse)');
-const touchOnly = () => touchQuery.matches;
+const touchOnly = () => isWallpaper || touchQuery.matches;
 function updateCfgLabel(){
   const root = document.documentElement;
   root.classList.toggle('in-host', !!HOST_KIND);
@@ -12550,6 +12561,7 @@ function syncPanelGroups(){
   panel.classList.toggle('eye-colors', CFG.useEyeTheme);
   panel.classList.toggle('own-colors', CFG.customColorEnabled);
   panel.classList.toggle('by-profile', CFG.perfProfile !== 'custom');
+  panel.classList.toggle('no-clicks', !CFG.clickOn);
 }
 function placeAt(el, pos, stack){
   const [v, h] = pos.split('-');
@@ -14067,6 +14079,7 @@ function renderPanel(){
   }
 
   // Click mode
+  document.getElementById('chk-click-on').checked = CFG.clickOn;
   document.getElementById('sel-mode').value = CFG.clickMode;
 
   // Playlist items
@@ -14353,6 +14366,7 @@ function setupUI(){
     jumpPlaylist(0, false);
     toast(`LOADED ${CFG.favorites.length} FAVORITES`);
   };
+  document.getElementById('chk-click-on').onchange = (e) => { CFG.clickOn = e.target.checked; if(CFG.clickOn) schedulePrewarm(0.2); syncPanelGroups(); saveLocal(); };
   document.getElementById('sel-mode').onchange = (e) => { CFG.clickMode = e.target.value; saveLocal(); };
   armConfirm(document.getElementById('btn-clear-pl'), 'Sure? Clear', () => {
     CFG.singleLock = null; CFG.playlist = [normalizeEntry((S.curEntry || activeEntry()).eye.id)]; S.plIdx = 0;
@@ -14675,7 +14689,7 @@ addEventListener('pointerdown', (e) => {
   if(e.target.closest && e.target.closest('#corner')) return;
   setMouse(e);
   const isTouch = e.pointerType === 'touch';
-  if(!isTouch && e.button !== 0) return;
+  if(!CFG.clickOn || (!isTouch && e.button !== 0)) return;   // the eye still looks at the pointer
   // Holding the press casts the jutsu (on by default): Wallpaper Engine passes no right-click to wallpapers and touch
   // screens have none. The click then waits for the release, so a long press does not also change the eye.
   const hold = CFG.jutsuOn && CFG.jutsuHold;
@@ -14701,7 +14715,7 @@ addEventListener('pointercancel', endPress);
 addEventListener('contextmenu', (e) => {
   if(panelOpen && panel.contains(e.target)) return;
   const justHeld = performance.now() - pressCastAt < 1500;
-  const rightClick = CFG.jutsuOn && CFG.jutsuEnabled;
+  const rightClick = CFG.clickOn && CFG.jutsuOn && CFG.jutsuEnabled;
   if(rightClick || justHeld) e.preventDefault();
   if(rightClick && !justHeld) castJutsu(false, eyeSideAt(...scenePoint(e)));
 });
@@ -15207,19 +15221,27 @@ function init(){
 }
 try { init(); setupUI(); } catch(err){ const e = document.getElementById('err'); e.textContent = String(err); e.style.display = 'flex'; console.error(err); return; }
 
+// If the browser never gives the context back, the page is loaded again: only while it is visible, and at most once a
+// minute, so a broken driver does not cause a loop. The time of the last reload is kept in the name of the window where
+// the page has no storage (an HTML file opened by an Android app).
+const GL_RELOAD = 'dojutsu_gl_reload', GL_RELOAD_GAP = 60000;
 let glLostTimer = 0;
+function glRecover(){
+  clearTimeout(glLostTimer); glLostTimer = 0;
+  if(isDisposed || document.hidden || !gl.isContextLost()) return;
+  let before = 0;
+  try { before = +sessionStorage.getItem(GL_RELOAD) || 0; } catch(_){ if(window.name.startsWith(GL_RELOAD)) before = +window.name.slice(GL_RELOAD.length) || 0; }
+  const now = Date.now(), wait = before + GL_RELOAD_GAP - now;
+  if(wait > 0 && wait <= GL_RELOAD_GAP){ glLostTimer = setTimeout(glRecover, wait); return; }
+  try { sessionStorage.setItem(GL_RELOAD, String(now)); } catch(_){ window.name = GL_RELOAD + now; }
+  if(saveTimer) flushSave();
+  location.reload();
+}
 canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
   stopLoop();
-  // If the browser never gives the context back, reload the page once (a second loss in the same session stays black
-  // instead of reloading in a loop)
   clearTimeout(glLostTimer);
-  glLostTimer = setTimeout(() => {
-    if(isDisposed || !gl.isContextLost()) return;
-    let tried = false;
-    try { tried = sessionStorage.getItem('dojutsu_gl_reload') === '1'; sessionStorage.setItem('dojutsu_gl_reload', '1'); } catch(_){ tried = true; }
-    if(!tried){ if(saveTimer) flushSave(); location.reload(); }
-  }, 5000);
+  glLostTimer = setTimeout(glRecover, 5000);
   if(activeRecorder && activeRecorder.state === 'recording' && !recBusy){ recBusy = true; clearTimeout(recTimer); activeRecorder.stop(); }
 });
 canvas.addEventListener('webglcontextrestored', () => {
@@ -15394,6 +15416,8 @@ document.addEventListener('visibilitychange', () => {
   if(document.hidden){
     stopLoop();
     if(actx && actx.state === 'running'){ try { actx.suspend(); } catch(_){} }
+  } else if(gl.isContextLost()){
+    clearTimeout(glLostTimer); glLostTimer = setTimeout(glRecover, 1500);   // lost while the page was hidden, as on phones
   } else if(!hostPaused){
     if(actx && (CFG.soundFx || micStream) && actx.state === 'suspended'){ try { actx.resume(); } catch(_){} }
     tickClock();
@@ -15615,6 +15639,7 @@ function applyProp(name, val){
         else { selectEyeDirect(LIVELY_EYE_ORDER[Math.min(LIVELY_EYE_ORDER.length - 1, idx - 1)], false, true); }
         break;
       }
+      case 'clickOn': CFG.clickOn = toBool(val, true); if(CFG.clickOn) schedulePrewarm(0.2); syncPanelGroups(); break;
       case 'clickMode': CFG.clickMode = LIVELY_CLICK_MODES[val | 0] || 'sequence'; break;
       case 'useEyeTheme': CFG.useEyeTheme = toBool(val, false); break;
       case 'theme': CFG.theme = themeIdx(val | 0); break;

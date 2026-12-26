@@ -300,8 +300,14 @@
           }
         ]
       },
-      "clickMode": {
+      "clickOn": {
         "order": 102,
+        "text": "React to clicks and taps",
+        "type": "bool",
+        "value": true
+      },
+      "clickMode": {
+        "order": 103,
         "text": "Click order",
         "type": "combo",
         "value": 0,
@@ -321,13 +327,13 @@
         ]
       },
       "useEyeTheme": {
-        "order": 103,
+        "order": 104,
         "text": "Canonical eye colors",
         "type": "bool",
         "value": true
       },
       "theme": {
-        "order": 104,
+        "order": 105,
         "text": "Override theme",
         "type": "combo",
         "value": 0,
@@ -384,27 +390,27 @@
         "condition": "useEyeTheme.value == false"
       },
       "customColorEnabled": {
-        "order": 105,
+        "order": 106,
         "text": "Use custom RGB colors",
         "type": "bool",
         "value": false
       },
       "customMainColor": {
-        "order": 106,
+        "order": 107,
         "text": "Custom main eye color",
         "type": "color",
         "value": "1.000 0.141 0.180",
         "condition": "customColorEnabled.value == true"
       },
       "customHotColor": {
-        "order": 107,
+        "order": 108,
         "text": "Custom highlight / hot glow",
         "type": "color",
         "value": "1.000 0.722 0.549",
         "condition": "customColorEnabled.value == true"
       },
       "offsetX": {
-        "order": 108,
+        "order": 109,
         "text": "Eye position X (%)",
         "type": "slider",
         "value": 0,
@@ -415,7 +421,7 @@
         "editable": true
       },
       "offsetY": {
-        "order": 109,
+        "order": 110,
         "text": "Eye position Y (%)",
         "type": "slider",
         "value": 0,
@@ -426,7 +432,7 @@
         "editable": true
       },
       "eyeScale": {
-        "order": 110,
+        "order": 111,
         "text": "Eye size (%)",
         "type": "slider",
         "value": 100,
@@ -437,7 +443,7 @@
         "editable": true
       },
       "behavior": {
-        "order": 111,
+        "order": 112,
         "text": "Eye personality",
         "type": "combo",
         "value": 0,
@@ -461,7 +467,7 @@
         ]
       },
       "atmosphere": {
-        "order": 112,
+        "order": 113,
         "text": "Background atmosphere",
         "type": "combo",
         "value": 0,
@@ -489,13 +495,13 @@
         ]
       },
       "dualEye": {
-        "order": 113,
+        "order": 114,
         "text": "Dual-eye mode (Heterochromia)",
         "type": "bool",
         "value": false
       },
       "dualPreset": {
-        "order": 114,
+        "order": 115,
         "text": "Dual-eye combo preset",
         "type": "combo",
         "value": 0,
@@ -544,7 +550,7 @@
         "condition": "dualEye.value == true"
       },
       "secondEye": {
-        "order": 115,
+        "order": 116,
         "text": "Right eye (Dual-eye mode)",
         "type": "combo",
         "value": 0,
@@ -773,7 +779,7 @@
         "condition": "dualEye.value == true"
       },
       "eyeGap": {
-        "order": 116,
+        "order": 117,
         "text": "Dual-eye spacing (%)",
         "type": "slider",
         "value": 48,
@@ -785,21 +791,21 @@
         "condition": "dualEye.value == true"
       },
       "dualClickSplit": {
-        "order": 117,
+        "order": 118,
         "text": "Dual-eye independent click",
         "type": "bool",
         "value": false,
         "condition": "dualEye.value == true"
       },
       "dualClickPairs": {
-        "order": 118,
+        "order": 119,
         "text": "Dual-eye combo click",
         "type": "bool",
         "value": false,
         "condition": "dualEye.value == true"
       },
       "charset": {
-        "order": 119,
+        "order": 120,
         "text": "Character set",
         "type": "combo",
         "value": 0,
@@ -823,20 +829,20 @@
         ]
       },
       "jutsuOn": {
-        "order": 120,
+        "order": 121,
         "text": "Jutsu",
         "type": "bool",
         "value": true
       },
       "jutsuHold": {
-        "order": 121,
+        "order": 122,
         "text": "Jutsu on long press",
         "type": "bool",
         "value": true,
         "condition": "jutsuOn.value == true"
       },
       "jutsuOverride": {
-        "order": 122,
+        "order": 123,
         "text": "Signature Jutsu type",
         "type": "combo",
         "value": 0,
@@ -1021,26 +1027,26 @@
         "condition": "jutsuOn.value == true"
       },
       "mangaFilter": {
-        "order": 123,
+        "order": 124,
         "text": "Manga high-contrast filter",
         "type": "bool",
         "value": false
       },
       "showClock": {
-        "order": 124,
+        "order": 125,
         "text": "Show ASCII clock",
         "type": "bool",
         "value": false
       },
       "clock12h": {
-        "order": 125,
+        "order": 126,
         "text": "12-hour clock (AM/PM)",
         "type": "bool",
         "value": false,
         "condition": "showClock.value == true"
       },
       "clockPos": {
-        "order": 126,
+        "order": 127,
         "text": "Clock position",
         "type": "combo",
         "value": 3,
@@ -1073,13 +1079,13 @@
         "condition": "showClock.value == true"
       },
       "dayNightMode": {
-        "order": 127,
+        "order": 128,
         "text": "Day / Night auto eye",
         "type": "bool",
         "value": false
       },
       "dayStartHour": {
-        "order": 128,
+        "order": 129,
         "text": "Day start hour (0-23)",
         "type": "slider",
         "value": 7,
@@ -1091,7 +1097,7 @@
         "condition": "dayNightMode.value == true"
       },
       "nightStartHour": {
-        "order": 129,
+        "order": 130,
         "text": "Night start hour (0-23)",
         "type": "slider",
         "value": 20,
@@ -1103,19 +1109,19 @@
         "condition": "dayNightMode.value == true"
       },
       "oledCare": {
-        "order": 130,
+        "order": 131,
         "text": "OLED care (pixel shift, dimmer text)",
         "type": "bool",
         "value": false
       },
       "sleepMode": {
-        "order": 131,
+        "order": 132,
         "text": "Smart sleep / power saver",
         "type": "bool",
         "value": false
       },
       "sleepSeconds": {
-        "order": 132,
+        "order": 133,
         "text": "Sleep idle delay (sec)",
         "type": "slider",
         "value": 45,
@@ -1127,13 +1133,13 @@
         "condition": "sleepMode.value == true"
       },
       "audioReactive": {
-        "order": 133,
+        "order": 134,
         "text": "Audio reactive mode",
         "type": "bool",
         "value": false
       },
       "audioSens": {
-        "order": 134,
+        "order": 135,
         "text": "Audio sensitivity (%)",
         "type": "slider",
         "value": 100,
@@ -1145,19 +1151,19 @@
         "condition": "audioReactive.value == true"
       },
       "soundFx": {
-        "order": 135,
+        "order": 136,
         "text": "Synthesized chakra sound FX",
         "type": "bool",
         "value": false
       },
       "rgbSync": {
-        "order": 136,
+        "order": 137,
         "text": "RGB keyboard / LED sync (Local Bridge, beta)",
         "type": "bool",
         "value": false
       },
       "rgbBrightness": {
-        "order": 137,
+        "order": 138,
         "text": "RGB brightness (%)",
         "type": "slider",
         "value": 100,
@@ -1169,7 +1175,7 @@
         "condition": "rgbSync.value == true"
       },
       "density": {
-        "order": 138,
+        "order": 139,
         "text": "Character size",
         "type": "slider",
         "value": 12,
@@ -1180,7 +1186,7 @@
         "editable": true
       },
       "perfProfile": {
-        "order": 139,
+        "order": 140,
         "text": "Performance profile",
         "type": "combo",
         "value": 0,
@@ -1204,7 +1210,7 @@
         ]
       },
       "fps": {
-        "order": 140,
+        "order": 141,
         "text": "FPS limit (up to Wallpaper Engine's FPS)",
         "type": "slider",
         "value": 60,
@@ -1216,7 +1222,7 @@
         "condition": "perfProfile.value == 0"
       },
       "renderScale": {
-        "order": 141,
+        "order": 142,
         "text": "Resolution (%)",
         "type": "slider",
         "value": 100,
@@ -1228,14 +1234,14 @@
         "condition": "perfProfile.value == 0"
       },
       "autoScale": {
-        "order": 142,
+        "order": 143,
         "text": "Automatic resolution",
         "type": "bool",
         "value": false,
         "condition": "perfProfile.value == 0"
       },
       "calmFps": {
-        "order": 143,
+        "order": 144,
         "text": "Calm FPS (0 = off)",
         "type": "slider",
         "value": 0,
@@ -1247,13 +1253,13 @@
         "condition": "perfProfile.value == 0"
       },
       "batterySaver": {
-        "order": 144,
+        "order": 145,
         "text": "Power saver on battery",
         "type": "bool",
         "value": false
       },
       "glow": {
-        "order": 145,
+        "order": 146,
         "text": "Glow",
         "type": "slider",
         "value": 65,
@@ -1264,7 +1270,7 @@
         "editable": true
       },
       "spinSpeed": {
-        "order": 146,
+        "order": 147,
         "text": "Spin speed %",
         "type": "slider",
         "value": 100,
@@ -1275,19 +1281,19 @@
         "editable": true
       },
       "autoEvolve": {
-        "order": 147,
+        "order": 148,
         "text": "Auto-evolve when idle",
         "type": "bool",
         "value": false
       },
       "showHud": {
-        "order": 148,
+        "order": 149,
         "text": "Show title",
         "type": "bool",
         "value": true
       },
       "hudPos": {
-        "order": 149,
+        "order": 150,
         "text": "Title position",
         "type": "combo",
         "value": 0,
@@ -1320,7 +1326,7 @@
         "condition": "showHud.value == true"
       },
       "cfgOpacity": {
-        "order": 150,
+        "order": 151,
         "text": "CONFIG button opacity",
         "type": "slider",
         "value": 38,
@@ -1331,7 +1337,7 @@
         "editable": true
       },
       "background": {
-        "order": 151,
+        "order": 152,
         "text": "Background rain & dust",
         "type": "bool",
         "value": true

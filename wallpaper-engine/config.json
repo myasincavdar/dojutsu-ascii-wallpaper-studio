@@ -1,4 +1,5 @@
 {
+  "clickOn": true,
   "clickMode": "sequence",
   "startIndex": 0,
   "useEyeTheme": true,
@@ -317,6 +318,7 @@
     ]
   },
   "_help": {
+    "clickOn": "false = clicks, taps, long presses and right-clicks on the picture do nothing; keys and the Studio still work",
     "clickMode": "sequence | random | single",
     "secondEye": "'mirror' or any eye ID for heterochromia when dualEye is true",
     "dualClickPairs": "true = in dualEye mode a click changes both eyes to the next combo (not used while dualClickSplit is true)",

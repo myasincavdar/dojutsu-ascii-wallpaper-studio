@@ -43,7 +43,7 @@ Wallpaper Engine, as a Windows screen saver, and in the browser.
 | Windows screen saver | `DOJUTSU-STUDIO-Windows.zip` | Extract it and run `Install-ScreenSaver.bat`. See [the screen saver](#windows-screen-saver-and-standalone-window). |
 | macOS or Linux | a free program such as Plash or Hidamari | Show the Studio page as the wallpaper. See [macOS and Linux](#macos-and-linux). |
 | Browser | nothing | Open the [web gallery](https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/). |
-| Phone or tablet | nothing | Open the [Studio page](https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/dojutsu-studio/index.html) and use *Add to Home Screen* in the browser's share or menu button. |
+| Phone or tablet | nothing | Open the [Studio page](https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/dojutsu-studio/index.html) and use *Add to Home Screen* in the browser's share or menu button. It then opens like an app; it does not become the wallpaper of the phone. |
 
 Downloads are on the [Releases](../../releases) page:
 
@@ -86,7 +86,8 @@ Every eye is listed in [The eyes](#the-eyes). You can try all of them in the [we
 
 ## Features
 
-- Click to switch to the next eye in your playlist, with a short morph between the two.
+- Click to switch to the next eye in your playlist, with a short morph between the two. If clicks, taps
+  and long presses should do nothing, turn off *React to clicks and taps*.
 - Hold the left mouse button for half a second (or press J) to cast the eye's jutsu: Amaterasu, Tsukuyomi, Susanoo,
   Kamui, Shinra Tensei, Unlimited Void, Malevolent Shrine and others. Each eye casts its own techniques in turn, or
   one chosen jutsu for every eye (see [Jutsu](#jutsu)).
@@ -314,7 +315,7 @@ Hold the left mouse button (or a finger) on the wallpaper for half a second, pre
 Studio. A short click still switches the eye. *Jutsu on long press* (on by default) and *Jutsu on right-click* (off by
 default, because right-click also opens the desktop menu) are in the Studio; *Jutsu on long press* is also in Lively and
 Wallpaper Engine. Neither of them passes right-clicks to the wallpaper (they open the desktop menu), so hold the left
-button there. Lively passes keys only when keyboard input is turned on in its settings; Wallpaper Engine passes none. Each eye casts its own techniques in turn: Itachi casts Tsukuyomi,
+button there. With *React to clicks and taps* off, neither of the two is used. Lively passes keys only when keyboard input is turned on in its settings; Wallpaper Engine passes none. Each eye casts its own techniques in turn: Itachi casts Tsukuyomi,
 then Amaterasu, then Susanoo. *Signature Jutsu type* picks one jutsu for every eye instead. Amaterasu, Kamui
 and Object Manipulation happen where the mouse pointer is, or beside the eye when the mouse hasn't moved for a while. Susanoo and the
 marks of the toad sage take the color of the eye's owner. Susanoo also carries its owner's weapons: a burning sword and a

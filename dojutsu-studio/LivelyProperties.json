@@ -83,6 +83,12 @@
       "Rukia - Hakka no Togame Bankai (Bleach)"
     ]
   },
+  "clickOn": {
+    "type": "checkbox",
+    "text": "React to clicks and taps",
+    "help": "When off, a click, a tap or a long press on the wallpaper does nothing: the eye stays and no jutsu is cast. The eye still follows the mouse, and the CONFIG button, keys and automatic changes still work (on by default).",
+    "value": true
+  },
   "clickMode": {
     "type": "dropdown",
     "text": "Click order",

@@ -522,6 +522,7 @@ def build_config_json(data: dict) -> dict:
             cfg[key] = val
     cfg.update({
         "_help": {
+            "clickOn": "false = clicks, taps, long presses and right-clicks on the picture do nothing; keys and the Studio still work",
             "clickMode": "sequence | random | single",
             "secondEye": "'mirror' or any eye ID for heterochromia when dualEye is true",
             "dualClickPairs": "true = in dualEye mode a click changes both eyes to the next combo (not used while dualClickSplit is true)",
@@ -691,6 +692,12 @@ def build_lively_properties(data: dict) -> dict:
             "help": "Show one eye instead of the playlist (Auto = use the playlist)",
             "value": 0,
             "items": single_eye_items,
+        },
+        "clickOn": {
+            "type": "checkbox",
+            "text": "React to clicks and taps",
+            "help": "When off, a click, a tap or a long press on the wallpaper does nothing: the eye stays and no jutsu is cast. The eye still follows the mouse, and the CONFIG button, keys and automatic changes still work (on by default).",
+            "value": True,
         },
         "clickMode": {
             "type": "dropdown",

@@ -316,8 +316,8 @@ def run_static_checks() -> list[str]:
     assert "innerHTML" not in gallery_html, "Unexpected innerHTML usage in gallery.html"
     assert len(cfg["playlist"]) == EXPECTED_EYES, f"Expected {EXPECTED_EYES} eyes in config.json playlist, got {len(cfg['playlist'])}"
     assert len(cfg["_help"]["availableEyes"]) == EXPECTED_EYES
-    assert len(lprops) == 53 and len(r_props) == 56, f"Expected 53 (+3 Reactive) Lively props, got {len(lprops)} / {len(r_props)}"
-    assert len(we_props) == 53, f"Expected 53 WE props, got {len(we_props)}"
+    assert len(lprops) == 54 and len(r_props) == 57, f"Expected 54 (+3 Reactive) Lively props, got {len(lprops)} / {len(r_props)}"
+    assert len(we_props) == 54, f"Expected 54 WE props, got {len(we_props)}"
     assert len(lprops["singleEye"]["items"]) == EXPECTED_EYES + 1, "singleEye must have Auto + every eye"
     assert len(we_props["singleEye"]["options"]) == EXPECTED_EYES + 1
 
@@ -326,6 +326,7 @@ def run_static_checks() -> list[str]:
     assert "Bonus Anime" in lprops["preset"]["items"][-1], "LivelyProperties preset: bonus not last"
     assert "Bonus Anime" in we_props["preset"]["options"][-1]["label"], "WE preset: bonus not last"
 
+    assert cfg["clickOn"] is True and r_props["clickOn"]["value"] is True and we_props["clickOn"]["value"] is True, "clickOn must default to on"
     # Long-press jutsu is the one mouse feature that is on by default
     assert cfg["jutsuHold"] is True and r_props["jutsuHold"]["value"] is True and we_props["jutsuHold"]["value"] is True, "jutsuHold must default to on"
     assert cfg["jutsuOn"] is True and r_props["jutsuOn"]["value"] is True and we_props["jutsuOn"]["value"] is True, "jutsuOn must default to on"
@@ -434,7 +435,7 @@ def run_static_checks() -> list[str]:
 
     notes.append(f"STATIC OK: {len(required)} required files | SHA-256 synced (studio <-> WE <-> 3 ZIPs) | no file > 100 MB")
     notes.append("COMPLIANCE OK: CSP active | 0 innerHTML | 0 prompt() | LICENSE+NOTICE shipped in every package")
-    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 53 (+3 Reactive) Lively & 53 WE props wired | {len(OPTIONAL_BOOLS)} optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
+    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 54 (+3 Reactive) Lively & 54 WE props wired | {len(OPTIONAL_BOOLS)} optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
     return notes
 
 
@@ -2545,6 +2546,33 @@ def run_runtime_checks() -> list[str]:
               return {morph: D.state.morph, eye: D.state.curEntry.eye.id, running: D._stats().running};
             }""")
             assert gpu.get("skipped") or (gpu["morph"] >= 0.999 and gpu["eye"] == "rinnegan" and gpu["running"]), f"Eye switch after a GPU context restore failed: {gpu}"
+            # A context the browser never gives back: the page loads again every time, but not more often than the set gap,
+            # and a hidden page waits until it is shown (phones drop the context of hidden pages). Short times for the test.
+            def quick(route):
+                body = route.fetch().text()
+                for old, new in (("GL_RELOAD_GAP = 60000", "GL_RELOAD_GAP = 2500"), ("setTimeout(glRecover, 5000)", "setTimeout(glRecover, 300)"),
+                                 ("setTimeout(glRecover, 1500)", "setTimeout(glRecover, 300)")):
+                    assert body.count(old) == 1, f"Recovery code changed: {old}"
+                    body = body.replace(old, new)
+                route.fulfill(body=body, content_type="text/html; charset=utf-8")
+            lctx = browser.new_context(viewport={"width": 480, "height": 270})
+            lctx.route("**/index.html*", quick)
+            lost = i_page(lctx, studio_url)
+            lose = "() => { window.__old = true; const x = document.getElementById('c').getContext('webgl2').getExtension('WEBGL_lose_context'); if(x) x.loseContext(); return Boolean(x); }"
+            back = "() => !window.__old && Boolean(window.DOJUTSU && window.DOJUTSU._stats) && window.DOJUTSU._stats().running && !document.getElementById('c').getContext('webgl2').isContextLost()"
+            if lost.evaluate(lose):
+                starts = []
+                for n in range(2):
+                    if n: lost.evaluate(lose)
+                    lost.wait_for_function(back, timeout=15000 * SLOW)
+                    starts.append(lost.evaluate("() => performance.timeOrigin"))
+                assert starts[1] - starts[0] > 2300, f"The page was loaded again too soon after a lost context: {starts}"
+                hide = "(h) => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => h}); document.dispatchEvent(new Event('visibilitychange')); }"
+                lost.wait_for_timeout(2600); lost.evaluate(hide, True); lost.evaluate(lose); lost.wait_for_timeout(900 * SLOW)
+                assert lost.evaluate("() => window.__old === true"), "A hidden page was loaded again"
+                lost.evaluate(hide, False)
+                lost.wait_for_function(back, timeout=15000 * SLOW)
+            lctx.close()
             # 2) Two instances sharing storage keep each other's changes
             ip.evaluate("() => { localStorage.clear(); }")
             ip.reload(wait_until="domcontentloaded"); ip.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
@@ -2663,7 +2691,7 @@ def run_runtime_checks() -> list[str]:
             assert reduced == {"auto": 0, "clicks": 0}, f"Reduced motion still glitches: {reduced}"
             rctx.close()
             assert not ierrors, "Runtime errors in resilience tests:\n" + "\n".join(ierrors)
-            notes.append("RESILIENCE OK: GPU context restore | shared storage merge | links don't persist | closed panel inert | "
+            notes.append("RESILIENCE OK: GPU context restore and reload after every loss | shared storage merge | links don't persist | closed panel inert | "
                          f"pacing {', '.join(f'{k}={v[0]:g}fps' for k, v in pacing.items())} | reduced motion")
 
             # ---- Test J: every jutsu compiles, shows on screen while it runs and ends cleanly ----
@@ -2725,6 +2753,15 @@ def run_runtime_checks() -> list[str]:
             jp.evaluate("() => { const D = window.DOJUTSU; D.stopJutsu ? D.stopJutsu() : 0; for(let k = 0; k < 300; k++) D.step(1 / 30); }")
             jp.mouse.click(320, 180)
             tap = jp.evaluate("() => ({run: window.DOJUTSU._stats().jutsu.waiting, eye: window.DOJUTSU.state.curEntry.eye.id})")
+            # Without clicks: no new eye, no shock wave and no jutsu by click, long press or right-click; the keys still work
+            jp.evaluate("() => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig({clickOn: false, jutsuEnabled: true}); D.setEye('itachi-ms', true); for(let k = 0; k < 400; k++) D.step(1 / 30); }")
+            state = "() => ({eye: window.DOJUTSU.state.curEntry.eye.id, shocks: window.DOJUTSU.state.shocks.length, run: window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting})"
+            shocks = jp.evaluate(state)["shocks"]
+            jp.mouse.click(320, 180); jp.mouse.click(320, 180, button="right")
+            jp.mouse.down(); jp.wait_for_timeout(700); jp.mouse.up()
+            no_clicks = [jp.evaluate(state)]
+            jp.keyboard.press("j"); no_clicks.append(jp.evaluate(state))
+            jp.keyboard.press("Space"); no_clicks.append(jp.evaluate(state))
             # The Jutsu switch turns every way of casting off, J included
             jp.evaluate("() => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig({jutsuOn: false}); for(let k = 0; k < 400; k++) D.step(1 / 30); }")
             jp.keyboard.press("j")
@@ -2784,6 +2821,8 @@ def run_runtime_checks() -> list[str]:
             assert shown_in_browser == [False] * 4 and hidden_in_host == [True] * 4, \
                 f"Mic, export and capture must show in a browser and hide in hosts: {shown_in_browser} / {hidden_in_host}"
             assert off_all is False, "A jutsu was cast with the Jutsu switch off"
+            assert no_clicks[0] == {"eye": "itachi-ms", "shocks": shocks, "run": False}, f"The picture reacted to the mouse with clicks off: {no_clicks[0]}"
+            assert no_clicks[1]["run"] and no_clicks[2]["eye"] != "itachi-ms", f"J and Space must work with clicks off: {no_clicks}"
             assert hold["run"] is True and hold["eye"] == "itachi-ms", f"Holding the left button did not cast (or switched the eye): {hold}"
             assert tap["eye"] != "itachi-ms", f"A short click with the jutsu option on did not switch the eye: {tap}"
             assert dragged and dragged > 60, f"Dragging the Studio panel did not scroll it: {dragged} (spot {spot})"
@@ -2794,7 +2833,7 @@ def run_runtime_checks() -> list[str]:
             assert not jfail, "Jutsu checks failed:\n" + "\n".join(jfail)
             assert cycle == [2, 3, 12, 2], f"Itachi should cycle Tsukuyomi, Amaterasu, Susanoo: {cycle}"
             assert not jerrors, "Errors or warnings while casting jutsu:\n" + "\n".join(jerrors[:10])
-            notes.append(f"JUTSU OK: {len(jutsu_ids)} jutsu compile, show on screen and end cleanly | per-eye cycling | J always, long press by default, right-click only with its option, short click switches the eye | panel tabs, page buttons, playlist rail and drag scroll | [C] only with keys | Jutsu switch | downloads and mic hidden in hosts")
+            notes.append(f"JUTSU OK: {len(jutsu_ids)} jutsu compile, show on screen and end cleanly | per-eye cycling | J always, long press by default, right-click only with its option, short click switches the eye, nothing by mouse with clicks off | panel tabs, page buttons, playlist rail and drag scroll | [C] only with keys | Jutsu switch | downloads and mic hidden in hosts")
 
             # ---- Test J2: the same picture with and without float textures (noise table and per-cell values of jutsu) ----
             f_jobs = [["amaterasu", 3], ["byakugan", 5], ["kaiten", 15], ["tsukuyomi", 2], ["susanoo", 12], ["bloodmoon", 0]]
@@ -3417,7 +3456,21 @@ def run_runtime_checks() -> list[str]:
               document.getElementById('c').dispatchEvent(new PointerEvent('pointermove', {bubbles: true, clientX: 195, clientY: 100, pointerType: 'touch'}));
               return D._eyeBox().mouse.map(v => v / k); }""")
             assert abs(at[0] - 195) < 2 and abs(at[1] - (100 - sheet["pic"][1])) < 2, f"Pointer in the moved picture: {at} {sheet['pic']}"
+            # The switch for taps in the Studio: a tap then changes nothing, also after a restart, until it is on again
+            tapped = """() => window.DOJUTSU.state.curEntry.eye.id"""
+            op.evaluate("() => document.getElementById('chk-click-on').click()")
+            notes_shown = op.evaluate("() => [...document.querySelectorAll('.click-note')].map(n => getComputedStyle(n).display !== 'none')")
             op.evaluate("() => document.getElementById('p-close').click()")
+            op.wait_for_function("() => { const s = JSON.parse(localStorage.getItem('dojutsu_studio_v1') || 'null'); return s && s.cfg.clickOn === false; }", timeout=5000 * SLOW)
+            op.reload(wait_until="domcontentloaded")
+            op.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            before = op.evaluate(tapped)
+            op.touchscreen.tap(195, 400); op.wait_for_timeout(700 * SLOW)
+            assert notes_shown == [True, True] and op.evaluate(tapped) == before, f"A tap changed the eye with taps off: {notes_shown} {before}"
+            op.evaluate("() => document.getElementById('chk-click-on').click()")
+            op.touchscreen.tap(195, 400)
+            op.wait_for_function("(b) => window.DOJUTSU.state.curEntry.eye.id !== b", arg=before, timeout=5000 * SLOW)
+            assert op.evaluate("() => [...document.querySelectorAll('.click-note')].every(n => getComputedStyle(n).display === 'none')")
             # Full screen by the button; the display stays on only during full screen
             assert op.evaluate("() => window.__locks.length") == 0, "The display must not be kept on without full screen"
             op.touchscreen.tap((shut["fs"][0] + shut["fs"][2]) / 2, (shut["fs"][1] + shut["fs"][3]) / 2)
@@ -3427,6 +3480,12 @@ def run_runtime_checks() -> list[str]:
             op.wait_for_function("() => !document.fullscreenElement && !window.__locks[0].on", timeout=5000 * SLOW)
             assert op.evaluate("() => !document.querySelector('link[rel=manifest]') && navigator.serviceWorker.getRegistrations().then(r => r.length === 0)"), \
                 "A page on a local server must not install the offline copy by itself"
+            octx.close()
+            # Behind a phone's home screen (Android app): only the picture
+            octx = browser.new_context(viewport={"width": 360, "height": 747}, has_touch=True, is_mobile=True)
+            op = open_page(octx, studio_url + "?wallpaper=1", watch)
+            op.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            assert op.evaluate("() => ['corner', 'hud', 'toast'].every(i => getComputedStyle(document.getElementById(i)).display === 'none')"), "?wallpaper=1 shows more than the picture"
             octx.close()
             # Narrow phone, opened from the home screen: nothing in the Studio is wider than the screen, no full-screen button
             octx = browser.new_context(viewport={"width": 360, "height": 747}, has_touch=True, is_mobile=True)

@@ -20,7 +20,18 @@
 - Lists in the Studio showed only half of their text in Safari.
 - Every eye and jutsu is now also tested in Firefox and in WebKit, the engine of Safari.
 
-Nothing changes in Lively and Wallpaper Engine on landscape screens.
+The picture does not change in Lively and Wallpaper Engine on landscape screens.
+
+### Clicks and taps
+
+- New option *React to clicks and taps* (*Playlist* in the Studio, and in the Lively and Wallpaper Engine panels), on by
+  default. When it is off, a click, a tap, a long press or a right-click on the picture does nothing. The eye still
+  follows the mouse, and keys, the Studio and automatic changes still work.
+
+### Fixed
+
+- The picture could stay black after the browser or the graphics driver had dropped the page's graphics more than once,
+  or while the page was hidden. The page now starts again by itself every time.
 
 ### RGB bridge (beta)
 
