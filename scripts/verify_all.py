@@ -170,6 +170,8 @@ def run_static_checks() -> list[str]:
         RGB_DIR / "README-RGB.md",
         ROOT / "gallery.html",
         ROOT / "index.html",
+        ROOT / "sitemap.xml",
+        ROOT / "google372968af96d618a9.html",   # Search Console checks again and again that this file is on the web page
         ROOT / ".nojekyll",
         ROOT / "README.md",
         ROOT / "LICENSE",
@@ -409,6 +411,12 @@ def run_static_checks() -> list[str]:
         assert og.get("og:title") and og.get("twitter:card") == "summary_large_image", f"/{page_path}: link preview tags"
         assert og.get("description") and og["description"] == og.get("og:description"), f"/{page_path}: description"
     assert f'<link rel="canonical" href="{PAGES_URL}dojutsu-studio/index.html">' in html, "The link to the look needs the canonical address"
+    # Search engines: the addresses in the sitemap exist and are the canonical ones; the gallery names every eye as text
+    for url in re.findall(r"<loc>([^<]+)</loc>", (ROOT / "sitemap.xml").read_text(encoding="utf-8")):
+        assert url.startswith(PAGES_URL) and f'<link rel="canonical" href="{url}">' in (ROOT / url[len(PAGES_URL):]).read_text(encoding="utf-8"), f"Sitemap: {url}"
+    eye_text = html_mod.unescape(re.search(r"<!-- EYES_LIST_START -->(.*?)<!-- EYES_LIST_END -->", gallery_html, re.S).group(1))
+    unnamed = [e["id"] for e in BUILD.parse_index_html()["eyes"] if e["name"] not in eye_text]
+    assert not unnamed, f"Eyes missing in the text of gallery.html: {unnamed}"
 
     # All getElementById(...) targets exist in index.html
     dom_ids = set(re.findall(r'\bid="([^"]+)"', html))

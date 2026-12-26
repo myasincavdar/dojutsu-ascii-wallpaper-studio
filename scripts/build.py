@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html as html_lib
 import io
 import json
 import re
@@ -1002,6 +1003,10 @@ def build_we_project(data: dict, lively_props: dict) -> dict:
     }
 
 
+# Names of the eye groups in the text of the gallery, where the category's own name says too little
+GALLERY_GROUPS = {"Bonus Anime": "Other anime"}
+
+
 def sync_gallery_html(data: dict) -> None:
     if not GALLERY_HTML.exists():
         return
@@ -1023,6 +1028,18 @@ def sync_gallery_html(data: dict) -> None:
         flags=re.S,
     )
     check(count == 1, f"Expected 1 EYES_DATA marker pair in {GALLERY_HTML}, found {count}")
+    # The same eyes as text, for search engines and for readers without JavaScript
+    groups: dict[str, list[str]] = {}
+    for e in data["eyes"]:
+        groups.setdefault(GALLERY_GROUPS.get(e["cat"], e["cat"]), []).append(e["name"])
+    items = "\n".join(f"      <li><b>{html_lib.escape(cat)}:</b> {html_lib.escape(', '.join(names))}</li>" for cat, names in groups.items())
+    new_html, count = re.subn(
+        r"<!-- EYES_LIST_START -->.*?<!-- EYES_LIST_END -->",
+        lambda _: f"<!-- EYES_LIST_START -->\n    <ul>\n{items}\n    </ul>\n    <!-- EYES_LIST_END -->",
+        new_html,
+        flags=re.S,
+    )
+    check(count == 1, f"Expected 1 EYES_LIST marker pair in {GALLERY_HTML}, found {count}")
     GALLERY_HTML.write_text(new_html, encoding="utf-8", newline="\n")
 
 

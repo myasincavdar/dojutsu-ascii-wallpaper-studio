@@ -28,6 +28,10 @@ The picture does not change in Lively and Wallpaper Engine on landscape screens.
   default. When it is off, a click, a tap, a long press or a right-click on the picture does nothing. The eye still
   follows the mouse, and keys, the Studio and automatic changes still work.
 
+### Web gallery
+
+- Below the eyes the page now says what the project is, how to get it on each system, and names every eye.
+
 ### Fixed
 
 - The picture could stay black after the browser or the graphics driver had dropped the page's graphics more than once,

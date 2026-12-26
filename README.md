@@ -507,6 +507,8 @@ every push and pull request, tests the page in other browsers on Linux and macOS
 ├── rgb-bridge/            local RGB bridge to OpenRGB, Razer Chroma, SteelSeries GG, OpenRazer, WLED, Hyperion and Home Assistant
 ├── scripts/               build.py, verify_all.py, render_previews.py
 ├── gallery.html           gallery of all eyes (index.html redirects here on GitHub Pages)
+├── sitemap.xml            the addresses of the web pages, for search engines
+├── google*.html           proof for Google Search Console, must stay
 ├── gallery/               a small picture of each eye (render_previews.py --gallery), the picture for link previews
 ├── .github/               CI and release workflows, issue forms, pull request template, Dependabot, README images
 ├── CHANGELOG.md, NOTICE.md, LICENSE
