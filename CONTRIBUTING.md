@@ -36,6 +36,7 @@ pip install -r requirements-test.txt
 python scripts/build.py                     # regenerate every generated file and the 3 ZIPs
 python scripts/verify_all.py                # full suite: static checks + real Chrome (WebGL2) runtime tests
 python scripts/verify_all.py --static-only  # quick checks without a browser (what CI runs)
+python scripts/verify_all.py --engines firefox,webkit   # every eye and jutsu in other browsers, on any system
 ```
 
 Open `dojutsu-studio/index.html` in Chrome or Edge to try your change; press C for the Studio panel.

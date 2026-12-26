@@ -42,6 +42,7 @@ Wallpaper Engine, as a Windows screen saver, and in the browser.
 | Lively Wallpaper | `DOJUTSU-STUDIO-Lively.zip` | Drag the ZIP onto the Lively window. See [Lively Wallpaper](#lively-wallpaper-windows-free). |
 | Windows screen saver | `DOJUTSU-STUDIO-Windows.zip` | Extract it and run `Install-ScreenSaver.bat`. See [the screen saver](#windows-screen-saver-and-standalone-window). |
 | Browser | nothing | Open the [web gallery](https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/). |
+| Phone or tablet | nothing | Open the [Studio page](https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/dojutsu-studio/index.html) and use *Add to Home Screen* in the browser's share or menu button. |
 
 Downloads are on the [Releases](../../releases) page:
 
@@ -250,6 +251,7 @@ These work in the browser, in the standalone window, and in Lively when keyboard
 | G | Glitch effect |
 | H | Show / hide the title |
 | R | Load `config.json` again |
+| F | Full screen on / off (browser and standalone window) |
 
 Shortcuts are ignored while you type in the Studio's text fields. They follow the letters printed on your keys; on
 non-Latin layouts (Cyrillic, Greek, Arabic, Hebrew and others) they use the key positions of a US keyboard.
@@ -463,15 +465,18 @@ Everything is generated from `dojutsu-studio/index.html`, which is the single so
 python scripts/build.py                      # config.json, Lively and WE manifests, wallpaper-engine/, gallery data, the 3 ZIPs
 python scripts/verify_all.py --static-only   # files, schemas, packages and security checks (pip install -r requirements-ci.txt)
 python scripts/verify_all.py                 # the above plus tests in Chrome on Windows (pip install -r requirements-test.txt)
+python scripts/verify_all.py --engines firefox,webkit   # only the page in other browsers, on any system (python -m playwright install firefox webkit)
 python scripts/render_previews.py            # renders wallpaper-engine/preview.gif, the square Workshop preview
 python scripts/render_previews.py --gallery  # draws the pictures of the eyes in gallery/ (add eye IDs to draw only those)
 ```
 
 The build and the quick checks run on any OS; the full suite needs Windows and Chrome. GitHub Actions runs both on
-every push and pull request, and builds a draft release when a `v*` tag is pushed (see CONTRIBUTING.md).
+every push and pull request, tests the page in other browsers on Linux and macOS, and builds a draft release when a
+`v*` tag is pushed (see CONTRIBUTING.md).
 
 ```text
-├── dojutsu-studio/        Studio (index.html is the source), config.json, Lively manifests, thumbnail, preview.gif
+├── dojutsu-studio/        Studio (index.html is the source), config.json, Lively manifests, thumbnail, preview.gif;
+│                          manifest.webmanifest, sw.js and icons for the page on a phone's home screen
 ├── wallpaper-engine/      Wallpaper Engine project: preview.gif (render_previews.py) and generated project.json and copies
 ├── windows-standalone/    screen saver source and build script, launcher, installer
 ├── rgb-bridge/            local RGB bridge (OpenRGB / Razer Chroma / SteelSeries GG / WLED), Python standard library only
@@ -493,8 +498,10 @@ program on Steam.
 **Is it heavy on the PC?** It runs at 60 FPS by default, and every jutsu was measured on Intel UHD integrated graphics.
 *Performance profile → Power saver* limits it to 30 FPS at 75 % resolution.
 
-**Does it work on macOS, Linux or a phone?** The wallpaper and the screen saver are for Windows. The web page needs only
-a current browser with WebGL2.
+**Does it work on macOS, Linux or a phone?** In the browser, yes: the page needs only a current browser with WebGL2, and
+every eye and jutsu is tested in the engines of Chrome, Firefox and Safari. On a phone, a tap shows the next eye and
+holding casts the jutsu. Added to the home screen, the page opens without the browser's bars and also without a
+connection. It is not a phone wallpaper. The desktop wallpaper and the screen saver are for Windows.
 
 **Is it official?** No, it is an unofficial fan project.
 
@@ -510,7 +517,9 @@ a current browser with WebGL2.
 
 - Nothing is sent anywhere. A Content-Security-Policy blocks every external address; the only network access the page
   may use is the optional RGB bridge on `127.0.0.1` / `localhost`.
-- Settings are stored in the `localStorage` of the browser or host on your PC. *Reset Studio settings* clears them.
+- Settings are stored in the `localStorage` of the browser or host on your device. *Reset Studio settings* clears them.
+- The published web page keeps a copy of its own files (about 1 MB) in the browser, so that it also opens without a
+  connection. Clearing the site's data in the browser removes it.
 - Optional inputs are only used in memory and never stored or sent: the browser microphone (only after you click
   *Enable Browser Mic Input*), Lively's information about the playing track (and, in the Reactive edition, system
   audio levels and CPU / GPU load), and Wallpaper Engine's audio levels. The hosts send these while the wallpaper

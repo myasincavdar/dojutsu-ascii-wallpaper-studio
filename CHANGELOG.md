@@ -1,5 +1,23 @@
 # Changelog
 
+## v11.7
+
+### Phones, tablets and other browsers
+
+- On a phone the Studio opens as a sheet at the bottom, or beside the picture when the phone is held sideways. The eye
+  moves into the free part, so changes are visible while the Studio is open.
+- The whole eye fits on narrow and portrait screens. Before, its corners were cut off. On a monitor
+  with 1080 x 1920 the eye is 10 % smaller than before.
+- The title no longer touches the *CONFIG* button on narrow screens, the buttons are larger on touch screens, and
+  nothing is hidden under a phone's camera or home bar.
+- Full screen: a button next to *CONFIG* and the key F, in the browser and the standalone window. The display stays on
+  during full screen.
+- The web page can be added to the home screen. It then opens without the browser's bars and also without a connection.
+- Lists in the Studio showed only half of their text in Safari.
+- Every eye and jutsu is now also tested in Firefox and in WebKit, the engine of Safari.
+
+Nothing changes in Lively and Wallpaper Engine on landscape screens.
+
 ## v11.6
 
 ### Performance settings

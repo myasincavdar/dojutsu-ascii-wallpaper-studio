@@ -64,3 +64,33 @@ jobs:
           DOJUTSU_TEST_SLOWDOWN: "4"   # the runners render WebGL in software
           DOJUTSU_TEST_SCALE: "0.5"    # a quarter of the pixels, so page loads and transitions are not held up
         run: python scripts/verify_all.py
+
+  other-systems:
+    # Every eye and jutsu, and the phone layout, on Linux (Firefox, Chromium) and macOS (WebKit, the engine of Safari)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            engines: firefox,chromium
+            install: --with-deps firefox chromium
+          - os: macos-latest
+            engines: webkit
+            install: webkit
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies (exact versions, hash-checked)
+        run: python -m pip install --require-hashes -r requirements-test.txt
+      - name: Install the browsers
+        run: python -m playwright install ${{ matrix.install }}
+      - name: Test the page in these browsers
+        env:
+          DOJUTSU_TEST_SLOWDOWN: "4"
+        run: python scripts/verify_all.py --engines ${{ matrix.engines }}

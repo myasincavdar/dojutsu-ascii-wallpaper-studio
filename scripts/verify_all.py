@@ -30,11 +30,13 @@ import json
 import math
 import os
 import re
+import shutil
 import socket
 import socketserver
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -301,6 +303,14 @@ def run_static_checks() -> list[str]:
     assert 'http-equiv="Content-Security-Policy"' in html, "Missing CSP meta tag in dojutsu-studio/index.html"
     assert 'http-equiv="Content-Security-Policy"' in gallery_html, "Missing CSP meta tag in gallery.html"
     assert "innerHTML" not in html, "Unexpected innerHTML usage in dojutsu-studio/index.html"
+    # Home-screen app: manifest, icons (with the sizes they state) and the files of the offline copy exist
+    app = json.loads((STUDIO_DIR / "manifest.webmanifest").read_text(encoding="utf-8"))
+    for icon in app["icons"]:
+        with Image.open(STUDIO_DIR / icon["src"]) as im:
+            assert f"{im.width}x{im.height}" == icon["sizes"] and im.format == "PNG", f"Icon {icon['src']}: {im.size}"
+    kept = json.loads(re.search(r"const FILES = (\[.*?\]);", (STUDIO_DIR / "sw.js").read_text(encoding="utf-8")).group(1).replace("'", '"'))
+    assert all((STUDIO_DIR / name).is_file() for name in kept) and {i["src"] for i in app["icons"]} <= set(kept), f"Offline copy: {kept}"
+    assert (STUDIO_DIR / app["start_url"]).is_file() and '<link rel="apple-touch-icon" href="icon-180.png">' in html
     assert "innerHTML" not in gallery_html, "Unexpected innerHTML usage in gallery.html"
     assert len(cfg["playlist"]) == EXPECTED_EYES, f"Expected {EXPECTED_EYES} eyes in config.json playlist, got {len(cfg['playlist'])}"
     assert len(cfg["_help"]["availableEyes"]) == EXPECTED_EYES
@@ -2897,6 +2907,91 @@ def run_runtime_checks() -> list[str]:
             notes.append(f"PERFORMANCE OK: same layout at 50 % | profiles | slow graphics card {steady['fps']} FPS at {round(steady['scale'] * 100)} %, back to 100 % | busy CPU keeps 100 % | "
                          f"next casts {', '.join(str(round(c[1] * 100)) for c in casts)} % | calm {auto['calm']} FPS, awake after {auto['woke']} ms | battery | a jutsu waits for its shader without a pause | no blink during a jutsu")
 
+            # ---- Test O: phones (layout, touch), full screen, screen lock, offline copy ----
+            oerrors: list[str] = []
+            watch = lambda p_: (p_.on("pageerror", lambda e: oerrors.append(f"pageerror: {e}")),
+                                p_.on("console", lambda m: oerrors.append(m.text) if m.type == "error" else None))
+            octx = browser.new_context(viewport={"width": 390, "height": 664}, has_touch=True, is_mobile=True, device_scale_factor=max(TEST_SCALE, 0.5))
+            octx.add_init_script("""
+              window.__locks = [];
+              Object.defineProperty(navigator, 'wakeLock', {value: {request: () => { const l = new EventTarget(); l.on = true;
+                l.release = async () => { l.on = false; l.dispatchEvent(new Event('release')); }; window.__locks.push(l); return Promise.resolve(l); }}});""")
+            op = open_page(octx, studio_url, watch)
+            op.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            boxes = """() => { const q = (i) => { const r = document.getElementById(i).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+              return {hud: q('hud'), cfg: q('cfg-btn'), fs: q('fs-btn'), panel: q('panel'), pic: q('c'), label: document.getElementById('cfg-btn').textContent}; }"""
+            shut = op.evaluate(boxes)
+            assert shut["label"] == "CONFIG" and shut["hud"][1] >= shut["cfg"][3] and shut["cfg"][3] - shut["cfg"][1] >= 32, f"Title and button on a phone: {shut}"
+            assert shut["fs"][2] <= shut["cfg"][0] and shut["fs"][2] > shut["fs"][0], f"Full-screen button: {shut}"
+            # The whole eye is on the screen: half its width is 0.98 of its scale
+            wide_eye = op.evaluate("() => { const e = window.DOJUTSU._eyeBox(); return [e.x - 0.98 * e.scale, e.x + 0.98 * e.scale, document.getElementById('c').width]; }")
+            assert wide_eye[0] >= 0 and wide_eye[1] <= wide_eye[2], f"The eye does not fit on a phone: {wide_eye}"
+            settled = "() => Math.abs(document.getElementById('panel').getBoundingClientRect().bottom - innerHeight) < 1.5 && !document.getAnimations().some(a => a.effect.target && a.effect.target.id === 'c')"
+            op.touchscreen.tap((shut["cfg"][0] + shut["cfg"][2]) / 2, (shut["cfg"][1] + shut["cfg"][3]) / 2)
+            op.wait_for_function(settled, timeout=5000 * SLOW)
+            sheet = op.evaluate(boxes)
+            mid = (sheet["pic"][1] + sheet["pic"][3]) / 2
+            assert sheet["panel"][0] == 0 and sheet["panel"][2] == 390 and 60 < mid < sheet["panel"][1] - 60, f"The open Studio hides the eye on a phone: {sheet}"
+            # A tap next to the open Studio counts where it is in the moved picture
+            at = op.evaluate("""() => { const D = window.DOJUTSU, k = document.getElementById('c').height / innerHeight;
+              document.getElementById('c').dispatchEvent(new PointerEvent('pointermove', {bubbles: true, clientX: 195, clientY: 100, pointerType: 'touch'}));
+              return D._eyeBox().mouse.map(v => v / k); }""")
+            assert abs(at[0] - 195) < 2 and abs(at[1] - (100 - sheet["pic"][1])) < 2, f"Pointer in the moved picture: {at} {sheet['pic']}"
+            op.evaluate("() => document.getElementById('p-close').click()")
+            # Full screen by the button; the display stays on only during full screen
+            assert op.evaluate("() => window.__locks.length") == 0, "The display must not be kept on without full screen"
+            op.touchscreen.tap((shut["fs"][0] + shut["fs"][2]) / 2, (shut["fs"][1] + shut["fs"][3]) / 2)
+            op.wait_for_function("() => document.fullscreenElement && window.__locks.length === 1 && window.__locks[0].on", timeout=5000 * SLOW)
+            assert op.evaluate("() => document.getElementById('fs-btn').title") == "Leave full screen (F)"
+            op.evaluate("() => document.getElementById('fs-btn').click()")
+            op.wait_for_function("() => !document.fullscreenElement && !window.__locks[0].on", timeout=5000 * SLOW)
+            assert op.evaluate("() => !document.querySelector('link[rel=manifest]') && navigator.serviceWorker.getRegistrations().then(r => r.length === 0)"), \
+                "A page on a local server must not install the offline copy by itself"
+            octx.close()
+            # Offline copy: starts without a server, keeps the address of a link, and shows a new version at once
+            with tempfile.TemporaryDirectory() as td:
+                site = Path(td) / "s"
+                site.mkdir()
+                for f in STUDIO_DIR.iterdir():
+                    if f.suffix != ".gif":
+                        shutil.copy(f, site / f.name)   # new dates: browsers keep old files for a while without asking
+                down = threading.Event()
+
+                class Flaky(SilentHandler):
+                    def do_GET(self) -> None:
+                        if down.is_set():
+                            self.close_connection = True
+                            self.connection.close()
+                            return
+                        super().do_GET()
+
+                srv = QuietTCPServer(("127.0.0.1", 0), functools.partial(Flaky, directory=str(site.parent)))
+                srv.handle_error = lambda *a: None
+                threading.Thread(target=srv.serve_forever, daemon=True).start()
+                try:
+                    sctx = browser.new_context(viewport={"width": 640, "height": 360})
+                    app_url = f"http://127.0.0.1:{srv.server_address[1]}/s/index.html?app=1"
+                    sp = open_page(sctx, app_url, lambda p_: p_.on("pageerror", lambda e: oerrors.append(f"pageerror: {e}")))
+                    kept = sp.evaluate("""async () => { await navigator.serviceWorker.ready;
+                      for(let i = 0; i < 100 && !navigator.serviceWorker.controller; i++) await new Promise(r => setTimeout(r, 50));
+                      const c = await caches.open((await caches.keys())[0]); return (await c.keys()).length; }""")
+                    down.set()
+                    sp.goto(app_url + "&eye=geass", wait_until="domcontentloaded")
+                    sp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                    offline_eye = sp.evaluate("() => window.DOJUTSU.state.curEntry.eye.id")
+                    down.clear()
+                    page_file = site / "index.html"
+                    page_file.write_bytes(page_file.read_bytes().replace(b"<title>Dojutsu ASCII", b"<title>New Dojutsu ASCII"))
+                    os.utime(page_file, (time.time() + 60,) * 2)   # HTTP dates count in seconds: a change within one would go unseen
+                    sp.goto(app_url, wait_until="domcontentloaded")
+                    assert kept == 7 and offline_eye == "geass" and sp.title().startswith("New"), f"Offline copy: {kept} files, eye {offline_eye}, title {sp.title()}"
+                    sctx.close()
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
+            assert not oerrors, "Errors in the phone tests:\n" + "\n".join(oerrors[:8])
+            notes.append("PHONE OK: title clear of the buttons | whole eye on a narrow screen | Studio as a sheet under the eye | pointer in the moved picture | full screen keeps the display on | offline copy starts without a server and takes updates")
+
             # ---- Test F: gallery.html ----
             gctx = browser.new_context(viewport={"width": 1280, "height": 800})
             gpage = gctx.new_page()
@@ -2949,16 +3044,118 @@ def run_runtime_checks() -> list[str]:
     return notes
 
 
+# Helpers for run_engine_checks: a small copy of the picture, read in the same task in which it was drawn. The frames in
+# between move the time only and are not drawn, which is several times faster.
+ENGINE_HELPERS = """() => {
+  const D = window.DOJUTSU, gl = document.getElementById('c').getContext('webgl2'), small = document.createElement('canvas');
+  small.width = 64; small.height = 36; const two = small.getContext('2d', {willReadFrequently: true});
+  const P = WebGL2RenderingContext.prototype, draw = P.drawArrays; let skip = false;
+  P.drawArrays = function(...a){ if(!skip) draw.apply(this, a); };
+  window.pic = () => { D.step(1 / 30); D.step(1 / 30); two.drawImage(document.getElementById('c'), 0, 0, 64, 36);
+    const d = two.getImageData(0, 0, 64, 36).data, out = new Float32Array(64 * 36);
+    for(let i = 0; i < out.length; i++) out[i] = (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3; return out; };
+  window.go = (n) => { skip = true; for(let i = 0; i < n; i++) D.step(1 / 30); skip = false; };
+  window.eyeCheck = (ids) => ids.map(id => { D.setEye(id, true); go(3); const p = pic(); return [id, Math.max(...p) > 12 && p.some(v => v < 8), gl.getError()]; })
+    .filter(r => !r[1] || r[2]);
+  window.jutsuCheck = (ids) => ids.map(id => { D.resetDefaults(); D.applyConfig({jutsuOverride: id, atmosphere: 'none'}); D.setEye('itachi-ms', true); go(10);
+    const a = pic(); D.castJutsu(); for(let i = 0; i < 30 && !D._stats().jutsu.running; i++) go(1);
+    const s = D._stats().jutsu; go(Math.round(D.state.jutsuDur * 0.5 * 30)); const b = pic(); go(Math.round(D.state.jutsuDur * 0.55 * 30) + 30);
+    return [id, s.running && s.type === id && s.programs[id] === 'ready', a.reduce((m, v, i) => m + Math.abs(v - b[i]), 0) / a.length, D.state.jutsu === 0, gl.getError()]; })
+    .filter(r => !r[1] || r[2] < 1.5 || !r[3] || r[4]);
+}"""
+
+
+def check_engine(name: str, part: str, url: str, jutsu_ids: list[int]) -> str:
+    """One part of run_engine_checks in a browser of its own; returns the browser version."""
+    from playwright.sync_api import sync_playwright
+
+    errors: list[str] = []
+    with sync_playwright() as p:
+        browser = getattr(p, name).launch()
+
+        def open_studio(query: str, **ctx_args):
+            ctx = browser.new_context(**ctx_args)
+            ctx.set_default_timeout(30000 * SLOW)
+            pg = ctx.new_page()
+            pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+            pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+            pg.goto(url + query, wait_until="domcontentloaded")
+            pg.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+            return pg
+
+        if part == "phone":   # tap = next eye, and the Studio opens as a sheet that leaves the eye in view
+            phone = {"viewport": {"width": 390, "height": 664}, "has_touch": True, "device_scale_factor": 1}
+            if name != "firefox":   # Playwright has no phone mode for Firefox
+                phone["is_mobile"] = True
+            pg = open_studio("", **phone)
+            before = pg.evaluate("() => window.DOJUTSU.state.curEntry.eye.id")
+            pg.touchscreen.tap(195, 400)
+            pg.wait_for_function("(b) => window.DOJUTSU.state.curEntry.eye.id !== b", arg=before)
+            pg.evaluate("() => document.getElementById('cfg-btn').click()")
+            pg.wait_for_function("() => Math.abs(document.getElementById('panel').getBoundingClientRect().bottom - innerHeight) < 1.5", timeout=5000 * SLOW)
+            sheet = pg.evaluate("() => ({top: document.getElementById('panel').getBoundingClientRect().top, width: document.getElementById('panel').offsetWidth})")
+            assert sheet["width"] == 390 and 250 < sheet["top"] < 330, f"{name}: Studio on a phone: {sheet}"
+        else:                 # the shaders compile, the picture is neither black nor plain, a jutsu shows and ends
+            pg = open_studio("?manual=1", viewport={"width": 480, "height": 270})
+            pg.evaluate(ENGINE_HELPERS)
+            if part == "eyes":
+                ids = pg.evaluate("() => window.DOJUTSU.eyes.map(e => e.id)")
+                bad = [r for i in range(0, len(ids), 9) for r in pg.evaluate("(a) => eyeCheck(a)", ids[i:i + 9])]
+                assert len(ids) == EXPECTED_EYES and not bad, f"{name}: eyes that do not draw [id, visible, GL error]: {bad}"
+            else:
+                ids = jutsu_ids[int(part)::2]
+                bad = [r for i in range(0, len(ids), 4) for r in pg.evaluate("(a) => jutsuCheck(a)", ids[i:i + 4])]
+                assert not bad, f"{name}: jutsu [id, started, difference, ended, GL error]: {bad}"
+        version = browser.version
+        browser.close()
+    assert not errors, f"{name}: errors in the page:\n" + "\n".join(errors[:8])
+    return version
+
+
+def run_engine_checks(engines: list[str], required: bool) -> list[str]:
+    """The page in the engines of other browsers (Firefox, Safari's WebKit): every eye, every jutsu, phone size.
+
+    The full suite runs in Chrome only. With required=False an engine that is not installed is skipped with a note.
+    """
+    from playwright.sync_api import sync_playwright
+
+    notes: list[str] = []
+    with sync_playwright() as p:
+        present = [n for n in engines if required or Path(getattr(p, n).executable_path).exists()]
+    notes += [f"ENGINE SKIPPED: {n} is not installed (python -m playwright install {n})" for n in engines if n not in present]
+    jutsu_ids = [j for j in BUILD.parse_js_array((STUDIO_DIR / "index.html").read_text(encoding="utf-8"), "LIVELY_JUTSU_OVERRIDES", numeric=True) if j]
+    httpd, port = start_http_server(ROOT)
+    url = f"http://127.0.0.1:{port}/dojutsu-studio/index.html"
+    try:
+        # The parts don't depend on each other: each one gets a browser and a thread (Playwright needs one per thread)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+            jobs = {n: [pool.submit(check_engine, n, part, url, jutsu_ids) for part in ("0", "1", "eyes", "phone")] for n in present}
+            for n, parts in jobs.items():
+                version = [f.result() for f in parts][0]
+                notes.append(f"ENGINE OK: {n} {version} | {EXPECTED_EYES} eyes and {len(jutsu_ids)} jutsu draw | tap and Studio at phone size")
+    finally:
+        httpd.shutdown()
+    return notes
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Verify Dojutsu ASCII Wallpaper Studio")
     ap.add_argument("--static-only", action="store_true", help="Skip Playwright GPU runtime tests")
+    ap.add_argument("--engines", metavar="NAMES", help="Only test the page in these browser engines (firefox,webkit,chromium), on any system")
     args = ap.parse_args()
+
+    if args.engines:
+        for line in run_engine_checks(args.engines.split(","), required=True):
+            print("  [PASS]", line)
+        print("=== ENGINE CHECKS PASSED ===")
+        return 0
 
     all_notes = run_static_checks()
     all_notes.extend(run_security_checks())
     all_notes.extend(run_rgb_bridge_checks())
     if not args.static_only:
         all_notes.extend(run_runtime_checks())
+        all_notes.extend(run_engine_checks(["firefox", "webkit"], required=False))
 
     print("\n=== DOJUTSU STUDIO VERIFICATION REPORT ===")
     for line in all_notes:

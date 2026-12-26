@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'self'; form-action 'none';">
 <title>Dojutsu ASCII Wallpaper Studio</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%2308080c' stroke='%23ff242e' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23ff242e' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23ff242e'/%3E%3C/svg%3E">
@@ -17,11 +17,21 @@
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="Three ASCII eyes: Itachi's Mangekyo Sharingan, a Rinnegan and a Byakugan">
 <meta name="twitter:card" content="summary_large_image">
+<!-- Added to the home screen of a phone or tablet: opens without the browser's bars (see "Full screen and installed app") -->
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dojutsu">
+<link rel="apple-touch-icon" href="icon-180.png">
 <style>
   :root{--c:#ff242e}
-  html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:crosshair;-webkit-user-select:none;user-select:none;font-family:Consolas,"Cascadia Mono","DejaVu Sans Mono",Menlo,monospace}
-  canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none}
-  #hud{position:fixed;left:50%;top:4.2vh;transform:translateX(-50%);text-align:center;pointer-events:none;
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;cursor:crosshair;-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-user-select:none;user-select:none;font-family:Consolas,"Cascadia Mono","DejaVu Sans Mono",Menlo,monospace}
+  /* dvh: on phones 100vh also counts the part behind the browser's address bar */
+  canvas{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;display:block;touch-action:none}
+  /* Parts of a phone's screen under the camera or the home bar (0 everywhere else), and the height of the title */
+  :root{--sat:env(safe-area-inset-top,0px);--sar:env(safe-area-inset-right,0px);--sab:env(safe-area-inset-bottom,0px);--hud-top:calc(4.2vh + var(--sat))}
+  #hud{position:fixed;left:50%;top:var(--hud-top);transform:translateX(-50%);text-align:center;pointer-events:none;
        color:var(--c);text-shadow:0 0 10px var(--c);opacity:.68;transition:opacity .5s,color .6s;white-space:nowrap}
   #hud .t{font-weight:700;font-size:15px;letter-spacing:.82em;margin-right:-.82em}
   #hud .s{margin-top:7px;font-size:10px;letter-spacing:.38em;opacity:.88}
@@ -36,17 +46,21 @@
      Not at the bottom: on a desktop wallpaper the bottom edge is under the Windows taskbar. */
   .scene-chip{display:inline-flex;gap:2px}
   .scene-del{padding:5px 7px}
-  #cfg-btn{position:fixed;right:16px;top:14px;z-index:20;background:rgba(10,10,12,.72);color:var(--c);
+  #corner{position:fixed;right:calc(16px + var(--sar));top:calc(14px + var(--sat));z-index:20;display:flex;gap:6px;pointer-events:none}
+  #corner button{pointer-events:auto}
+  #cfg-btn,#fs-btn{background:rgba(10,10,12,.72);color:var(--c);
            border:1px solid color-mix(in srgb,var(--c) 45%,transparent);padding:6px 11px;font:11px/1 Consolas,monospace;
            letter-spacing:.18em;cursor:pointer;opacity:0;transition:opacity .25s,background .2s,border-color .2s;border-radius:3px}
-  body:hover #cfg-btn{opacity:var(--cfg-op,.38)}
-  #cfg-btn:focus-visible{opacity:1}
-  @media (hover:none){#cfg-btn{opacity:max(var(--cfg-op,.38),.3)}} /* touch screens have no hover */
-  #cfg-btn:hover,#cfg-btn.open{opacity:1!important;background:rgba(20,8,10,.92);border-color:var(--c);box-shadow:0 0 12px color-mix(in srgb,var(--c) 40%,transparent)}
-  #cfg-btn.hidden{display:none!important}
+  #fs-btn{padding:0 7px;display:flex;align-items:center}
+  #fs-btn svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.5}
+  body:hover #cfg-btn,body:hover #fs-btn{opacity:var(--cfg-op,.38)}
+  #cfg-btn:focus-visible,#fs-btn:focus-visible{opacity:1}
+  @media (hover:none){#cfg-btn,#fs-btn{opacity:max(var(--cfg-op,.38),.3)}} /* touch screens have no hover */
+  #cfg-btn:hover,#fs-btn:hover,#cfg-btn.open{opacity:1!important;background:rgba(20,8,10,.92);border-color:var(--c);box-shadow:0 0 12px color-mix(in srgb,var(--c) 40%,transparent)}
+  #cfg-btn.hidden,#fs-btn.hidden{display:none!important}
 
   /* Toast notification: below the title, clear of the clock and track line at the bottom (and of the taskbar) */
-  #toast{position:fixed;left:50%;top:calc(4.2vh + 66px);transform:translateX(-50%) translateY(-12px);z-index:40;pointer-events:none;
+  #toast{position:fixed;left:50%;top:calc(var(--hud-top) + 66px);transform:translateX(-50%) translateY(-12px);z-index:40;pointer-events:none;
          max-width:min(680px,90vw);text-align:center;white-space:normal;
          background:rgba(10,8,10,.9);border:1px solid var(--c);color:var(--c);padding:7px 14px;font-size:11px;
          letter-spacing:.18em;opacity:0;transition:opacity .25s,transform .25s;border-radius:3px;text-shadow:0 0 8px var(--c)}
@@ -154,7 +168,7 @@
   .ctrl select,.ctrl input[type=range]{background:#14141a;color:#eee;border:1px solid #2e2e38;padding:3px 6px;font:11px Consolas,monospace;border-radius:3px}
   /* Controls in the eye's color instead of the browser's light defaults; --c changes with the eye */
   #panel{color-scheme:dark}
-  .ctrl select{border-color:color-mix(in srgb,var(--c) 28%,#2e2e38)}
+  .ctrl select{border-color:color-mix(in srgb,var(--c) 28%,#2e2e38);padding-top:0;padding-bottom:0} /* Safari cuts the text with padding here */
   .ctrl select:focus{outline:none;border-color:var(--c)}
   .ctrl input[type=range]{appearance:none;height:24px;border:none;padding:0;background:transparent;cursor:pointer}
   .ctrl input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:color-mix(in srgb,var(--c) 32%,#24242c)}
@@ -185,9 +199,43 @@
     .lib-fav,.lib-add{width:30px;height:30px}
     .ctrl input[type=checkbox]{width:20px;height:20px}
     .rail{width:26px} .rail-btn{height:26px}
+    #cfg-btn{padding:11px 13px} #fs-btn{padding:0 11px} #fs-btn svg{width:13px;height:13px}
+    .p-tab{height:38px} .p-close{width:34px;height:34px}
   }
+  @media not all and (hover:none) and (pointer:coarse){.touch-only{display:none}}
+  /* iPhones zoom the whole page when a field with smaller text gets the focus */
+  @supports (-webkit-touch-callout:none){
+    #panel select,#panel textarea,#panel input[type=text],#panel input[type=search]{font-size:16px}
+    #panel select{height:34px}
+  }
+  /* Small screens: the title goes under the buttons (not in a small embedded preview, which has no buttons) */
+  @media (max-width:600px) and (min-height:361px){
+    :root{--hud-top:calc(max(4.2vh,62px) + var(--sat))}
+    #hud.h-r.v-t{top:var(--hud-top)}
+    #clock.v-t{top:var(--hud-top)}
+    #clock.v-t.stack{top:calc(var(--hud-top) + 78px)}
+    #media.v-t{top:calc(var(--hud-top) + 52px)}
+    #media.v-t.stack{top:calc(var(--hud-top) + 130px)}
+  }
+  /* Phones: the Studio opens as a sheet at the bottom (upright) or beside the picture (sideways). The picture moves into
+     the part that stays free, and two eyes also get smaller. scenePoint() undoes this for the pointer. */
+  @media (max-width:600px){
+    #panel{top:auto;left:0;width:auto;height:56vh;height:56dvh;border-left:0;border-top:1px solid color-mix(in srgb,var(--c) 35%,#222);
+           border-radius:10px 10px 0 0;transform:translateY(102%);box-shadow:0 -12px 40px rgba(0,0,0,.85)}
+    #panel.open{transform:none}
+    html.studio-open #c{transform:translateY(-22%)}
+    html.studio-open.stacked #c{transform:translateY(-21%) scale(.4)}
+    .p-body{padding-bottom:calc(28px + var(--sab))}
+  }
+  @media (min-width:601px) and (max-width:960px) and (max-height:600px){
+    html.studio-open #c{transform:translateX(-205px)}
+    html.studio-open.dual #c{transform:translateX(-205px) scale(.45)}
+    html.studio-open :is(#hud,#clock,#media,#toast):not(.h-l):not(.h-r){left:calc(50% - 205px);max-width:calc(100vw - 430px)}
+    .p-body{padding-bottom:calc(28px + var(--sab))}
+  }
+  #c{transition:transform .28s cubic-bezier(.22,1,.36,1)}
   @media (prefers-reduced-motion:reduce){
-    #panel,#panel.open,#toast,#cfg-btn,#hud,#clock,#media{transition:none}
+    #panel,#panel.open,#toast,#cfg-btn,#fs-btn,#hud,#clock,#media,#c{transition:none}
   }
   .host-note{padding:8px 16px;border-bottom:1px solid #222;background:rgba(40,28,6,.92);color:#e0b860;font-size:10px;line-height:1.5;letter-spacing:.04em}
   .host-note p{margin:0}.host-note p+p{margin-top:5px}
@@ -232,9 +280,12 @@
 <div id="hud"><div class="t" id="ht">SHARINGAN</div><div class="s" id="hs">ONE TOMOE</div><div class="d" id="hd"></div></div>
 <div id="clock" class="off"><div class="ct" id="clk-t">00:00:00</div><div class="cd" id="clk-d">MON &middot; 01 JAN</div></div>
 <div id="media" class="off"></div>
-<div id="err">WebGL2 is not available here.</div>
+<div id="err">This page draws with WebGL2, which is not available here. A newer browser version or its setting for hardware acceleration may help.</div>
 
-<button id="cfg-btn" title="Open the Studio settings panel (C)" aria-controls="panel" aria-expanded="false">[C] CONFIG</button>
+<div id="corner">
+  <button id="fs-btn" class="host-hide hidden" type="button" title="Full screen (F)" aria-label="Full screen"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 4V1h3M8 1h3v3M11 8v3H8M4 11H1V8"/></svg></button>
+  <button id="cfg-btn" title="Open the Studio settings panel (C)" aria-controls="panel" aria-expanded="false">[C] CONFIG</button>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <input id="file-in" type="file" accept=".json,application/json" style="display:none" aria-label="Import a config.json file">
 
@@ -505,13 +556,16 @@
         <span><b>J</b> jutsu</span><span><b>C</b> Studio</span>
         <span><b>T</b> theme</span><span><b>H</b> title</span>
         <span><b>G</b> glitch</span><span><b>P</b> 4K PNG</span>
-        <span><b>R</b> reload config.json</span>
+        <span><b>R</b> reload config.json</span><span class="host-hide"><b>F</b> full screen</span>
       </div>
+      <div class="hint keys touch-only"><span><b>Tap</b> next eye</span><span><b>Hold</b> jutsu</span></div>
       <div class="hint">
+        <p class="host-hide touch-only">For a phone or tablet: use Add to Home Screen in the browser's share or menu button. The page
+        then opens without the browser's bars, and also without a connection.</p>
         <p class="host-hide">In a browser you can drop a config.json file onto the page, or use Export config.json above and replace the file.</p>
         <p>Lively and Wallpaper Engine block downloads and the microphone, so snapshots, clips, the config.json export and the
         microphone are only in the browser and the standalone window. Wallpaper hosts may also block keyboard shortcuts.</p>
-        <p>Privacy: nothing is sent anywhere. Settings stay in this browser's storage on your PC; Reset Studio settings clears them.</p>
+        <p>Privacy: nothing is sent anywhere. Settings stay in this browser's storage on this device; Reset Studio settings clears them.</p>
       </div>
     </div>
 
@@ -12252,7 +12306,8 @@ function allocSceneTarget(){
 function updateEyeMetrics(){
   eye.x = Wd * (0.5 + (CFG.offsetX || 0) / 100);
   eye.y = Hd * (0.5 + (CFG.offsetY || 0) / 100);
-  const baseScale = Wd >= Hd ? Math.min(Hd * 0.5 * 0.92, Wd * 0.47 / 0.98) : Math.min(Wd * 0.5 / 0.86, Hd * 0.3);
+  // Half the width of an eye is 0.98 of its scale, so the whole eye fits on narrow screens too
+  const baseScale = Math.min(Hd * (Wd >= Hd ? 0.5 * 0.92 : 0.3), Wd * 0.47 / 0.98);
   eye.scale = baseScale * ((CFG.eyeScale || 100) / 100);
 }
 
@@ -12280,6 +12335,12 @@ function updatePairLayout(){
     PAIR.splitCol = clamp(Math.floor(cols * (0.5 + (CFG.offsetX || 0) / 100)), 1, Math.max(1, cols - 1));
     PAIR.splitRow = rows;
   }
+}
+// Two eyes need more room next to the open Studio on a phone (see the styles)
+function syncPairClasses(){
+  updatePairLayout();
+  document.documentElement.classList.toggle('dual', !!CFG.dualEye);
+  document.documentElement.classList.toggle('stacked', !!CFG.dualEye && PAIR.stacked);
 }
 // The eye whose half contains a point (px): 0 = left (upper), 1 = right (lower)
 function eyeSideAt(xd, yd){
@@ -12443,13 +12504,16 @@ function resolveParams(entry){
   };
 }
 
-// The [C] hint only where keys reach the page: Wallpaper Engine passes none, Lively only with its keyboard input on
+// The [C] hint only where keys reach the page: Wallpaper Engine passes none, Lively only with its keyboard input on, and
+// phones have none
+const touchQuery = matchMedia('(hover: none) and (pointer: coarse)');
+const touchOnly = () => touchQuery.matches;
 function updateCfgLabel(){
   const root = document.documentElement;
   root.classList.toggle('in-host', !!HOST_KIND);
   root.classList.toggle('host-we', HOST_KIND === 'we');
   root.classList.toggle('host-lively', HOST_KIND === 'lively');
-  const keys = KEYS_SEEN || !HOST_KIND;
+  const keys = KEYS_SEEN || !(HOST_KIND || touchOnly());
   root.classList.toggle('no-keys', !keys);
   const text = keys ? '[C] CONFIG' : 'CONFIG';
   if(cfgBtn.textContent !== text){ cfgBtn.textContent = text; cfgBtn.title = 'Open the Studio settings panel' + (keys ? ' (C)' : ''); }
@@ -12510,6 +12574,7 @@ function updateHud(){
   // Two different eyes: the names of both, each in the color of its eye
   const right = rightIsOwn() && CFG.secondEye !== entry.eye.id ? getRightEyeCached() : null;
   hud.classList.toggle('pair', !!right);
+  syncPairClasses();
   if(right){
     document.documentElement.style.setProperty('--c2', right.theme.css);
     setTitle(ht, entry.eye.title, right.entry.eye.title);
@@ -13810,6 +13875,7 @@ function setPanel(open){
   panel.inert = !panelOpen;
   cfgBtn.classList.toggle('open', panelOpen);
   cfgBtn.setAttribute('aria-expanded', String(panelOpen));
+  document.documentElement.classList.toggle('studio-open', panelOpen);
   if(panelOpen){
     renderPanel();
     if(!panel.contains(document.activeElement)) panel.focus({preventScroll: true}); // Tab continues inside the panel
@@ -14496,6 +14562,60 @@ async function loadExternalConfig(notify, playlistOnly, quiet){
   }
 }
 
+/* ---------------- Full screen and installed app (browser only) ---------------- */
+// Safari still has the names with webkit on some devices. On an iPhone a page cannot fill the screen; added to the home
+// screen it opens without the browser's bars.
+const fsBtn = document.getElementById('fs-btn');
+const fullscreenOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const canFullscreen = !isDeterministic && !isEmbed && !isScreensaver && !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+function toggleFullscreen(){
+  if(!canFullscreen) return;
+  const root = document.documentElement;
+  try {
+    const done = fullscreenOn() ? (document.exitFullscreen || document.webkitExitFullscreen).call(document)
+      : (root.requestFullscreen || root.webkitRequestFullscreen).call(root, {navigationUI: 'hide'});
+    if(done && done.catch) done.catch(() => toast('FULL SCREEN IS NOT AVAILABLE HERE'));
+  } catch(_){ toast('FULL SCREEN IS NOT AVAILABLE HERE'); }
+}
+// The display stays on in full screen and in the app opened from a phone's home screen. The browser takes the lock back
+// when the page is hidden, so it is asked for again when the page returns.
+const appQuery = matchMedia('(display-mode: fullscreen), (display-mode: standalone)');
+const wantAwake = () => !isDisposed && !HOST_KIND && !document.hidden && (fullscreenOn() || (touchOnly() && (appQuery.matches || navigator.standalone === true)));
+let wakeLock = null, wakeAsked = false;
+async function syncWakeLock(){
+  if(!navigator.wakeLock || isDeterministic || isEmbed || isScreensaver || wakeAsked) return;
+  if(wantAwake() && !wakeLock){
+    wakeAsked = true;
+    try {
+      const lock = await navigator.wakeLock.request('screen');
+      wakeLock = lock;
+      lock.addEventListener('release', () => { if(wakeLock === lock) wakeLock = null; });
+    } catch(_){ /* refused, for example at a low battery */ }
+    wakeAsked = false;
+  }
+  if(wakeLock && !wantAwake()){ const lock = wakeLock; wakeLock = null; lock.release().catch(() => {}); }
+}
+function onFullscreenChange(){
+  const on = fullscreenOn();
+  fsBtn.title = (on ? 'Leave full screen' : 'Full screen') + ' (F)';
+  fsBtn.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen');
+  syncWakeLock();
+}
+fsBtn.classList.toggle('hidden', !canFullscreen);
+fsBtn.onclick = (e) => { e.stopPropagation(); fsBtn.blur(); toggleFullscreen(); };
+document.addEventListener('fullscreenchange', onFullscreenChange);
+document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+syncWakeLock();
+// The published page can be installed and keeps a copy of itself for times without a connection (sw.js). Lively serves
+// its files from https://<name>.localhost and brings them along; ?app=1 turns this on for a local test server.
+const ownPage = window.parent === window && !isDeterministic && !isEmbed && !isScreensaver;
+if(ownPage && ((location.protocol === 'https:' && !/(^|\.)localhost$/.test(location.hostname)) || (location.protocol === 'http:' && qs.get('app') === '1'))){
+  const link = document.createElement('link');
+  link.rel = 'manifest'; link.href = 'manifest.webmanifest';
+  document.head.appendChild(link);
+  if(navigator.serviceWorker) addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+}
+
 /* ---------------- Input ---------------- */
 // Windows screen saver mode (?screensaver=1, opened by DojutsuStudio.scr)
 if(isScreensaver){
@@ -14509,8 +14629,14 @@ if(isScreensaver){
 let press = null;              // left button or finger held on the scene
 let pressCastAt = -1e9;
 const LONG_PRESS_MS = 450;
+// Where the pointer is in the picture (px of the drawing). On phones the open Studio moves the picture.
+function scenePoint(e){
+  if(!panelOpen) return [e.clientX * dpr, e.clientY * dpr];
+  const r = canvas.getBoundingClientRect();
+  return [(e.clientX - r.left) * Wd / r.width, (e.clientY - r.top) * Hd / r.height];
+}
 const setMouse = (e) => {
-  M.x = e.clientX * dpr; M.y = e.clientY * dpr; M.has = true; M.last = S.t;
+  [M.x, M.y] = scenePoint(e); M.has = true; M.last = S.t;
   if(S.asleep){ S.asleep = false; S.flash = 0.72; S.spinBoost = 4.2; shockEyes(0.85); playSfx('evolve'); }
   wakeLoop();
 };
@@ -14518,7 +14644,7 @@ addEventListener('pointermove', (e) => { setMouse(e); if(press && Math.hypot(e.c
 const endPress = () => { if(press){ clearTimeout(press.timer); press = null; } };
 addEventListener('pointerdown', (e) => {
   if(panelOpen && panel.contains(e.target)) return;
-  if(e.target === cfgBtn) return;
+  if(e.target.closest && e.target.closest('#corner')) return;
   setMouse(e);
   const isTouch = e.pointerType === 'touch';
   if(!isTouch && e.button !== 0) return;
@@ -14527,10 +14653,10 @@ addEventListener('pointerdown', (e) => {
   const hold = CFG.jutsuOn && CFG.jutsuHold;
   if(!isTouch && !hold){ click(M.x, M.y); return; }
   endPress();
-  const p = press = {x: e.clientX, y: e.clientY, t: performance.now(), moved: false, cast: false, touch: isTouch, timer: 0};
+  const p = press = {x: e.clientX, y: e.clientY, at: scenePoint(e), t: performance.now(), moved: false, cast: false, touch: isTouch, timer: 0};
   if(hold) p.timer = setTimeout(() => {
     if(press !== p || p.moved) return;
-    p.cast = true; pressCastAt = performance.now(); castJutsu(true, eyeSideAt(p.x * dpr, p.y * dpr));
+    p.cast = true; pressCastAt = performance.now(); castJutsu(true, eyeSideAt(...p.at));
   }, LONG_PRESS_MS);
 });
 // Capture phase: the panel stops pointerup from bubbling, and a press may end over it
@@ -14539,8 +14665,8 @@ addEventListener('pointerup', (e) => {
   if(!p) return;
   endPress();
   if(p.cast) return;
-  if(!p.touch) click(p.x * dpr, p.y * dpr);
-  else if(!p.moved && performance.now() - p.t < 350) click(e.clientX * dpr, e.clientY * dpr);
+  if(!p.touch) click(...p.at);
+  else if(!p.moved && performance.now() - p.t < 350) click(...scenePoint(e));
 }, true);
 addEventListener('pointercancel', endPress);
 // Right-click casts when its option is on. A long touch opens the menu as well: that press has already cast.
@@ -14549,7 +14675,7 @@ addEventListener('contextmenu', (e) => {
   const justHeld = performance.now() - pressCastAt < 1500;
   const rightClick = CFG.jutsuOn && CFG.jutsuEnabled;
   if(rightClick || justHeld) e.preventDefault();
-  if(rightClick && !justHeld) castJutsu(false, eyeSideAt(e.clientX * dpr, e.clientY * dpr));
+  if(rightClick && !justHeld) castJutsu(false, eyeSideAt(...scenePoint(e)));
 });
 const NON_TEXT_INPUTS = /^(checkbox|radio|range|color|button|submit|reset|file)$/i;
 const isTextEntry = (el) => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !NON_TEXT_INPUTS.test(el.type)));
@@ -14591,10 +14717,11 @@ addEventListener('keydown', (e) => {
   else if(k === 'g'){ S.glitchUntil = S.t + 1.9; S.glitchPeak = 1; S.spinBoost = 8.5; }
   else if(k === 'h'){ CFG.hud = !CFG.hud; updateHud(); saveLocal(); }
   else if(k === 'r'){ loadExternalConfig(true); }
+  else if(k === 'f' && !HOST_KIND){ toggleFullscreen(); }
   else if(k === ' '){ click(eye.x, eye.y); }
 });
 // A resize clears the canvas: draw one frame at once so a paused wallpaper doesn't stay black
-addEventListener('resize', () => { if(recRestore || isDisposed) return; resize(); if(!loopOn && gl && !gl.isContextLost()) render(); });
+addEventListener('resize', () => { if(recRestore || isDisposed) return; resize(); syncPairClasses(); if(!loopOn && gl && !gl.isContextLost()) render(); });
 // postMessage bridge for gallery.html: accepts only the embedding parent page from the same origin (or a null
 // origin when the studio itself runs from file://), and only allowlisted commands and properties.
 const ALLOWED_GALLERY_PROPS = new Set(['dualEye', 'atmosphere', 'jutsuEnabled', 'behavior', 'charset', 'mangaFilter']);
@@ -15235,6 +15362,7 @@ function setHostPaused(paused){
 }
 document.addEventListener('visibilitychange', () => {
   if(isDeterministic || isDisposed) return;
+  syncWakeLock();
   if(document.hidden){
     stopLoop();
     if(actx && actx.state === 'running'){ try { actx.suspend(); } catch(_){} }
@@ -15265,6 +15393,7 @@ function dispose(){
   EVENT_BUS.clear();
   warmQueue = []; warmActive = null;
   if(battery) battery.onchargingchange = null;
+  if(wakeLock){ wakeLock.release().catch(() => {}); wakeLock = null; }
   if(GPU.query && gl) gl.deleteQuery(GPU.query);
   GPU.query = null;
   if(gl && !gl.isContextLost()){
@@ -15622,6 +15751,7 @@ window.DOJUTSU = {
       },
     };
   },
+  _eyeBox: () => ({x: eye.x, y: eye.y, scale: eye.scale, mouse: [M.x, M.y]}),
   eyes: EYES, themes: THEMES, state: S, cfg: CFG,
 };
 window.SHARINGAN = window.DOJUTSU;
