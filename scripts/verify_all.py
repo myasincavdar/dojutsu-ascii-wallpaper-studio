@@ -540,6 +540,8 @@ def run_security_checks() -> list[str]:
                           (f"{secret}\r\nX-Header: 1", None), ("\u00fc" * 12, None), ("a" * 9000, None)):
             token_file.write_bytes(raw.encode("utf-8"))
             assert br.read_token(str(token_file)) == want, raw[:40]
+        token_file.write_bytes(f"{secret}\r\n".encode("utf-16"))   # > in Windows PowerShell 5.1
+        assert br.read_token(str(token_file)) == secret
         assert br.read_token(str(Path(td) / "none.txt")) is None and br.read_token(td) is None
         # Mistakes in the options end the program with a message that does not contain the token
         run = lambda *a: subprocess.run([sys.executable, str(RGB_DIR / "dojutsu_rgb_bridge.py"), "--port", "1", "--quiet", *a], capture_output=True, text=True, timeout=20)
@@ -1434,6 +1436,51 @@ def run_rgb_bridge_checks() -> list[str]:
                                                  and not rig.m.ha and "another-token-1" not in json.dumps(rig.st.health()))
         rig.close()
 
+    def trouble() -> None:
+        # A lamp that is slower than our time limit: one call per lamp and color, and the other half is not left out
+        calls: list[str] = []
+        ha = br.HomeAssistantBackend("http://127.0.0.1:1", RgbMocks.TOKEN, ["light.desk", "light.shelf"])
+
+        def call(path, obj=None, timeout=1.0):
+            if obj is None:
+                return b'{"state": "off", "attributes": {}}'
+            calls.append(obj.get("entity_id", ["scene"])[0])
+            if fails:
+                raise fails.pop()
+            if calls[-1] == "light.desk":
+                raise TimeoutError
+            return b"[]"
+        fails: list[Exception] = []
+        ha._call, ha.GAP_S = call, 0.0
+        for _ in range(4):
+            ha.update(tuple(RED), tuple(BLUE), {"main": RED, "rightMain": BLUE, "dual": True})
+        good["a slow lamp gets one call"] = calls == ["light.desk", "light.shelf"] and ha.connected
+        # The state of the lamps is not forgotten when giving it back fails
+        fails += [ConnectionError(), ConnectionError()]
+        ha.hand_back()
+        ha.update(tuple(GREEN), tuple(GREEN), {"main": GREEN})
+        calls.clear()
+        good["a failed hand-back is made up for"] = ha._saved["light.desk"]["state"] == "off" and (ha.hand_back(), calls, ha._saved)[1:] == (["scene"], {})
+        # /health answers while OpenRGB is busy
+        rig = Rig()
+        with rig.st.openrgb._lock:
+            asked = threading.Thread(target=rig.st.health, daemon=True)
+            asked.start(); asked.join(2.0)
+            good["/health does not wait for OpenRGB"] = not asked.is_alive()
+        rig.close()
+        # OpenRGB finds devices while the bridge reads them: the list is read again from the start
+        orgb = br.OpenRGBBackend()
+        answers = [(40, struct.pack("<I", 3)), (0, struct.pack("<I", 2)), (1, b"one"), (100, b""), (1, b"two"), (0, struct.pack("<I", 2)), (1, b"new one"), (1, b"new two")]
+        orgb._send_pkt = lambda *a: None
+        orgb._recv_pkt = lambda: (0, *answers.pop(0))
+        orgb._parse_controller = lambda idx, data: {"index": idx, "name": data.decode(), "leds": 1}
+        server = socket.create_server(("127.0.0.1", 0))
+        try:
+            orgb.port = server.getsockname()[1]
+            good["OpenRGB list changes during the start"] = orgb.connect() and orgb.device_names() == ["new one", "new two"]
+        finally:
+            orgb._drop(); server.close()
+
     def colors() -> None:
         # Flashes, brightness and the colors of a sleeping pair
         lum = lambda c: sum(w * ((v / 255 / 12.92) if v / 255 <= 0.04045 else ((v / 255 + 0.055) / 1.055) ** 2.4) for w, v in zip((0.2126, 0.7152, 0.0722), c))
@@ -1506,6 +1553,8 @@ def run_rgb_bridge_checks() -> list[str]:
         # Start with Windows: full paths in quotes, the windowless Python, other options kept
         cmd = br.autostart_command(r"C:\My Apps\py\python.exe", r"C:\My Apps\dojutsu_rgb_bridge.py", ["--backend", "auto", "--preview", "--autostart", "on", "--wled", "http://192.168.1.50"], lambda p: True)
         good["autostart command"] = os.name != "nt" or cmd == r'"C:\My Apps\py\pythonw.exe" "C:\My Apps\dojutsu_rgb_bridge.py" --quiet --backend auto --wled http://192.168.1.50'
+        cmd = br.autostart_command("python", "bridge.py", ["--ha-token-file", "a.txt", "--hyperion-token-file=b.txt"], lambda p: False)
+        good["autostart: full paths of token files"] = os.path.abspath("a.txt") in cmd and "--hyperion-token-file=" + os.path.abspath("b.txt") in cmd
         script = (RGB_DIR / "start-rgb-bridge.sh").read_bytes()
         good["the start file for Linux"] = script.startswith(b"#!/bin/sh\n") and b"\r" not in script and b"dojutsu_rgb_bridge.py" in script
 
@@ -1524,7 +1573,7 @@ def run_rgb_bridge_checks() -> list[str]:
             if first.poll() is None:
                 first.kill()
 
-    groups = (late_start, soon_again, openrgb_later, hand_back, razer, openrazer, hyperion, home_assistant, colors, page)
+    groups = (late_start, soon_again, openrgb_later, hand_back, razer, openrazer, hyperion, home_assistant, trouble, colors, page)
     with concurrent.futures.ThreadPoolExecutor(len(groups)) as pool:
         for done in [pool.submit(g) for g in groups]:
             done.result()
@@ -2580,6 +2629,10 @@ def run_runtime_checks() -> list[str]:
                 assert lost.evaluate("() => window.__old === true"), "A hidden page was loaded again"
                 lost.evaluate(hide, False)
                 lost.wait_for_function(back, timeout=15000 * SLOW)
+                lost.wait_for_timeout(2600); lost.evaluate("() => window.DOJUTSU._setPaused(true)"); lost.evaluate(lose); lost.wait_for_timeout(900 * SLOW)
+                assert lost.evaluate("() => window.__old === true"), "A page the host has paused was loaded again"
+                lost.evaluate("() => window.DOJUTSU._setPaused(false)")
+                lost.wait_for_function(back, timeout=15000 * SLOW)
             lctx.close()
             # 2) Two instances sharing storage keep each other's changes
             ip.evaluate("() => { localStorage.clear(); }")
@@ -2654,6 +2707,7 @@ def run_runtime_checks() -> list[str]:
             }""")
             assert all(panel_state.values()), f"Panel accessibility state wrong: {panel_state}"
             ictx.close()
+            check_everyday_use(browser, studio_url)
             # 5) Frame pacing on a simulated 144 Hz display (timers and animation frames on a virtual clock)
             pctx = browser.new_context(viewport={"width": 320, "height": 180})
             pctx.add_init_script(FAKE_CLOCK)
@@ -3640,6 +3694,113 @@ ENGINE_HELPERS = """() => {
 
 class LostContext(AssertionError):
     """The graphics driver took the WebGL context away, as it does on a busy computer"""
+
+
+def check_everyday_use(browser, url: str) -> None:
+    """Links, scenes, reset, import, keys, a clip and window sizes, the way visitors use them."""
+    ready = "() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)"
+    stored = "() => (JSON.parse(localStorage.getItem('dojutsu_studio_v1') || 'null') || {}).cfg || {}"
+    eye = "() => window.DOJUTSU.state.curEntry.eye.id"
+    ctx = browser.new_context(viewport={"width": 960, "height": 540}, accept_downloads=True)
+    errors: list[str] = []
+
+    def go(page, query: str = "", address: str = url):
+        page.goto(address + query, wait_until="domcontentloaded")
+        page.wait_for_function(ready)
+        page.wait_for_function("() => !window.DOJUTSU._stats().configLoading", timeout=10000 * SLOW)
+        return page
+
+    p = ctx.new_page()
+    p.on("pageerror", lambda e: errors.append(str(e)))
+    go(p, "?manual=1")
+    mine = {"glow": 33, "density": 16, "atmosphere": "bloodmoon", "dayNightMode": True, "dayStartHour": 0, "nightStartHour": 0, "dayEye": "byakugan", "playlist": ["rinnegan", "gojo-six-eyes", "kurama"]}
+    p.evaluate("(cfg) => localStorage.setItem('dojutsu_studio_v1', JSON.stringify({schemaVersion: 3, idx: 1, cfg}))", mine)
+    # A link shows its eye also with the visitor's Day/Night schedule on, and neither that nor a click saves the link's look
+    go(p, "?eye=geass&jutsu=1&dual=0&atmo=rain")
+    assert p.evaluate(eye) == "geass", f"A link opened {p.evaluate(eye)} because of the Day/Night schedule"
+    p.mouse.click(480, 270)
+    p.wait_for_timeout(500 * SLOW)
+    kept = p.evaluate(stored)
+    assert p.evaluate(eye) in mine["playlist"], "A click after a link does not go on with the playlist"
+    assert kept["atmosphere"] == "bloodmoon" and kept["glow"] == 33 and not kept.get("jutsuEnabled"), f"A click on a linked page saved its look: {kept}"
+    p.evaluate("() => { const r = document.getElementById('rng-dens'); r.value = 14; r.dispatchEvent(new Event('input')); }")
+    p.wait_for_timeout(500 * SLOW)
+    kept = p.evaluate(stored)
+    assert kept["density"] == 14 and kept["atmosphere"] == "rain", f"A change in the Studio did not save the linked look: {kept}"
+    # The eye of a scene that the playlist does not have: it stays after a restart, and the next click goes on with the playlist
+    p.evaluate("() => { DOJUTSU.applyConfig({dayNightMode: false}); DOJUTSU.applyScene('Night Itachi'); }")
+    p.wait_for_timeout(500 * SLOW)
+    go(p)
+    assert p.evaluate(eye) == "itachi-ms", f"The eye of a scene is gone after a restart: {p.evaluate(eye)}"
+    p.mouse.click(480, 270)
+    assert p.evaluate(eye) in mine["playlist"], "A click after a scene does not go on with the playlist"
+    # R loads the shipped config.json again, which has no favorites, combos and scenes: the user's own stay
+    p.evaluate("() => DOJUTSU.applyConfig({favorites: ['kurama'], dualPairs: [['kurama', 'rinnegan']], customScenes: {Desk: {eye: 'kurama', glow: 30}}})")
+    p.keyboard.press("r")
+    p.wait_for_function("() => DOJUTSU.cfg.playlist.length > 40 && !DOJUTSU._stats().configLoading", timeout=10000 * SLOW)
+    own = p.evaluate("() => [DOJUTSU.cfg.favorites.length, DOJUTSU.cfg.dualPairs.length, Object.keys(DOJUTSU.cfg.customScenes).length]")
+    assert own == [1, 1, 1], f"R deleted favorites, combos or scenes: {own}"
+    # Import: a JSON file without settings changes nothing
+    before = p.evaluate("() => JSON.stringify([DOJUTSU.state.curEntry.eye.id, DOJUTSU.cfg.glow])")
+    for text in ("null", "5", "[1, 2]", '{"name": "x"}', "{"):
+        p.set_input_files("#file-in", {"name": "other.json", "mimeType": "application/json", "buffer": text.encode()})
+        p.wait_for_function("() => /NO SETTINGS|INVALID/.test(document.getElementById('toast').textContent)", timeout=5000 * SLOW)
+        assert p.evaluate("() => JSON.stringify([DOJUTSU.state.curEntry.eye.id, DOJUTSU.cfg.glow])") == before, f"Import accepted {text}"
+        p.evaluate("() => { document.getElementById('toast').textContent = ''; }")
+    p.set_input_files("#file-in", {"name": "mine.json", "mimeType": "application/json", "buffer": b'{"glow": 41}'})
+    p.wait_for_function("() => Math.round(DOJUTSU.cfg.glow * 100) === 41", timeout=5000 * SLOW)
+    # A letter typed in a list of the Studio chooses an entry; it is not a shortcut
+    p.evaluate("() => { DOJUTSU.openConfig(true); [...document.querySelectorAll('.p-tab')].find(b => b.textContent === 'LOOK').click(); document.getElementById('sel-charset').focus(); }")
+    assert p.evaluate("() => document.activeElement.id") == "sel-charset"
+    p.keyboard.press("c")
+    assert p.evaluate("() => document.getElementById('panel').classList.contains('open')"), "Typing c in a list closed the Studio"
+    p.keyboard.press("Escape")
+    # A key wakes a sleeping eye
+    p.evaluate("() => { document.activeElement.blur(); DOJUTSU.applyConfig({sleepMode: true, sleepSeconds: 10}); DOJUTSU.state.asleep = true; }")
+    p.keyboard.press("j")
+    p.wait_for_timeout(120)
+    assert p.evaluate("() => !DOJUTSU.state.asleep && DOJUTSU.state.jutsuType > 0"), "J does not wake a sleeping eye"
+    # A change is stored at once when the page is hidden
+    now = p.evaluate("""() => { DOJUTSU.prop('glow', 77); Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
+      document.dispatchEvent(new Event('visibilitychange')); return JSON.parse(localStorage.getItem('dojutsu_studio_v1')).cfg.glow; }""")
+    assert now == 77, f"A change just before the page was hidden is not stored: {now}"
+    # A reset stays a reset although another open page saves something afterwards
+    go(p); p2 = go(ctx.new_page())
+    p.evaluate("() => DOJUTSU.resetDefaults()")
+    p2.wait_for_timeout(200 * SLOW)
+    p2.mouse.click(480, 270)
+    p2.wait_for_function("() => localStorage.getItem('dojutsu_studio_v1') !== null", timeout=5000 * SLOW)
+    kept = p.evaluate(stored)
+    assert kept["glow"] == 65 and kept["density"] == 12 and not kept["favorites"], f"A second page brought the settings back after a reset: {kept}"
+    p2.close()
+    # The window changes during a 9:16 clip: the clip keeps its size, and the picture fits the new window afterwards
+    size = "() => { const c = document.getElementById('c'); return [c.width, c.height]; }"
+    go(p, "?eye=kurama")
+    p.evaluate("() => document.getElementById('btn-recm').click()")
+    p.wait_for_timeout(400 * SLOW)
+    if p.evaluate(size) == [1080, 1920]:
+        p.set_viewport_size({"width": 700, "height": 450})
+        p.evaluate("() => DOJUTSU.prop('density', 18)")
+        p.wait_for_timeout(200)
+        assert p.evaluate(size) == [1080, 1920], f"The size of a clip changed while it was recorded: {p.evaluate(size)}"
+        p.evaluate("() => document.getElementById('btn-recm').click()")
+        p.wait_for_function("() => document.getElementById('btn-recm').textContent.startsWith('6s')", timeout=15000 * SLOW)
+        assert p.evaluate(size) == [700, 450], f"The picture does not fit the window after a clip: {p.evaluate(size)}"
+    # The long title of two eyes stays clear of the buttons
+    p.evaluate("() => { DOJUTSU.applyConfig({dualEye: true, secondEye: 'rinne-sharingan'}); DOJUTSU.setEye('sasuke-rinnegan', true); }")
+    for width in (610, 700, 860, 1000, 1200):
+        p.set_viewport_size({"width": width, "height": 450})
+        clear = p.evaluate("""() => { const r = document.createRange(), c = document.getElementById('corner').getBoundingClientRect(); r.selectNodeContents(document.getElementById('hud'));
+          const h = r.getBoundingClientRect(); return h.right <= c.left || h.top >= c.bottom; }""")
+        assert clear, f"The title lies under the buttons at {width} px"
+    # The address of the Android app is no address for others, and its Studio offers no exports
+    go(p, "?app=1&eye=kurama", url.replace("127.0.0.1", "dojutsu.localhost"))
+    app = p.evaluate("""() => { DOJUTSU.openConfig(true); document.getElementById('btn-share').click();
+      [...document.querySelectorAll('.p-tab')].find(b => b.textContent === 'MORE').click(); const shown = id => document.getElementById(id).getClientRects().length > 0;
+      return [document.getElementById('share-url').value, shown('btn-export'), shown('btn-import'), shown('btn-mic'), shown('btn-reset')]; }""")
+    assert app[0].startswith("https://myasincavdar.github.io/") and app[1:] == [False, False, False, True], f"Studio of the Android app: {app}"
+    ctx.close()
+    assert not errors, f"Page errors in everyday use: {errors}"
 
 
 def check_engine(name: str, part: str, url: str, jutsu_ids: list[int]) -> str:

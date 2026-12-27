@@ -91,7 +91,7 @@ if hasattr(urllib.request, "HTTPSHandler"):
 
 def http_call(url: str, method: str, body: bytes | None = None, timeout: float = 0.35, limit: int = 65536,
               host: str | None = None, auth: str | None = None) -> bytes:
-    """One small JSON request with a hard overall deadline and a bounded reply."""
+    """One small JSON request with a bounded reply. The timeout counts for every read, and the body has a deadline of its own."""
     headers = {"Content-Type": "application/json"} if body is not None else {}
     if host:
         headers["Host"] = host
@@ -110,6 +110,27 @@ def http_call(url: str, method: str, body: bytes | None = None, timeout: float =
                 break
             out.extend(chunk)
         return bytes(out)
+
+
+def slow_answer(exc: Exception) -> bool:
+    """True if a device took the request but did not answer in time. A connection that timed out is a URLError instead."""
+    return isinstance(exc, (TimeoutError, socket.timeout))
+
+
+def hand_back_state(call: Callable[[], Any]) -> bool:
+    """Runs the request that gives a device its own state back, once more after a short break if it failed at once."""
+    for attempt in range(2):
+        start = time.monotonic()
+        try:
+            call()
+            return True
+        except Exception as exc:
+            if slow_answer(exc):
+                return True
+            if attempt or time.monotonic() - start > 1.0:
+                return False
+            time.sleep(0.5)
+    return False
 
 
 def via_ipv4_loopback(url: str) -> tuple[str, str | None]:
@@ -151,16 +172,21 @@ def device_url(text: str) -> str | None:
 def read_token(path: str) -> str | None:
     """The token in a text file, or None. There is no option for the token itself, because every program of the user can
     see the options of a running program. A relative path may start at the folder of this script, too."""
-    for folder in ("", os.path.dirname(os.path.abspath(__file__))):
-        try:
-            with open(os.path.join(folder, path), "rb") as f:
-                text = f.read(8193).decode("utf-8-sig").strip()
-        except OSError:
-            continue
-        except ValueError:
-            return None
-        return text if re.fullmatch(r"[\x21-\x7e]{8,8192}", text) else None
-    return None
+    try:
+        with open(token_path(path), "rb") as f:
+            raw = f.read(16387)
+        # Windows PowerShell 5.1 writes UTF-16 with >
+        text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig").strip()
+    except (OSError, ValueError):
+        return None
+    return text if re.fullmatch(r"[\x21-\x7e]{8,8192}", text) else None
+
+
+def token_path(path: str) -> str:
+    """The full path of a token file, looked for in the current folder and then in the folder of this script."""
+    full = os.path.abspath(path)
+    beside = os.path.join(os.path.dirname(os.path.abspath(__file__)), path)
+    return beside if not os.path.isfile(full) and os.path.isfile(beside) else full
 
 
 # ---------------- Colors and effects ----------------
@@ -496,6 +522,37 @@ class OpenRGBBackend(Backend):
             start += lcount
         return bytes(sides)
 
+    def _answer(self, wanted: int) -> bytes | None:
+        """The answer to a request, or None if the device list changed before it came: what was read so far is then wrong."""
+        while True:
+            _, pkt_id, data = self._recv_pkt()
+            if pkt_id == self.PKT_DEVICE_LIST_UPDATED:
+                return None
+            if pkt_id == wanted:
+                return data
+
+    def _read_devices(self) -> list[dict[str, Any]] | None:
+        self._send_pkt(0, self.PKT_REQ_CONTROLLER_COUNT)
+        cdata = self._answer(self.PKT_REQ_CONTROLLER_COUNT)
+        if cdata is None:
+            return None
+        (count,) = struct.unpack("<I", cdata[:4])
+        devices: list[dict[str, Any]] = []
+        for idx in range(min(count, self.MAX_DEVICES)):
+            self._send_pkt(idx, self.PKT_REQ_CONTROLLER_DATA, struct.pack("<I", self.proto_ver) if self.proto_ver >= 1 else b"")
+            ddata = self._answer(self.PKT_REQ_CONTROLLER_DATA)
+            if ddata is None:
+                return None
+            try:
+                info = self._parse_controller(idx, ddata)
+            except Exception:
+                info = {"index": idx, "name": f"OpenRGB Device {idx}", "leds": 1, "sides": b"\x00"}
+            twins = sum(1 for d in devices if d.get("key", ())[:3] == info.get("key"))
+            if info.get("key"):
+                info["key"] = (*info["key"], twins)   # two equal devices without a serial number
+            devices.append(info)
+        return devices
+
     def connect(self, force: bool = False) -> bool:
         with self._lock:
             if self.sock and not force:
@@ -511,31 +568,19 @@ class OpenRGBBackend(Backend):
                 # Negotiate protocol version (try v3, fallback to v0 if older)
                 try:
                     self._send_pkt(0, self.PKT_REQ_PROTOCOL_VERSION, struct.pack("<I", 3))
-                    _, pid, pdata = self._recv_pkt()
-                    if pid == self.PKT_REQ_PROTOCOL_VERSION and len(pdata) >= 4:
+                    pid, pdata = -1, b""
+                    while pid != self.PKT_REQ_PROTOCOL_VERSION:
+                        _, pid, pdata = self._recv_pkt()
+                    if len(pdata) >= 4:
                         self.proto_ver = min(3, struct.unpack("<I", pdata[:4])[0])
                 except Exception:
                     self.proto_ver = 0
 
                 self._send_pkt(0, self.PKT_SET_CLIENT_NAME, b"Dojutsu ASCII Wallpaper Studio\x00")
-                self._send_pkt(0, self.PKT_REQ_CONTROLLER_COUNT)
-                _, _, cdata = self._recv_pkt()
-                (count,) = struct.unpack("<I", cdata[:4])
-                count = min(count, self.MAX_DEVICES)
-
-                self.devices = []
-                for idx in range(count):
-                    req = struct.pack("<I", self.proto_ver) if self.proto_ver >= 1 else b""
-                    self._send_pkt(idx, self.PKT_REQ_CONTROLLER_DATA, req)
-                    _, _, ddata = self._recv_pkt()
-                    try:
-                        info = self._parse_controller(idx, ddata)
-                    except Exception:
-                        info = {"index": idx, "name": f"OpenRGB Device {idx}", "leds": 1, "sides": b"\x00"}
-                    twins = sum(1 for d in self.devices if d.get("key", ())[:3] == info.get("key"))
-                    if info.get("key"):
-                        info["key"] = (*info["key"], twins)   # two equal devices without a serial number
-                    self.devices.append(info)
+                devices = None
+                while devices is None:   # until CONNECT_DEADLINE_S
+                    devices = self._read_devices()
+                self.devices = devices
                 self._held, self._last = False, None
                 return True
             except Exception:
@@ -566,11 +611,22 @@ class OpenRGBBackend(Backend):
                             self._send_pkt(dev["index"], self.PKT_UPDATE_MODE, mode)
                         if leds:
                             self._send_pkt(dev["index"], self.PKT_UPDATE_LEDS, leds)
+                    self._finish()
                 except Exception:
                     pass
             self._saved.clear()
             self._held, self._last = False, None
             self._drop()   # the next color connects again and reads what the devices show then
+
+    def _finish(self) -> None:
+        """Lets the server read everything before the connection ends. Closing it with an unread message from the server
+        (a changed device list) would reset it, and the last packets could get lost."""
+        assert self.sock is not None
+        self.sock.shutdown(socket.SHUT_WR)
+        self.sock.settimeout(0.3)
+        end = time.monotonic() + 0.5
+        while time.monotonic() < end and self.sock.recv(65536):
+            pass
 
     def _drop(self) -> None:
         if self.sock:
@@ -584,8 +640,7 @@ class OpenRGBBackend(Backend):
         self.release()
 
     def device_names(self) -> list[str]:
-        with self._lock:
-            return [d["name"] for d in self.devices] if self.sock else []
+        return [d["name"] for d in self.devices] if self.sock else []   # without the lock: a handshake holds it for seconds
 
     def _device_list_changed(self) -> bool:
         """Reads packets the server sent on its own; True if the device list changed (LED counts or indexes moved)."""
@@ -1198,24 +1253,29 @@ class WLEDBackend(Backend):
 
     def _post(self, obj: dict[str, Any]) -> bool:
         try:
-            http_call(self.url, "POST", json.dumps(obj).encode("utf-8"))
+            http_call(self.url, "POST", json.dumps(obj).encode("utf-8"), timeout=1.0)
             return True
         except Exception:
             return False
 
     def release(self) -> None:
-        old, self._saved, self._last = self._saved, None, None
+        old, self._last = self._saved, None
         if old is None:
             return
         self._up = False   # the state is read again before the next color
+        body = json.dumps(self._own_state(old)).encode("utf-8")
+        if hand_back_state(lambda: http_call(self.url, "POST", body, timeout=1.0)):
+            self._saved = None   # otherwise it still shows our colors, and the next release() tries again
+
+    @staticmethod
+    def _own_state(old: dict[str, Any]) -> dict[str, Any]:
         preset, seg = old.get("ps"), old.get("seg")
         if old.get("on") and isinstance(preset, int) and preset > 0:
-            self._post({"ps": preset})
-            return
+            return {"ps": preset}
         back: dict[str, Any] = {"on": bool(old.get("on")), "tt": 2}
         if isinstance(seg, list) and seg and isinstance(seg[0], dict) and "col" in seg[0]:
             back["seg"] = [{"id": seg[0].get("id", 0), "col": seg[0]["col"]}]
-        self._post(back)
+        return back
 
 
 class JsonServiceBackend(Backend):
@@ -1379,26 +1439,25 @@ class HomeAssistantBackend(JsonServiceBackend):
         if list(steady) == self._last or now - self._last_at < self.GAP_S:
             return True
         self._last_at = now
-        try:
-            for side, lights in enumerate(self._sides):
-                color, level = steady[side], max(steady[side])
-                if lights and color != self._last[side]:
+        for side, lights in enumerate(self._sides):
+            color, level = steady[side], max(steady[side])
+            if lights and color != self._last[side]:
+                try:
                     self._call("/api/services/light/turn_on", {
                         "entity_id": lights, "brightness": max(1, level), "transition": 1,
                         "rgb_color": [round(v * 255 / level) for v in color] if level else [255, 255, 255]}, timeout=3.0)
-                self._last[side] = color
-        except Exception as exc:
-            self._failed(exc)
-            return False
+                except Exception as exc:
+                    # It answers when the lamps are done, and finishes a slow lamp after our time is over
+                    if not slow_answer(exc):
+                        self._failed(exc)
+                        return False
+            self._last[side] = color
         return True
 
     def release(self) -> None:
-        saved, self._saved, self._up = self._saved, {}, False
-        if saved:
-            try:
-                self._call("/api/services/scene/apply", {"entities": saved, "transition": 1}, timeout=3.0)
-            except Exception:
-                pass
+        saved, self._up = self._saved, False
+        if saved and hand_back_state(lambda: self._call("/api/services/scene/apply", {"entities": saved, "transition": 1}, timeout=3.0)):
+            self._saved = {}   # otherwise the lamps still show our colors, and the next release() tries again
 
 
 class DeviceWorker:
@@ -1637,11 +1696,12 @@ class RGBBridgeState:
         return False
 
     def health(self) -> dict[str, Any]:
+        devices = [name for b in (self.openrgb, self.openrazer) if b for name in b.device_names()]
         with self._lock:
             return {
                 "ok": True,
                 "backend": self.backend_name,
-                "devices": [name for b in (self.openrgb, self.openrazer) if b for name in b.device_names()],
+                "devices": devices,
                 "problems": self._problems(),
                 "packets": self.packets,
                 "droppedStale": self.dropped_stale,
@@ -1880,6 +1940,59 @@ def on_console_close(cleanup: Any) -> Any:
     return None
 
 
+def on_session_end(cleanup: Callable[[], None]) -> None:
+    """Windows: runs cleanup at sign-out and shutdown. The autostart bridge has no console, and Windows doesn't send these
+    console events to a program that has loaded user32.dll; every program with a window gets a message, so this makes a
+    window that is never shown."""
+    if os.name != "nt":
+        return
+
+    def run() -> None:
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+            proc_type = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+
+            class WindowClass(ctypes.Structure):
+                _fields_ = [("style", wintypes.UINT), ("proc", proc_type), ("cls_extra", ctypes.c_int), ("wnd_extra", ctypes.c_int),
+                            ("instance", wintypes.HINSTANCE), ("icon", wintypes.HANDLE), ("cursor", wintypes.HANDLE),
+                            ("background", wintypes.HANDLE), ("menu", wintypes.LPCWSTR), ("name", wintypes.LPCWSTR)]
+
+            user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            user32.DefWindowProcW.restype = ctypes.c_ssize_t
+            user32.RegisterClassW.argtypes = [ctypes.POINTER(WindowClass)]
+            user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, *[ctypes.c_int] * 4,
+                                               wintypes.HWND, wintypes.HANDLE, wintypes.HINSTANCE, wintypes.LPVOID]
+            user32.CreateWindowExW.restype = wintypes.HWND
+            user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+            user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            kernel32.GetModuleHandleW.argtypes, kernel32.GetModuleHandleW.restype = [wintypes.LPCWSTR], wintypes.HMODULE
+
+            @proc_type
+            def proc(hwnd: Any, msg: int, wparam: int, lparam: int) -> int:
+                if msg == 0x0016 and wparam:   # WM_ENDSESSION: Windows ends the program after this returns
+                    try:
+                        cleanup()
+                    except Exception:
+                        pass
+                    return 0
+                return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+            instance = kernel32.GetModuleHandleW(None)
+            cls = WindowClass(proc=proc, instance=instance, name="DojutsuRGBBridge")
+            if user32.RegisterClassW(ctypes.byref(cls)) and user32.CreateWindowExW(
+                    0, cls.name, cls.name, 0, 0, 0, 0, 0, None, None, instance, None):
+                msg = wintypes.MSG()
+                while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                    user32.DispatchMessageW(ctypes.byref(msg))
+        except Exception:
+            pass
+
+    threading.Thread(target=run, name="dojutsu-rgb-session", daemon=True).start()
+
+
 def enable_ansi_console() -> None:
     """Turn on ANSI/VT colors in the classic Windows console (Windows Terminal already supports them)."""
     if os.name != "nt":
@@ -1898,10 +2011,12 @@ def enable_ansi_console() -> None:
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"   # of the current user; no administrator rights needed
 RUN_NAME = "DojutsuRGBBridge"
+TOKEN_FILES = ("--hyperion-token-file", "--ha-token-file")
 
 
 def autostart_command(python: str, script: str, argv: list[str], exists: Callable[[str], bool] = os.path.exists) -> str:
-    """The command Windows runs at logon: the windowless Python next to this one, this script and its other options."""
+    """The command Windows runs at logon: the windowless Python next to this one, this script and its other options. Windows
+    starts it in another folder, so the token files get their full path."""
     windowless = os.path.join(os.path.dirname(python), "pythonw.exe")
     keep, skip = [], False
     for arg in argv:
@@ -1909,6 +2024,11 @@ def autostart_command(python: str, script: str, argv: list[str], exists: Callabl
             skip = False
         elif arg == "--autostart":
             skip = True
+        elif keep and keep[-1] in TOKEN_FILES:
+            keep.append(token_path(arg))
+        elif arg.startswith(tuple(f"{x}=" for x in TOKEN_FILES)):
+            name, _, path = arg.partition("=")
+            keep.append(f"{name}={token_path(path)}")
         else:
             keep.append(arg)
     quoted = [f'"{p}"' for p in (windowless if exists(windowless) else python, script)]
@@ -1973,7 +2093,7 @@ def set_autostart(on: bool, port: int) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Dojutsu Studio Local RGB Keyboard/LED Bridge")
+    ap = argparse.ArgumentParser(description="Dojutsu Studio Local RGB Keyboard/LED Bridge", allow_abbrev=False)
     ap.add_argument("--port", type=int, default=17420, help="Local HTTP bridge port (default: 17420)")
     ap.add_argument("--backend", choices=["auto", "openrgb", "razer", "steelseries", "openrazer", "preview"], default="auto",
                     help="auto (default): OpenRGB if its SDK server is running, otherwise Razer Chroma (Synapse), "
@@ -2059,6 +2179,7 @@ def main() -> int:
         print(f"[DOJUTSU RGB] {msg}", file=sys.stderr)
         return 2
     close_hook = on_console_close(state.close)   # kept referenced while the server runs
+    on_session_end(state.close)
     stop_on_signals(quit_later)
 
     if not args.quiet:

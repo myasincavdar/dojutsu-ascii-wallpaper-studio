@@ -268,6 +268,8 @@
      both sit in the same corner they stack: the clock under the title at the top, the title above the clock at the bottom. */
   #hud.h-l,#clock.h-l,#media.h-l{left:3vw;right:auto;transform:none;text-align:left}
   #hud.h-r,#clock.h-r,#media.h-r{left:auto;right:3vw;transform:none;text-align:right}
+  /* The long title of two eyes would reach under the buttons in a window of medium width */
+  @media (min-width:601px) and (max-width:1010px) and (min-height:361px){#hud.pair.v-t{top:max(var(--hud-top),54px)}}
   #hud.h-r.v-t{top:max(4.2vh,54px)}
   #hud.v-b{top:auto;bottom:max(5.6vh,86px)}
   #hud.v-b.stack{bottom:calc(max(5.6vh,86px) + 66px)}
@@ -281,7 +283,7 @@
   html.oled #media:not(.off){opacity:.4}
   /* Downloads, the file export and the microphone don't work inside Lively and Wallpaper Engine */
   html.in-host .host-hide{display:none}
-  html.host-we .we-hide{display:none}                       /* Wallpaper Engine: no file picker, no right-click */
+  html:is(.host-we,.in-app) .we-hide{display:none}                       /* Wallpaper Engine: no file picker, no right-click */
   html:not(.host-lively) .lively-only{display:none}         /* data only Lively sends (track, album art, CPU / GPU) */
   html.no-keys .keys-only{display:none}                     /* the keyboard doesn't reach the page */
 </style>
@@ -11457,6 +11459,8 @@ const isEmbed = qs.get('embed') === '1';
 const isScreensaver = qs.get('screensaver') === '1';
 // ?wallpaper=1 (Android app, behind the home screen): only the picture, without title, buttons and messages
 const isWallpaper = qs.get('wallpaper') === '1';
+// ?app=1: the Studio of the Android app. Its web view has no downloads, file picker and microphone, so they are not offered.
+const isApp = qs.get('app') === '1';
 document.documentElement.classList.toggle('wallpaper', isWallpaper);
 const noPersist = isDeterministic || isEmbed;
 const readOnlyStore = noPersist || isScreensaver;
@@ -11665,8 +11669,11 @@ let saveBase = null;      // JSON of each field as this instance last loaded or 
 let saveFallback = {};    // value to store for an unchanged field when the storage has none
 let urlSessionOnly = false;
 let saveFailed = false;
+// Which eye is shown. Clicks, Auto-evolve and the Day/Night schedule change it too, so on a page opened with a link these
+// fields alone are not a change of the settings.
+const EYE_FIELDS = new Set(['idx', 'lock', 'soft', 'cfg.startIndex', 'cfg.secondEye']);
 function savedFields(){
-  const f = { idx: S.plIdx, lock: (!softLock && CFG.singleLock) || null, host: hostSnap };
+  const f = { idx: S.plIdx, lock: (softLock !== true && CFG.singleLock) || null, soft: softLock === 'keep', host: hostSnap };
   const cfg = exportConfigObject();
   for(const k of Object.keys(cfg)) f['cfg.' + k] = cfg[k];
   return f;
@@ -11680,7 +11687,7 @@ function flushSave(){
   if(saveTimer){ clearTimeout(saveTimer); saveTimer = 0; }
   if(readOnlyStore || suppressSave) return;
   const now = savedFields();
-  const changed = (k) => saveBase === null || JSON.stringify(now[k]) !== saveBase[k];
+  const changed = (k) => (saveBase === null || JSON.stringify(now[k]) !== saveBase[k]) && !(urlSessionOnly && EYE_FIELDS.has(k));
   if(urlSessionOnly && Object.keys(now).some(changed)){
     urlSessionOnly = false; // the user changed something: from now on the whole current look is theirs
     markSaveBase(saveFallback);
@@ -11708,6 +11715,13 @@ function flushSave(){
   markSaveBase(now);
   saveFallback = written;
 }
+
+// A reset in another page that shares the storage empties it: a change on this page must not write the old values back
+addEventListener('storage', (e) => {
+  if(e.key !== 'dojutsu_studio_v1' || e.newValue !== null || readOnlyStore) return;
+  saveFallback = {idx: 0, lock: null, soft: false};
+  for(const k of Object.keys(DEFAULT_CONFIG)) saveFallback['cfg.' + k] = DEFAULT_CONFIG[k];
+});
 
 function exportConfigObject(){
   return {
@@ -12209,7 +12223,7 @@ function makeCompProgram(full, sync, jutsuId, cellPass){
 
 // Float targets hold the noise table and the per-cell values of jutsu; where they are missing the shaders work both out
 let floatTargets = !!gl.getExtension('EXT_color_buffer_float');
-let noiseTex = null, cellTex = [], cellFbo = null, cellW = 0, cellH = 0;
+let noiseTex = null, noiseProg = null, cellTex = [], cellFbo = null, cellW = 0, cellH = 0;
 function floatTarget(w, h){
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, w, h);
@@ -12224,12 +12238,13 @@ precision highp float; out vec4 o;
 ${/^float h12\(.*$/m.exec(FS_COMP_SRC)[0]}
 float at(vec2 i){ return h12(i - 512.0 * step(256.0, i)); }   // -256 to 255
 void main(){ vec2 i = floor(gl_FragCoord.xy), k = mod(i + 1.0, 512.0); o = vec4(at(i), at(vec2(k.x, i.y)), at(vec2(i.x, k.y)), at(k)); }`);
-  const p = gl.createProgram(); gl.attachShader(p, sharedVS); gl.attachShader(p, fs); gl.linkProgram(p);
+  // Kept until dispose(): Chrome still asks whether a program is linked after it was deleted, which is a GL error
+  const p = noiseProg = gl.createProgram(); gl.attachShader(p, sharedVS); gl.attachShader(p, fs); gl.linkProgram(p);
   noiseTex = floatTarget(512, 512);
   const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, noiseTex, 0);
   gl.viewport(0, 0, 512, 512); gl.useProgram(p); gl.drawArrays(gl.TRIANGLES, 0, 3);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteShader(fs); gl.deleteProgram(p);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteShader(fs);
 }
 function freeCells(){
   if(!cellFbo) return;
@@ -12383,7 +12398,10 @@ function syncShrink(){
 // Next to an eye as small as on a phone, characters of the usual size hide its pattern: there every size is smaller.
 // Snapshots and clips have a fixed size and use the usual one (fixed).
 let charK = 1;
+let drawnDpr = 0; // devicePixelRatio at the last resize
 function resize(customW, customH, customDpr, fixed){
+  if(recRestore && customW === undefined) return; // a 9:16 clip keeps its size; endClipSize() follows
+  drawnDpr = window.devicePixelRatio;
   syncShrink();
   charK = !fixed && touchOnly() && Math.min(innerWidth, innerHeight) < 600 ? 7 / 12 : 1;
   dpr = customDpr !== undefined ? customDpr : Math.min((window.devicePixelRatio || 1) * shrink, 2);
@@ -12409,6 +12427,7 @@ function resize(customW, customH, customDpr, fixed){
 // Resolution of the last pass, as a part of the screen's. The characters keep their places at every resolution, because
 // all positions are counted in screen pixels; the browser enlarges the picture. Exports and clips have full resolution.
 let fullRes = false;
+let recRestore = false; // a 9:16 clip is being recorded in its own size
 // State of the automatic resolution (autoScaleFrame): k = factor in use, known = what the scenes needed (0 = no jutsu)
 const AUTO = {k: 1, scene: 0, known: new Map(), n: 0, sum: 0, hitches: 0, due: 0, good: 0, wait: 5, from: 0, drop: null, vain: 0, offUntil: 0};
 // Time the graphics card needs for a frame. Not every host offers the measurement (ms stays 0).
@@ -12544,7 +12563,8 @@ const touchQuery = matchMedia('(hover: none) and (pointer: coarse)');
 const touchOnly = () => isWallpaper || touchQuery.matches;
 function updateCfgLabel(){
   const root = document.documentElement;
-  root.classList.toggle('in-host', !!HOST_KIND);
+  root.classList.toggle('in-host', !!HOST_KIND || isApp);
+  root.classList.toggle('in-app', isApp);
   root.classList.toggle('host-we', HOST_KIND === 'we');
   root.classList.toggle('host-lively', HOST_KIND === 'lively');
   const keys = KEYS_SEEN || !(HOST_KIND || touchOnly());
@@ -12745,7 +12765,9 @@ function feedCurrentTrack(data){
 // Day/Night only switches the eye when the phase actually changes (or when the schedule/eyes are edited),
 // so manual clicks between two phase boundaries are respected instead of being reverted every minute.
 let dayPhase = null; // null = unknown, 'day' | 'night'
-let softLock = false; // the current singleLock was set by the Day/Night schedule (a click resumes the playlist)
+// A click leaves the current singleLock and resumes the playlist: true = eye of the Day/Night schedule or picked in the
+// library, 'keep' = eye of a scene or a link, which also comes back after a restart
+let softLock = false;
 function invalidateDayPhase(){ dayPhase = null; }
 function checkDayNight(instant, customHour){
   if(!CFG.dayNightMode || (isDeterministic && customHour === undefined)) return;
@@ -13048,7 +13070,7 @@ function exportAscii(format, download, opts){
 }
 
 // 6 s clip recorder (desktop or 9:16 mobile): tries several codecs and stops the MediaStream tracks when done
-let activeRecorder = null, recStream = null, recTimer = 0, recRestore = null, recBusy = false;
+let activeRecorder = null, recStream = null, recTimer = 0, recBusy = false;
 function stopRecStream(){
   if(recStream){ try { recStream.getTracks().forEach(t => t.stop()); } catch(_){} recStream = null; }
 }
@@ -13056,6 +13078,14 @@ function pickRecorderMime(){
   const list = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
   for(const m of list){ if(typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) return m; }
   return '';
+}
+// Back to the window after a clip. Its size and the settings may have changed meanwhile.
+function endClipSize(){
+  fullRes = false;
+  if(!recRestore) return;
+  recRestore = false;
+  if(isDisposed) return;
+  resize(); syncPairClasses(); render();
 }
 function toggleRecordWebM(mobile){
   const btn = document.getElementById(mobile ? 'btn-recm' : 'btn-rec');
@@ -13074,7 +13104,7 @@ function toggleRecordWebM(mobile){
   try {
     fullRes = true;
     if(mobile){
-      recRestore = {w: Wd, h: Hd, d: dpr};
+      recRestore = true;
       resize(1080, 1920, 1, true);
     }
     render();
@@ -13086,15 +13116,12 @@ function toggleRecordWebM(mobile){
     activeRecorder = mime ? new MediaRecorder(stream, {mimeType: mime, videoBitsPerSecond: 6000000}) : new MediaRecorder(stream);
     activeRecorder.ondataavailable = (ev) => { if(ev.data && ev.data.size > 0) chunks.push(ev.data); };
     activeRecorder.onerror = () => {
-      clearTimeout(recTimer); recTimer = 0; stopRecStream(); fullRes = false;
-      if(recRestore){ resize(recRestore.w, recRestore.h, recRestore.d); render(); recRestore = null; }
+      clearTimeout(recTimer); recTimer = 0; stopRecStream(); endClipSize();
       activeRecorder = null; recBusy = false;
       toast('CLIP RECORD FAILED');
     };
     activeRecorder.onstop = () => {
-      clearTimeout(recTimer); recTimer = 0; stopRecStream(); fullRes = false;
-      if(recRestore && !isDisposed){ resize(recRestore.w, recRestore.h, recRestore.d); render(); }
-      recRestore = null;
+      clearTimeout(recTimer); recTimer = 0; stopRecStream(); endClipSize();
       const b1 = document.getElementById('btn-rec'), b2 = document.getElementById('btn-recm');
       if(b1) b1.textContent = '6s Desktop WebM';
       if(b2) b2.textContent = '6s Mobile 9:16 WebM';
@@ -13116,8 +13143,7 @@ function toggleRecordWebM(mobile){
     toast(`RECORDING 6s ${mobile ? '9:16 ' : ''}${ext.toUpperCase()}...`);
     recTimer = setTimeout(() => { if(activeRecorder && activeRecorder.state === 'recording' && !recBusy){ recBusy = true; activeRecorder.stop(); } }, 6000);
   } catch(e){
-    clearTimeout(recTimer); recTimer = 0; stopRecStream(); activeRecorder = null; recBusy = false; fullRes = false;
-    if(recRestore){ resize(recRestore.w, recRestore.h, recRestore.d); render(); recRestore = null; }
+    clearTimeout(recTimer); recTimer = 0; stopRecStream(); activeRecorder = null; recBusy = false; endClipSize();
     toast('CLIP RECORD FAILED');
   }
 }
@@ -13140,7 +13166,7 @@ function applySceneProfile(name, sc){
   const picked = dict();
   for(const k of SCENE_KEYS) if(sc[k] !== undefined) picked[k] = sc[k];
   applyConfig(picked, false);
-  if(sc.eye) selectEyeDirect(sc.eye, false);
+  if(sc.eye) selectEyeDirect(sc.eye, false, false, 'keep');
   updateHud();
   if(uiReady && panelOpen) renderPanel();
   saveLocal();
@@ -13661,7 +13687,7 @@ function jumpPlaylist(idx, instant){
   activateEntry(CFG.playlist[S.plIdx], !!instant);
 }
 
-// soft = chosen by the Day/Night schedule: shown even if it is not in the playlist, but the next click resumes the playlist
+// soft (see softLock): shown even if it is not in the playlist, but the next click resumes the playlist
 function selectEyeDirect(eyeRef, instant, lock, soft){
   const e = findEye(eyeRef);
   const found = CFG.playlist.findIndex(x => x.eye.id === e.id);
@@ -13672,7 +13698,7 @@ function selectEyeDirect(eyeRef, instant, lock, soft){
     activateEntry(CFG.playlist[found], !!instant);
   } else {
     CFG.singleLock = e.id;
-    softLock = !!soft && !lock;
+    softLock = lock ? false : soft || false;
     activateEntry(normalizeEntry(e.id), !!instant);
   }
 }
@@ -13816,7 +13842,7 @@ function lookUrl(){
   if(!cfg.showHud) p.delete('hudpos');
   if(!cfg.showClock){ p.delete('clockpos'); p.delete('clock12'); }
   // A page opened from a file or a local server has no address others can open: link to the published one
-  const local = !/^https?:$/.test(location.protocol) || /^(localhost|127\.|\[::1\])/.test(location.hostname);
+  const local = !/^https?:$/.test(location.protocol) || /(^|\.)localhost$|^127\.|^\[::1\]/.test(location.hostname);
   const base = local ? document.querySelector('link[rel="canonical"]').href : location.origin + location.pathname;
   return `${base}?${p}`;
 }
@@ -13863,7 +13889,7 @@ const URL_OVERRIDES = (() => {
 })();
 const URL_EYE = qs.has('eye') ? qs.get('eye') : (qs.has('stage') ? EYES[(((qn('stage', 0) | 0) % EYES.length) + EYES.length) % EYES.length].id : null);
 function selectUrlEye(instant){
-  selectEyeDirect(URL_EYE, instant);
+  selectEyeDirect(URL_EYE, instant, false, 'keep');
   // A shared look doesn't take the colors or the speed the visitor gave this eye in their own playlist
   const e = S.curEntry;
   if(URL_LOOK && e && [e.theme, e.spinSpeed, e.drip, e.aura, e.void].some(v => v !== null)) activateEntry(normalizeEntry(e.eye.id), instant);
@@ -13887,6 +13913,7 @@ if(URL_EYE !== null){
 } else if(!isDeterministic && typeof store.lock === 'string' && EYE_MAP[store.lock]){
   // Restore an eye that was locked from the Studio library (not part of the playlist) in the previous session
   CFG.singleLock = store.lock;
+  softLock = store.soft || !(store.host && store.host.singleEye | 0) ? 'keep' : false; // only a host panel locks an eye for good
   activateEntry(normalizeEntry(store.lock), true);
 } else {
   jumpPlaylist(S.plIdx, true);
@@ -14517,7 +14544,9 @@ function setupUI(){
     if(configAbortCtrl){ try { configAbortCtrl.abort(); } catch(_){} configAbortCtrl = null; } configLoadKind = null;
     f.text().then(txt => {
       if(myGen !== configGen) return;
-      applyConfig(JSON.parse(txt), true);
+      const json = JSON.parse(txt);
+      if(!json || !Object.keys(DEFAULT_CONFIG).some(k => json[k] !== undefined)){ toast('NO SETTINGS OF THIS WALLPAPER IN ' + f.name); return; }
+      applyConfig(json, true);
       toast('LOADED ' + f.name);
     }).catch(() => { if(myGen === configGen) toast('INVALID JSON'); });
   }
@@ -14579,6 +14608,8 @@ async function loadExternalConfig(notify, playlistOnly, quiet){
         // Keep the current eye when a single-eye lock or a dual-eye combo preset decides what is shown
         applyConfig(partial, !(CFG.singleLock || hostComboPair()));
       } else {
+        // The file in the package has no favorites, combos and scenes: loading it again must not delete the user's own
+        if(notify) for(const k of ['favorites', 'dualPairs', 'customScenes']) if(json[k] && !Object.keys(json[k]).length) delete json[k];
         applyConfig(json, true);
         if(!notify && !quiet){
           if(urlSessionOnly) saveFallback = savedFields(); // the seed is saved, the link's values are not
@@ -14677,10 +14708,13 @@ function scenePoint(e){
   const r = canvas.getBoundingClientRect();
   return [(e.clientX - r.left) * Wd / r.width, (e.clientY - r.top) * Hd / r.height];
 }
-const setMouse = (e) => {
-  [M.x, M.y] = scenePoint(e); M.has = true; M.last = S.t;
+const wakeEye = () => {
   if(S.asleep){ S.asleep = false; S.flash = 0.72; S.spinBoost = 4.2; shockEyes(0.85); playSfx('evolve'); }
   wakeLoop();
+};
+const setMouse = (e) => {
+  [M.x, M.y] = scenePoint(e); M.has = true; M.last = S.t;
+  wakeEye();
 };
 addEventListener('pointermove', (e) => { setMouse(e); if(press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 12) press.moved = true; }, {passive:true});
 const endPress = () => { if(press){ clearTimeout(press.timer); press = null; } };
@@ -14745,10 +14779,12 @@ addEventListener('keydown', (e) => {
   // Let focused buttons / checkboxes / sliders keep their native Space, Enter & arrow-key behaviour
   if(isFocusableControl(e.target) && (e.key === ' ' || e.key === 'Enter' || e.key.startsWith('Arrow'))) return;
   const k = shortcutKey(e);
+  if(k.length === 1 && e.target && e.target.tagName === 'SELECT') return; // letters choose an entry of the list
   if(e.repeat && k !== 'arrowleft' && k !== 'arrowright') return;
   if(k === 'c'){ setPanel(!panelOpen); return; }
   if(k === 'escape' && panelOpen){ setPanel(false); return; }
   if(panelOpen) return;
+  S.sleepRefT = S.t; if(k !== ' ') wakeEye(); // Space is a click, which wakes the eye itself
   if(k >= '1' && k <= '9'){ const idx = +k - 1; if(idx < CFG.playlist.length) jumpPlaylist(idx, false); }
   else if(k === 'arrowright'){ if(pairClickOn()) jumpPair(pairPos() + 1); else jumpPlaylist(S.plIdx + 1, false); }
   else if(k === 'arrowleft'){ if(pairClickOn()) jumpPair(Math.max(pairPos(), 0) - 1); else jumpPlaylist(S.plIdx - 1, false); }
@@ -14763,7 +14799,16 @@ addEventListener('keydown', (e) => {
   else if(k === ' '){ click(eye.x, eye.y); }
 });
 // A resize clears the canvas: draw one frame at once so a paused wallpaper doesn't stay black
-addEventListener('resize', () => { if(recRestore || isDisposed) return; resize(); syncPairClasses(); if(!loopOn && gl && !gl.isContextLost()) render(); });
+const onResize = () => { if(recRestore || isDisposed) return; resize(); syncPairClasses(); if(!loopOn && gl && !gl.isContextLost()) render(); };
+addEventListener('resize', onResize);
+// A window moved to a monitor with another scaling can keep its size in CSS pixels; then no resize event comes
+(function watchScaling(){
+  matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', () => {
+    if(isDisposed) return;
+    if(drawnDpr !== window.devicePixelRatio) onResize();
+    watchScaling();
+  }, {once: true});
+})();
 // postMessage bridge for gallery.html: accepts only the embedding parent page from the same origin (or a null
 // origin when the studio itself runs from file://), and only allowlisted commands and properties.
 const ALLOWED_GALLERY_PROPS = new Set(['dualEye', 'atmosphere', 'jutsuEnabled', 'behavior', 'charset', 'mangaFilter']);
@@ -15228,7 +15273,7 @@ const GL_RELOAD = 'dojutsu_gl_reload', GL_RELOAD_GAP = 60000;
 let glLostTimer = 0;
 function glRecover(){
   clearTimeout(glLostTimer); glLostTimer = 0;
-  if(isDisposed || document.hidden || !gl.isContextLost()) return;
+  if(isDisposed || document.hidden || hostPaused || !gl.isContextLost()) return;
   let before = 0;
   try { before = +sessionStorage.getItem(GL_RELOAD) || 0; } catch(_){ if(window.name.startsWith(GL_RELOAD)) before = +window.name.slice(GL_RELOAD.length) || 0; }
   const now = Date.now(), wait = before + GL_RELOAD_GAP - now;
@@ -15246,11 +15291,12 @@ canvas.addEventListener('webglcontextlost', (e) => {
 });
 canvas.addEventListener('webglcontextrestored', () => {
   clearTimeout(glLostTimer); glLostTimer = 0;
+  recRestore = false; // the loss ended a clip
   PROG_CACHE.clear(); JUTSU_PROGS.clear(); warmQueue = []; warmActive = null; atlasKey = '';
   parallelExt = gl.getExtension('KHR_parallel_shader_compile'); // extensions belong to the lost context
   GPU.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'); GPU.query = null; GPU.ms = 0;
   floatTargets = !!gl.getExtension('EXT_color_buffer_float'); cellTex = [];
-  noiseTex = cellFbo = sharedVS = warmFbo = warmTex = atlasTex = sceneTexA = fboA = sceneTexB = fboB = P2Full = null;
+  noiseTex = noiseProg = cellFbo = sharedVS = warmFbo = warmTex = atlasTex = sceneTexA = fboA = sceneTexB = fboB = P2Full = null;
   try { init(); last = -1; render(); if(!isDeterministic && !document.hidden) startLoop(); } catch(err){ console.error(err); }
 });
 
@@ -15407,17 +15453,22 @@ function setHostPaused(paused){
     if(actx && actx.state === 'running'){ try { actx.suspend(); } catch(_){} }
   } else {
     if(actx && (CFG.soundFx || micStream) && actx.state === 'suspended'){ try { actx.resume(); } catch(_){} }
-    if(!isDeterministic && !document.hidden){ tickClock(); startLoop(); }
+    if(!isDeterministic && !document.hidden){
+      if(gl.isContextLost()) recoverSoon(); // lost during the pause
+      else { tickClock(); startLoop(); }
+    }
   }
 }
+function recoverSoon(){ clearTimeout(glLostTimer); glLostTimer = setTimeout(glRecover, 1500); }
 document.addEventListener('visibilitychange', () => {
   if(isDeterministic || isDisposed) return;
   syncWakeLock();
   if(document.hidden){
+    if(saveTimer) flushSave(); // a phone may end the page without another event
     stopLoop();
     if(actx && actx.state === 'running'){ try { actx.suspend(); } catch(_){} }
   } else if(gl.isContextLost()){
-    clearTimeout(glLostTimer); glLostTimer = setTimeout(glRecover, 1500);   // lost while the page was hidden, as on phones
+    recoverSoon();   // lost while the page was hidden, as on phones
   } else if(!hostPaused){
     if(actx && (CFG.soundFx || micStream) && actx.state === 'suspended'){ try { actx.resume(); } catch(_){} }
     tickClock();
@@ -15459,6 +15510,7 @@ function dispose(){
     for(const entry of JUTSU_PROGS.values()) for(const jp of [entry, entry.cellPass]) if(jp){ if(jp.fs) gl.deleteShader(jp.fs); if(jp.p) gl.deleteProgram(jp.p); }
     JUTSU_PROGS.clear(); freeCells();
     if(noiseTex){ gl.deleteTexture(noiseTex); noiseTex = null; }
+    if(noiseProg){ gl.deleteProgram(noiseProg); noiseProg = null; }
     if(sharedVS){ gl.deleteShader(sharedVS); sharedVS = null; }
     if(vao){ gl.deleteVertexArray(vao); vao = null; }
     if(warmFbo){ gl.deleteFramebuffer(warmFbo); warmFbo = null; }
@@ -15819,7 +15871,8 @@ if(SHARINGAN_PENDING.length){
 if(HOST_PENDING_TRACK !== null){ feedCurrentTrack(HOST_PENDING_TRACK); HOST_PENDING_TRACK = null; }
 if(HOST_PENDING_PAUSED !== null){ setHostPaused(HOST_PENDING_PAUSED); HOST_PENDING_PAUSED = null; }
 // The saved eye / lock was restored after applyConfig() already evaluated the schedule: evaluate it again
-if(CFG.dayNightMode && !isDeterministic){ invalidateDayPhase(); updateDayNightTimer(); }
+// (the eye of a link stays until the next change between day and night)
+if(CFG.dayNightMode && !isDeterministic && URL_EYE === null){ invalidateDayPhase(); updateDayNightTimer(); }
 // ?jtype=<id> casts that jutsu once the page is ready (previews, screenshots)
 if(qs.has('jtype') && CFG.jutsuOverride > 0) castJutsu(true);
 

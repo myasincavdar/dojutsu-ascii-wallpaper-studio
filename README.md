@@ -428,7 +428,8 @@ The link names only what differs from the default settings, for example `?eye=ku
 
 `dojutsu-studio/config.json` contains every option, and its `_help` block lists the valid values and all eye and
 theme IDs. It is only used on the first run; after that, your Studio changes are saved and take priority. Press R (or
-*Reload config.json* in the Studio) to apply an edited file. In a browser you can also drop a JSON file onto the page
+*Reload config.json* in the Studio) to apply an edited file; empty lists of favorites, combos or scenes in it leave yours
+as they are. In a browser you can also drop a JSON file onto the page
 or use *Import JSON*. Lively and Wallpaper Engine block downloads and the microphone, so snapshots, clips, the
 config.json export and the microphone are only offered in the browser and the standalone window.
 

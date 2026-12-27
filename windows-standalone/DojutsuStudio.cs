@@ -351,6 +351,7 @@ static class DojutsuScreenSaver {
         using (var shield = new InputShield(Screen.PrimaryScreen.Bounds, true, true))
         using (var timer = new System.Windows.Forms.Timer { Interval = 50 }) {
             var main = new Eye { Bounds = Screen.PrimaryScreen.Bounds, Profile = profile };
+            string mainName = Screen.PrimaryScreen.DeviceName;
             var eyes = new List<Eye>();      // on the other monitors
             bool ending = false, baselineSet = false;
             POINT startPt = new POINT();
@@ -363,6 +364,8 @@ static class DojutsuScreenSaver {
             Action fitShields = () => {
                 closeOthers();
                 shield.Bounds = Screen.PrimaryScreen.Bounds;
+                // When the monitor with the eye is gone, another one is the primary: it gets a black cover, not a see-through one
+                shield.Opacity = Screen.PrimaryScreen.DeviceName == mainName ? 1.0 / 255 : 1.0;
                 // An eye whose monitor was removed, moved or became the primary one ends; that monitor stays black
                 foreach (Eye eye in eyes.ToArray()) {
                     bool there = false;

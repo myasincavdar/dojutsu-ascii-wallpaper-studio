@@ -36,6 +36,20 @@ The picture does not change in Lively and Wallpaper Engine on landscape screens.
 
 - The picture could stay black after the browser or the graphics driver had dropped the page's graphics more than once,
   or while the page was hidden. The page now starts again by itself every time.
+- After opening a link to a look, one click or Auto-evolve saved the look over your own settings. Now only a change in the
+  Studio saves it, as the README says.
+- With the Day/Night schedule on, a link to an eye (also from the gallery) showed the scheduled eye instead.
+- After a scene or a link with an eye that your playlist does not have, clicks and Auto-evolve no longer changed the eye.
+- The key R and *Reload config.json* deleted your favorites, combos and scenes, because the file in the package has none.
+  An empty list in the file now leaves yours as they are.
+- After a reset, an old second page or window could bring all settings back.
+- Turning a phone or resizing the window during a *6s Mobile 9:16 WebM* left the picture squashed.
+- In dual-eye mode the title reached under the *CONFIG* button in windows between 600 and 1000 pixels wide.
+- Typing the letter C in a list of the Studio closed the Studio.
+- J, the arrow keys and the other keys now wake an eye that sleeps.
+- *Import JSON* reported success for files without any settings.
+- The picture could stay blurry after moving the window to a monitor with another scaling.
+- Screen saver: when the main monitor was switched off or unplugged meanwhile, the desktop could be seen on the next one.
 
 ### RGB bridge (beta)
 
@@ -45,7 +59,13 @@ The picture does not change in Lively and Wallpaper Engine on landscape screens.
 - OpenRazer, Hyperion and Home Assistant were only tested with stand-in programs so far, not with real devices.
 - The window of the bridge says why one of these three does not work.
 - On Linux and macOS the devices also get their own lighting back when the terminal is closed or the bridge is ended with
-  `kill`.
+  `kill`, and on Windows when you sign out or shut down.
+- When giving a WLED device its own state back fails, the bridge tries again and does not forget the state.
+- WLED devices that need more than a third of a second to answer now follow the colors.
+- OpenRGB: when it found new devices while the bridge connected, the colors went to the wrong devices.
+- While OpenRGB did not answer, the other devices stopped too, and `--stop` and `Autostart-Off.bat` did not find the bridge.
+- `Autostart-On.bat` and `Autostart-Off.bat` also work in folders with `^` or `%` in the path. A token file given with a relative
+  path is now found after the next logon.
 
 ## v11.6
 
