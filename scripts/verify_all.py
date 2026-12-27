@@ -3776,16 +3776,19 @@ def check_everyday_use(browser, url: str) -> None:
     # The window changes during a 9:16 clip: the clip keeps its size, and the picture fits the new window afterwards
     size = "() => { const c = document.getElementById('c'); return [c.width, c.height]; }"
     go(p, "?eye=kurama")
+    # The six seconds of a clip can be over before a slow runner gets to the check, so here it runs until it is stopped
+    p.evaluate("() => { const later = window.setTimeout; window.setTimeout = (f, ms, ...a) => later(f, ms === 6000 ? 600000 : ms, ...a); }")
     p.evaluate("() => document.getElementById('btn-recm').click()")
     p.wait_for_timeout(400 * SLOW)
     if p.evaluate(size) == [1080, 1920]:
         p.set_viewport_size({"width": 700, "height": 450})
         p.evaluate("() => DOJUTSU.prop('density', 18)")
         p.wait_for_timeout(200)
-        assert p.evaluate(size) == [1080, 1920], f"The size of a clip changed while it was recorded: {p.evaluate(size)}"
+        now = p.evaluate(size), p.evaluate("() => document.getElementById('btn-recm').textContent")
+        assert now[0] == [1080, 1920], f"The size of a clip changed while it was recorded: {now}"
         p.evaluate("() => document.getElementById('btn-recm').click()")
         p.wait_for_function("() => document.getElementById('btn-recm').textContent.startsWith('6s')", timeout=15000 * SLOW)
-        assert p.evaluate(size) == [700, 450], f"The picture does not fit the window after a clip: {p.evaluate(size)}"
+        assert p.evaluate(size) == [round(700 * TEST_SCALE), round(450 * TEST_SCALE)], f"The picture does not fit the window after a clip: {p.evaluate(size)}"
     # The long title of two eyes stays clear of the buttons
     p.evaluate("() => { DOJUTSU.applyConfig({dualEye: true, secondEye: 'rinne-sharingan'}); DOJUTSU.setEye('sasuke-rinnegan', true); }")
     for width in (610, 700, 860, 1000, 1200):
