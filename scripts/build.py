@@ -229,7 +229,7 @@ DUAL_PRESET_LABELS = {
     ("kaneki", "kurapika"): "Kaneki + Kurapika (Kakugan + Scarlet Eyes)",
     ("geass", "geass"): "Lelouch (Geass in both eyes)",
 }
-CLICK_MODE_LABELS = {"sequence": "Sequence", "random": "Random", "single": "Single (No change on click)"}
+CLICK_MODE_LABELS = {"sequence": "Sequence", "random": "Random", "single": "No change on click"}
 BEHAVIOR_LABELS = {
     "normal": "Normal (Default)",
     "itachi": "Itachi (Calm / Half-Lidded)",
@@ -524,7 +524,7 @@ def build_config_json(data: dict) -> dict:
     cfg.update({
         "_help": {
             "clickOn": "false = clicks, taps, long presses and right-clicks on the picture do nothing; keys and the Studio still work",
-            "clickMode": "sequence | random | single",
+            "clickMode": "sequence | random | single (no change on click)",
             "secondEye": "'mirror' or any eye ID for heterochromia when dualEye is true",
             "dualClickPairs": "true = in dualEye mode a click changes both eyes to the next combo (not used while dualClickSplit is true)",
             "dualPairs": "Your own dual-eye combos, e.g. [[\"itachi-ms\", \"shisui-ms\"]]: [left eye, right eye or 'mirror']",

@@ -27,6 +27,8 @@ The picture does not change in Lively and Wallpaper Engine on landscape screens.
 - New option *React to clicks and taps* (*Playlist* in the Studio, and in the Lively and Wallpaper Engine panels), on by
   default. When it is off, a click, a tap, a long press or a right-click on the picture does nothing. The eye still
   follows the mouse, and keys, the Studio and automatic changes still work.
+- The click order *Single* is now called *No change on click* and stops only that. Before, it also stopped *Auto-evolve when
+  idle*, so both together showed the same eye forever. Your setting stays as it is.
 
 ### Web gallery
 

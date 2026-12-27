@@ -282,7 +282,9 @@
   html.oled #clock:not(.off){opacity:.42}
   html.oled #media:not(.off){opacity:.4}
   /* Downloads, the file export and the microphone don't work inside Lively and Wallpaper Engine */
-  html.in-host .host-hide{display:none}
+  html.in-host :is(.host-hide,#fs-btn){display:none}        /* #fs-btn: its own display rule is stronger than a class */
+  html.in-app .app-hide,html:not(.in-app) .app-only{display:none}         /* Android app: no sound source and no network */
+  html.in-app #hud.h-l.v-t{top:max(var(--hud-top),54px)}                  /* below its SET WALLPAPER button */
   html:is(.host-we,.in-app) .we-hide{display:none}                       /* Wallpaper Engine: no file picker, no right-click */
   html:not(.host-lively) .lively-only{display:none}         /* data only Lively sends (track, album art, CPU / GPU) */
   html.no-keys .keys-only{display:none}                     /* the keyboard doesn't reach the page */
@@ -357,7 +359,7 @@
         <select id="sel-mode">
           <option value="sequence">Sequence</option>
           <option value="random">Random</option>
-          <option value="single">Single (No change on click)</option>
+          <option value="single">No change on click</option>
         </select>
       </label>
       <div class="pl-wrap">
@@ -544,26 +546,26 @@
 
     <div data-nav="MORE">
       <div class="sec-title"><span>REACTIONS AND SOUND</span></div>
-      <label class="ctrl" title="Uses Wallpaper Engine's audio, the Lively Reactive edition, or, in a browser, the microphone"><span>Audio reactive mode</span><input type="checkbox" id="chk-audio"></label>
-      <div class="sub" data-on="audioReactive">
+      <label class="ctrl app-hide" title="Uses Wallpaper Engine's audio, the Lively Reactive edition, or, in a browser, the microphone"><span>Audio reactive mode</span><input type="checkbox" id="chk-audio"></label>
+      <div class="sub app-hide" data-on="audioReactive">
       <label class="ctrl" title="How strongly the eyes follow the sound and how easily a beat counts. The volume does not matter."><span>Audio sensitivity <b id="v-asens">100%</b></span><input type="range" id="rng-asens" min="25" max="200" step="5"></label>
       <div class="ctrl sound-row" id="sound-row" title="Upper bar: bass (spin, glow, shock waves). Lower bar: voices and melody (flames). No signal: nothing sends sound to the wallpaper." hidden><span>Sound <b id="v-sound">no signal</b></span><div class="meter" aria-hidden="true"><i><s id="m-bass"></s></i><i><s id="m-mid"></s></i></div></div>
       <div class="btn-row host-hide"><button class="btn" id="btn-mic">Enable Browser Mic Input</button></div>
       </div>
       <label class="ctrl lively-only" title="Lively Reactive edition only"><span>System CPU/GPU stress reactive</span><input type="checkbox" id="chk-sys"></label>
       <label class="ctrl"><span>Synthesized chakra sound FX</span><input type="checkbox" id="chk-sfx"></label>
-      <div class="sec-title"><span>KEYBOARD LIGHTS</span></div>
-      <label class="ctrl"><span>RGB keyboard / LED sync (Local Bridge)<span class="beta-tag" title="Works, and is still being improved">BETA</span></span><input type="checkbox" id="chk-rgb"></label>
-      <div class="sub" data-on="rgbSync">
+      <div class="sec-title app-hide"><span>KEYBOARD LIGHTS</span></div>
+      <label class="ctrl app-hide"><span>RGB keyboard / LED sync (Local Bridge)<span class="beta-tag" title="Works, and is still being improved">BETA</span></span><input type="checkbox" id="chk-rgb"></label>
+      <div class="sub app-hide" data-on="rgbSync">
       <div class="ctrl status-row" id="rgb-row" hidden><span>RGB status</span><b id="v-rgb">looking for the bridge</b></div>
       <div class="hint" id="rgb-hint" hidden></div>
       <label class="ctrl"><span>RGB brightness <b id="v-rgblevel">100%</b></span><input type="range" id="rng-rgblevel" min="10" max="100" step="5"></label>
       </div>
-      <div class="sec-title"><span>SETTINGS FILE</span></div>
+      <div class="sec-title"><span>SETTINGS<span class="app-hide"> FILE</span></span></div>
       <div class="btn-row two">
         <button class="btn host-hide" id="btn-export">Export config.json</button>
         <button class="btn we-hide" id="btn-import">Import JSON</button>
-        <button class="btn" id="btn-reload">Reload config.json</button>
+        <button class="btn app-hide" id="btn-reload">Reload config.json</button>
         <button class="btn" id="btn-reset" title="Clears Studio changes, the playlist, favorites, scenes and your own combos. Values set in the Lively or Wallpaper Engine panel are kept.">Reset Studio settings</button>
       </div>
       <div class="sec-title"><span>HELP</span></div>
@@ -571,17 +573,18 @@
         <span><b>Click / Space</b> next eye</span><span><b>&larr; / &rarr;</b> previous / next</span>
         <span><b>J</b> jutsu</span><span><b>C</b> Studio</span>
         <span><b>T</b> theme</span><span><b>H</b> title</span>
-        <span><b>G</b> glitch</span><span><b>P</b> 4K PNG</span>
-        <span><b>R</b> reload config.json</span><span class="host-hide"><b>F</b> full screen</span>
+        <span><b>G</b> glitch</span><span class="app-hide"><b>P</b> 4K PNG</span>
+        <span class="app-hide"><b>R</b> reload config.json</span><span class="host-hide"><b>F</b> full screen</span>
       </div>
       <div class="hint keys touch-only click-val"><span><b>Tap</b> next eye</span><span><b>Hold</b> jutsu</span></div>
       <div class="hint">
         <p class="host-hide touch-only">For a phone or tablet: use Add to Home Screen in the browser's share or menu button. The page
         then opens without the browser's bars, and also without a connection.</p>
         <p class="host-hide">In a browser you can drop a config.json file onto the page, or use Export config.json above and replace the file.</p>
-        <p>Lively and Wallpaper Engine block downloads and the microphone, so snapshots, clips, the config.json export and the
+        <p class="app-only">SET WALLPAPER puts the eye on the home screen. What you change here also changes the wallpaper.</p>
+        <p class="app-hide">Lively and Wallpaper Engine block downloads and the microphone, so snapshots, clips, the config.json export and the
         microphone are only in the browser and the standalone window. Wallpaper hosts may also block keyboard shortcuts.</p>
-        <p>Privacy: nothing is sent anywhere. Settings stay in this browser's storage on this device; Reset Studio settings clears them.</p>
+        <p>Privacy: nothing is sent anywhere. Your settings stay on this device; Reset Studio settings clears them.</p>
       </div>
     </div>
 
@@ -11723,6 +11726,21 @@ addEventListener('storage', (e) => {
   for(const k of Object.keys(DEFAULT_CONFIG)) saveFallback['cfg.' + k] = DEFAULT_CONFIG[k];
 });
 
+// In the Android app the Studio and the wallpaper are two pages with one storage: when the other one has saved something,
+// this page loads again as soon as it is visible
+let othersSaved = false;
+function followStore(){
+  if(!othersSaved || document.hidden) return false;
+  if(saveTimer) flushSave();
+  location.reload();
+  return true;
+}
+if(isApp || isWallpaper) addEventListener('storage', (e) => {
+  if(e.key !== 'dojutsu_studio_v1' && e.key !== null) return;
+  othersSaved = true;
+  followStore();
+});
+
 function exportConfigObject(){
   return {
     clickOn: CFG.clickOn,
@@ -12683,7 +12701,7 @@ function scheduleClockTick(){
   clockInterval = setTimeout(() => {
     clockInterval = 0;
     tickClock();
-    if(CFG.showClock && !isDisposed) scheduleClockTick();
+    if(CFG.showClock && !isDisposed && !document.hidden) scheduleClockTick(); // goes on when the page is shown again
   }, 1005 - (Date.now() % 1000));
 }
 function updateClockVisibility(){
@@ -13732,8 +13750,8 @@ function advancePair(){
   jumpPair(pre >= 0 && pre < n && pre !== at ? pre : pickRandomIdx(at, n));
 }
 
-function advanceClick(){
-  if(CFG.clickMode === 'single') return;
+// The next eye or combo in the click order: for a click and for Auto-evolve
+function advanceEye(){
   if(pairClickOn()){ advancePair(); return; }
   // Leave a scheduled eye, or the left eye of a combo that the playlist does not have, and resume the playlist
   if(CFG.singleLock && (softLock || (shownPairIdx() >= 0 && !hostComboPair() && !hostHoldsLeft()))){ jumpPlaylist(S.plIdx, false); return; }
@@ -13761,7 +13779,6 @@ function shockEyes(str){
 }
 
 function advanceRightEye(){
-  if(CFG.clickMode === 'single') return;
   const n = CFG.playlist.length;
   if(n <= 1) return;
   const from = rightPlaylistIdx();
@@ -13783,10 +13800,11 @@ function advanceRightEye(){
   saveLocal();
 }
 
-// Auto-evolve changes what a click changes; with independent click the two eyes take turns
+// Auto-evolve changes what a click changes, also with the click order "No change on click"; with independent click the
+// two eyes take turns
 function advanceAuto(){
   if(CFG.dualEye && CFG.dualClickSplit){ S.autoSide = 1 - S.autoSide; if(S.autoSide){ advanceRightEye(); return; } }
-  advanceClick();
+  advanceEye();
 }
 
 function click(xd, yd){
@@ -13796,10 +13814,10 @@ function click(xd, yd){
   shock(xd, yd, 1.0); S.flash = 1; S.shake = 1; S.autoT = 0;
   S.spinBoost = Math.min(9.5, S.spinBoost + 3.4);
   if(S.clicks.length >= 4 && !reduceMotion()){ S.glitchUntil = now + 1.9; S.glitchPeak = 1; S.spinBoost = 9.5; }
-  if(now - (S.lastAdvance || -9) > 0.42){
+  if(CFG.clickMode !== 'single' && now - (S.lastAdvance || -9) > 0.42){
     S.lastAdvance = now;
     if(CFG.dualEye && CFG.dualClickSplit && eyeSideAt(xd, yd) === 1) advanceRightEye();
-    else advanceClick();
+    else advanceEye();
   }
 }
 
@@ -14514,7 +14532,7 @@ function setupUI(){
   document.getElementById('btn-export').onclick = () => {
     const data = Object.assign(exportConfigObject(), {
       _help: {
-        clickMode: 'sequence | random | single',
+        clickMode: 'sequence | random | single (no change on click)',
         secondEye: "'mirror' or any eye ID for heterochromia when dualEye is true",
         charset: 'ascii | katakana | braille | binary',
         atmosphere: 'rain | amegakure | bloodmoon | embers | none',
@@ -14648,7 +14666,8 @@ function toggleFullscreen(){
 // The display stays on in full screen and in the app opened from a phone's home screen. The browser takes the lock back
 // when the page is hidden, so it is asked for again when the page returns.
 const appQuery = matchMedia('(display-mode: fullscreen), (display-mode: standalone)');
-const wantAwake = () => !isDisposed && !HOST_KIND && !document.hidden && (fullscreenOn() || (touchOnly() && (appQuery.matches || navigator.standalone === true)));
+// Not in the Android app: the wallpaper would keep the phone from turning its display off on the home screen
+const wantAwake = () => !isDisposed && !HOST_KIND && !isWallpaper && !isApp && !document.hidden && (fullscreenOn() || (touchOnly() && (appQuery.matches || navigator.standalone === true)));
 let wakeLock = null, wakeAsked = false;
 async function syncWakeLock(){
   if(!navigator.wakeLock || isDeterministic || isEmbed || isScreensaver || wakeAsked) return;
@@ -14790,11 +14809,11 @@ addEventListener('keydown', (e) => {
   else if(k === 'arrowleft'){ if(pairClickOn()) jumpPair(Math.max(pairPos(), 0) - 1); else jumpPlaylist(S.plIdx - 1, false); }
   // J is always a deliberate press; the jutsu option only adds right-click, which the desktop and browser menus also use
   else if(k === 'j'){ castJutsu(true); }
-  else if(k === 'p'){ capture4K(true); }
+  else if(k === 'p' && !isApp){ capture4K(true); }
   else if(k === 't'){ CFG.theme = (CFG.theme + 1) % THEMES.length; CFG.useEyeTheme = false; updateHud(); saveLocal(); toast('THEME: ' + THEMES[CFG.theme].name.toUpperCase()); }
   else if(k === 'g'){ S.glitchUntil = S.t + 1.9; S.glitchPeak = 1; S.spinBoost = 8.5; }
   else if(k === 'h'){ CFG.hud = !CFG.hud; updateHud(); saveLocal(); }
-  else if(k === 'r'){ loadExternalConfig(true); }
+  else if(k === 'r' && !isApp){ loadExternalConfig(true); }
   else if(k === 'f' && !HOST_KIND){ toggleFullscreen(); }
   else if(k === ' '){ click(eye.x, eye.y); }
 });
@@ -15455,7 +15474,7 @@ function setHostPaused(paused){
     if(actx && (CFG.soundFx || micStream) && actx.state === 'suspended'){ try { actx.resume(); } catch(_){} }
     if(!isDeterministic && !document.hidden){
       if(gl.isContextLost()) recoverSoon(); // lost during the pause
-      else { tickClock(); startLoop(); }
+      else { updateClockVisibility(); startLoop(); }
     }
   }
 }
@@ -15463,6 +15482,7 @@ function recoverSoon(){ clearTimeout(glLostTimer); glLostTimer = setTimeout(glRe
 document.addEventListener('visibilitychange', () => {
   if(isDeterministic || isDisposed) return;
   syncWakeLock();
+  if(followStore()) return;
   if(document.hidden){
     if(saveTimer) flushSave(); // a phone may end the page without another event
     stopLoop();
@@ -15471,7 +15491,7 @@ document.addEventListener('visibilitychange', () => {
     recoverSoon();   // lost while the page was hidden, as on phones
   } else if(!hostPaused){
     if(actx && (CFG.soundFx || micStream) && actx.state === 'suspended'){ try { actx.resume(); } catch(_){} }
-    tickClock();
+    updateClockVisibility();
     startLoop();
   }
 });
@@ -15799,6 +15819,8 @@ window.DOJUTSU = {
   },
   step(dt){ if(isDisposed) return; update(dt); render(); },
   click(x, y){ if(isDisposed) return; click(x * dpr, y * dpr); },
+  // Android app: a tap on an empty place of the home screen, reported by the launcher
+  homeTap(x, y){ if(!isDisposed && CFG.clickOn && performance.now() - pressCastAt > 1500) click(x * dpr, y * dpr); },
   look(x, y){ M.x = x * dpr; M.y = y * dpr; M.has = true; M.last = S.t; },
   setEye(id, instant){ if(isDisposed) return; selectEyeDirect(id, !!instant); },
   setPlaylist(list){

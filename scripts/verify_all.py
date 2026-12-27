@@ -2708,6 +2708,7 @@ def run_runtime_checks() -> list[str]:
             assert all(panel_state.values()), f"Panel accessibility state wrong: {panel_state}"
             ictx.close()
             check_everyday_use(browser, studio_url)
+            check_android_pages(browser, studio_url)
             # 5) Frame pacing on a simulated 144 Hz display (timers and animation frames on a virtual clock)
             pctx = browser.new_context(viewport={"width": 320, "height": 180})
             pctx.add_init_script(FAKE_CLOCK)
@@ -3696,6 +3697,60 @@ class LostContext(AssertionError):
     """The graphics driver took the WebGL context away, as it does on a busy computer"""
 
 
+def check_android_pages(browser, url: str) -> None:
+    """The two pages of the Android app: ?app=1 (the Studio) and ?wallpaper=1 (behind the home screen)."""
+    ctx = browser.new_context(viewport={"width": 360, "height": 780}, has_touch=True, is_mobile=True)
+    # A page that fills the screen like an installed app, and a counter for "keep the display on"
+    ctx.add_init_script("""(() => { const plain = window.matchMedia.bind(window); window.awake = 0;
+      window.matchMedia = (q) => { const m = plain(q); if(q.includes('display-mode')) Object.defineProperty(m, 'matches', {get: () => true}); return m; };
+      Object.defineProperty(Navigator.prototype, 'wakeLock', {configurable: true, get: () => ({request: async () => { window.awake++; return {addEventListener(){}, release: async () => {}}; }})}); })()""")
+
+    def go(query: str):
+        page = ctx.new_page()
+        page.goto(url + query, wait_until="domcontentloaded")
+        page.wait_for_function("() => window.DOJUTSU && DOJUTSU.state.curEntry")
+        page.wait_for_timeout(300)
+        return page
+
+    p = go("")
+    assert p.evaluate("() => window.awake") > 0, "The page from a phone's home screen keeps the display on: the check below sees nothing"
+    p.close()
+    studio, wall = go("?app=1"), go("?wallpaper=1")
+    for page, name in ((studio, "Studio"), (wall, "wallpaper")):
+        assert page.evaluate("() => window.awake") == 0, f"The {name} of the Android app keeps the phone's display on"
+    eye = "(id) => window.DOJUTSU && DOJUTSU.state.curEntry && DOJUTSU.state.curEntry.eye.id === id"
+    now = "() => DOJUTSU.state.curEntry.eye.id"
+    # The Studio and the wallpaper follow each other, also when the same eye is chosen a second time
+    studio.evaluate("() => DOJUTSU.setEye('rinnegan', true)")
+    wall.wait_for_function(eye, arg="rinnegan", timeout=8000 * SLOW)
+    wall.wait_for_timeout(500)
+    wall.evaluate("() => DOJUTSU.homeTap(180, 390)")
+    tapped = wall.evaluate(now)
+    assert tapped != "rinnegan", "A tap on the home screen does not change the eye"
+    studio.wait_for_function(eye, arg=tapped, timeout=8000 * SLOW)
+    studio.wait_for_timeout(500)
+    studio.evaluate("() => DOJUTSU.setEye('rinnegan', true)")
+    wall.wait_for_function(eye, arg="rinnegan", timeout=8000 * SLOW)
+    wall.wait_for_timeout(500)
+    wall.evaluate("() => { DOJUTSU.cfg.clickOn = false; DOJUTSU.homeTap(180, 390); }")
+    assert wall.evaluate(now) == "rinnegan", "A tap on the home screen changes the eye although clicks are off"
+    # A hidden wallpaper rests, also with the clock on, and the clock goes on afterwards
+    hide = """(hidden) => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => hidden}); document.dispatchEvent(new Event('visibilitychange')); }"""
+    wall.evaluate("() => DOJUTSU.prop('showClock', true)")
+    wall.wait_for_timeout(500)   # saved
+    wall.evaluate(hide, True)
+    wall.wait_for_timeout(1300)
+    rest = wall.evaluate("() => [DOJUTSU._stats().running, DOJUTSU._stats().activeTimers]")
+    wall.evaluate(hide, False)
+    assert rest == [False, 0] and wall.evaluate("() => DOJUTSU._stats().running && DOJUTSU._stats().activeTimers > 0"), f"The hidden wallpaper still works: {rest}"
+    # What the app cannot do is not offered
+    studio.evaluate("() => DOJUTSU.openConfig(true)")
+    shown = studio.evaluate("""() => { const sel = '.app-hide, .host-hide, .we-hide, .lively-only';
+      return [...document.querySelectorAll(sel)].filter(e => getComputedStyle(e).display !== 'none' && !e.parentElement.closest(sel)).map(e => e.id || e.textContent.trim().slice(0, 40)); }""")
+    assert not shown, f"Shown in the Android app although it does not work there: {shown}"
+    ctx.close()
+
+
 def check_everyday_use(browser, url: str) -> None:
     """Links, scenes, reset, import, keys, a clip and window sizes, the way visitors use them."""
     ready = "() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)"
@@ -3789,6 +3844,23 @@ def check_everyday_use(browser, url: str) -> None:
         p.evaluate("() => document.getElementById('btn-recm').click()")
         p.wait_for_function("() => document.getElementById('btn-recm').textContent.startsWith('6s')", timeout=15000 * SLOW)
         assert p.evaluate(size) == [round(700 * TEST_SCALE), round(450 * TEST_SCALE)], f"The picture does not fit the window after a clip: {p.evaluate(size)}"
+    # The click order "No change on click" stops the click, but not Auto-evolve; a locked eye stops both
+    go(p)
+    order = p.evaluate("""() => { const D = DOJUTSU, now = () => D.state.curEntry.eye.id, run = (n) => { for(let i = 0; i < n; i++) D.step(1 / 60); }, out = {};
+      D.applyConfig({clickMode: 'single', autoEvolve: false}); run(60); let a = now(); D.click(480, 270); run(60); out.click = now() !== a;
+      D.applyConfig({autoEvolve: true, autoEvolveSeconds: 3}); a = now(); run(900); out.auto = now() !== a;
+      D.applyConfig({dualEye: true, secondEye: 'sukuna', dualClickSplit: true}); run(60); const r = D.cfg.secondEye; D.click(800, 270); run(30); out.right = D.cfg.secondEye !== r;
+      a = now(); run(1800); out.both = now() !== a && D.cfg.secondEye !== r;
+      D.applyConfig({dualEye: false}); D.prop('singleEye', 7); run(60); a = now(); run(900); out.locked = now() === a && D.cfg.singleLock === a; return out; }""")
+    assert order == {"click": False, "auto": True, "right": False, "both": True, "locked": True}, f"No change on click: {order}"
+    # What a host cannot do is not offered there: the full screen button, downloads, the file picker and the microphone
+    for host, call, marked in (("Lively", "livelyPropertyListener('glow', 65)", ".host-hide"),
+                               ("Wallpaper Engine", "wallpaperPropertyListener.applyUserProperties({glow: {value: 65}})", ".host-hide, .we-hide")):
+        go(p)
+        p.evaluate("() => { " + call + "; DOJUTSU.openConfig(true); }")
+        shown = p.evaluate("(marked) => [...document.querySelectorAll(marked)].filter(e => getComputedStyle(e).display !== 'none' && !e.parentElement.closest(marked)).map(e => e.id || e.textContent.trim().slice(0, 40))", marked)
+        assert not shown, f"Shown in {host} although it does not work there: {shown}"
+    go(p, "?eye=kurama")
     # The long title of two eyes stays clear of the buttons
     p.evaluate("() => { DOJUTSU.applyConfig({dualEye: true, secondEye: 'rinne-sharingan'}); DOJUTSU.setEye('sasuke-rinnegan', true); }")
     for width in (610, 700, 860, 1000, 1200):
