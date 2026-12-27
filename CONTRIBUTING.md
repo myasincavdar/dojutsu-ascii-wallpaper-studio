@@ -84,6 +84,9 @@ Wallpaper Engine editor. The screen saver is built with `windows-standalone\buil
    `jutsuCells()` below a `#define JUTSU_CELLS` and read them with `jCells()`: they are then computed once per cell
    instead of once per pixel (see `fsj-byakugan`). `data-noise-table` on the script tag lets `n2()` read a table; it
    repeats after 512 cells and does not help every jutsu, so measure it (`n2h()` never uses the table).
+   Shapes that are too costly for a shader can come from a picture: `data-sprite="<id>"` names a script element with a gray
+   WebP in base64, which the shader reads as `uSprite`; the cast waits until it is decoded. The figures of Arise are 3D
+   models in `scripts/sprites/`, drawn by `scripts/bake_sprites.py`.
    Use `px` for the position, never `gl_FragCoord`: `px` counts screen pixels also when the picture is drawn at a lower
    resolution. Look at the jutsu at *Resolution* 50 % too.
 2. Add the id to the `JUTSU` catalog (name, length, `'eye'` or `'gaze'` for where it happens, shake and flash) and to

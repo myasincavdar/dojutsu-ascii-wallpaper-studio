@@ -118,6 +118,7 @@ WE_CONDITIONS = {
     "hudPos": "showHud.value == true",
     "jutsuHold": "jutsuOn.value == true",
     "jutsuOverride": "jutsuOn.value == true",
+    "jutsuAuto": "jutsuOn.value == true",
     "dayStartHour": "dayNightMode.value == true",
     "nightStartHour": "dayNightMode.value == true",
     "sleepSeconds": "sleepMode.value == true",
@@ -189,6 +190,10 @@ EYE_DROPDOWN_LABELS = {
     "soul-king": "Soul King Adnyeus - 4-Pupil Almighty (Bleach)",
     "ulquiorra": "Ulquiorra - Segunda Etapa (Bleach)",
     "rukia-bankai": "Rukia - Hakka no Togame Bankai (Bleach)",
+    "shukaku": "Shukaku - One-Tail",
+    "kokushibo": "Kokushibo - Upper Moon One (Demon Slayer)",
+    "jinwoo": "Sung Jinwoo - Shadow Monarch (Solo Leveling)",
+    "shiki": "Shiki Ryougi - Mystic Eyes (Kara no Kyoukai)",
 }
 
 SECOND_EYE_LABELS = {
@@ -303,9 +308,22 @@ JUTSU_LABELS = {
     42: "Golden Wheel (Toneri)",
     43: "Amenominaka (Kaguya)",
     44: "White Rage (Kabuto)",
+    45: "Moon Breathing (Kokushibo)",
+    46: "Sand Burial (Shukaku)",
+    47: "Arise (Sung Jinwoo)",
+    48: "Lines of Death (Shiki)",
 }
 # Number of jutsu for descriptions: the override list (0 = Auto excluded) plus Izanagi (id 6), which is a state of the
 # Izanagi eyes and has no entry in the list
+# Seconds between two casts
+JUTSU_AUTO_LABELS = {
+    0: "Off",
+    30: "Every 30 seconds",
+    60: "Every minute",
+    120: "Every 2 minutes",
+    300: "Every 5 minutes",
+    600: "Every 10 minutes",
+}
 N_JUTSU = len([k for k in JUTSU_LABELS if k]) + 1
 # Expression of the computed "naruto" preset in index.html; build.py evaluates it in Python (see parse_index_html)
 NARUTO_PRESET_JS = "EYES.filter(e => e.cat !== 'Bonus Anime').map(e => e.id)"
@@ -502,6 +520,7 @@ def parse_index_html() -> dict:
         "lively_positions": parse_js_array(html, "LIVELY_POSITIONS"),
         "lively_perf_profiles": parse_js_array(html, "LIVELY_PERF_PROFILES"),
         "lively_jutsu_overrides": parse_js_array(html, "LIVELY_JUTSU_OVERRIDES", numeric=True),
+        "lively_jutsu_auto": parse_js_array(html, "LIVELY_JUTSU_AUTO", numeric=True),
     }
 
 
@@ -542,6 +561,7 @@ def build_config_json(data: dict) -> dict:
             "renderScale": "50..100 resolution (%) at which the picture is drawn; the layout stays the same",
             "autoScale": "true = lower the resolution only while the graphics card cannot keep up",
             "calmFps": "0 = off, 5..30 frames per second while the mouse has not moved for 2 seconds and no jutsu runs",
+            "jutsuAutoSeconds": "0 = off, 10..3600 = the eye casts its jutsu by itself every so many seconds",
             "batterySaver": "true = use the profile saver while the PC runs on battery",
             "sleepMode": "Auto-close eye and drop to 12 FPS after sleepSeconds of mouse inactivity",
             "availableEyes": [e["id"] for e in data["eyes"]],
@@ -564,8 +584,8 @@ def store_description(host: str, reactive: bool = False) -> str:
     paras.append(
         "Animated anime eyes drawn live in ASCII characters with WebGL2: the Sharingan, Mangekyo, Rinnegan, Byakugan "
         "and other dojutsu from Naruto and Boruto, plus eyes from Jujutsu Kaisen, Bleach, Code Geass, Hunter x Hunter, "
-        "Tokyo Ghoul, Chainsaw Man and Attack on Titan. Each eye has its own pattern, colors and movement: it "
-        "follows the mouse, blinks, and its pattern turns.")
+        "Tokyo Ghoul, Chainsaw Man, Attack on Titan, Demon Slayer, Solo Leveling and Kara no Kyoukai. Each eye has "
+        "its own pattern, colors and movement: it follows the mouse, blinks, and its pattern turns.")
     panel = "Lively's Customise panel" if lively else "Wallpaper Engine's properties"
     extras = "a desktop clock, the playing track, a day eye and a night eye" if lively else         "a desktop clock, a day eye and a night eye"
     if reactive:
@@ -813,6 +833,13 @@ def build_lively_properties(data: dict) -> dict:
             "help": "Auto uses each eye's own jutsu; or choose one jutsu for all eyes",
             "value": 0,
             "items": labels_for(data["lively_jutsu_overrides"], JUTSU_LABELS, "JUTSU_LABELS"),
+        },
+        "jutsuAuto": {
+            "type": "dropdown",
+            "text": "Automatic jutsu",
+            "help": "The eye casts its jutsu by itself, without a click (off by default)",
+            "value": 0,
+            "items": labels_for(data["lively_jutsu_auto"], JUTSU_AUTO_LABELS, "JUTSU_AUTO_LABELS"),
         },
         "mangaFilter": {
             "type": "checkbox",

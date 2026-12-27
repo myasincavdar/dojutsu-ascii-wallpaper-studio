@@ -6,18 +6,18 @@
     "value": 0,
     "items": [
       "config.json (Custom)",
-      "All 54 Eyes (Naruto + Bonus Anime)",
-      "All 42 Naruto & Boruto Dojutsu",
+      "All 58 Eyes (Naruto + Bonus Anime)",
+      "All 43 Naruto & Boruto Dojutsu",
       "All Sharingan & Mangekyo (20)",
       "All Rinnegan (6)",
       "Byakugan / Tenseigan / Jougan (5)",
       "Otsutsuki & Boruto (9)",
-      "Sage & Serpent / Bijuu (5)",
+      "Sage & Serpent / Bijuu (6)",
       "Special / Movie / Novel (4)",
       "Classic Evolution (5)",
       "Sasuke Path (6)",
       "Madara Path (6)",
-      "Bonus Anime Eyes (12)"
+      "Bonus Anime Eyes (15)"
     ]
   },
   "singleEye": {
@@ -80,7 +80,11 @@
       "Ichigo - Hollowfied / Vasto Lorde (Bleach)",
       "Soul King Adnyeus - 4-Pupil Almighty (Bleach)",
       "Ulquiorra - Segunda Etapa (Bleach)",
-      "Rukia - Hakka no Togame Bankai (Bleach)"
+      "Rukia - Hakka no Togame Bankai (Bleach)",
+      "Shukaku - One-Tail",
+      "Kokushibo - Upper Moon One (Demon Slayer)",
+      "Sung Jinwoo - Shadow Monarch (Solo Leveling)",
+      "Shiki Ryougi - Mystic Eyes (Kara no Kyoukai)"
     ]
   },
   "clickOn": {
@@ -280,7 +284,11 @@
       "Ichigo - Hollowfied / Vasto Lorde (Bleach)",
       "Soul King Adnyeus - 4-Pupil Almighty (Bleach)",
       "Ulquiorra - Segunda Etapa (Bleach)",
-      "Rukia - Hakka no Togame Bankai (Bleach)"
+      "Rukia - Hakka no Togame Bankai (Bleach)",
+      "Shukaku - One-Tail",
+      "Kokushibo - Upper Moon One (Demon Slayer)",
+      "Sung Jinwoo - Shadow Monarch (Solo Leveling)",
+      "Shiki Ryougi - Mystic Eyes (Kara no Kyoukai)"
     ]
   },
   "eyeGap": {
@@ -325,7 +333,7 @@
   "jutsuHold": {
     "type": "checkbox",
     "text": "Jutsu on long press",
-    "help": "Holding the left mouse button (or a finger) for half a second casts the current eye's jutsu; a short click still switches the eye (on by default). J and the Studio's Cast Jutsu button always cast. Each eye casts its own techniques in turn (44 in total, for example Amaterasu, Tsukuyomi, Susanoo, Shinra Tensei and Unlimited Void).",
+    "help": "Holding the left mouse button (or a finger) for half a second casts the current eye's jutsu; a short click still switches the eye (on by default). J and the Studio's Cast Jutsu button always cast. Each eye casts its own techniques in turn (48 in total, for example Amaterasu, Tsukuyomi, Susanoo, Shinra Tensei and Unlimited Void).",
     "value": true
   },
   "jutsuOverride": {
@@ -377,7 +385,25 @@
       "Eight Branches (Orochimaru)",
       "Golden Wheel (Toneri)",
       "Amenominaka (Kaguya)",
-      "White Rage (Kabuto)"
+      "White Rage (Kabuto)",
+      "Moon Breathing (Kokushibo)",
+      "Sand Burial (Shukaku)",
+      "Arise (Sung Jinwoo)",
+      "Lines of Death (Shiki)"
+    ]
+  },
+  "jutsuAuto": {
+    "type": "dropdown",
+    "text": "Automatic jutsu",
+    "help": "The eye casts its jutsu by itself, without a click (off by default)",
+    "value": 0,
+    "items": [
+      "Off",
+      "Every 30 seconds",
+      "Every minute",
+      "Every 2 minutes",
+      "Every 5 minutes",
+      "Every 10 minutes"
     ]
   },
   "mangaFilter": {

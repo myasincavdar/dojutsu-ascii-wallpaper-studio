@@ -1,5 +1,23 @@
 # Changelog
 
+## v11.8
+
+### New eyes and jutsu
+
+- Kokushibo (Demon Slayer): three eyes on each side of the face, with the kanji of his rank. His jutsu is Moon
+  Breathing: a crescent moon, three sword strokes and a vortex of crescent blades.
+- Shukaku, the One-Tail: a golden eye with a black star. Sand Burial: two hands of sand close around the eye and crush it.
+- Sung Jinwoo (Solo Leveling): an eye of blue and white light with fire at its corner. Arise: an army of shadows rises
+  behind the eye.
+- Shiki Ryougi (Kara no Kyoukai): a blue eye with a ring of red light around the pupil, which sees the lines of death.
+  Lines of Death: the picture is cut along these lines and falls apart.
+
+### New option
+
+- *Automatic jutsu* in the Studio, Lively and Wallpaper Engine: the eye casts its jutsu by itself, every 30 seconds to
+  every 10 minutes. Off by default. It also works while clicks are turned off.
+- Auto-evolve waits until a running jutsu has ended.
+
 ## v11.7
 
 ### Android app

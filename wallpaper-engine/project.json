@@ -2,7 +2,7 @@
   "contentrating": "Everyone",
   "ratingsex": "none",
   "ratingviolence": "none",
-  "description": "Animated anime eyes drawn live in ASCII characters with WebGL2: the Sharingan, Mangekyo, Rinnegan, Byakugan and other dojutsu from Naruto and Boruto, plus eyes from Jujutsu Kaisen, Bleach, Code Geass, Hunter x Hunter, Tokyo Ghoul, Chainsaw Man and Attack on Titan. Each eye has its own pattern, colors and movement: it follows the mouse, blinks, and its pattern turns.\n\n- Click to switch to the next eye, with a short morph between the two.\n- Hold the left mouse button for half a second to cast the eye's jutsu: Amaterasu, Tsukuyomi, Susanoo, Kamui, Shinra Tensei, Unlimited Void, Malevolent Shrine and others. Each eye casts its own techniques in turn.\n- Choose the eyes, colors, background, eye movement and character set in Wallpaper Engine's properties, or in the Studio panel inside the wallpaper, which adds playlists, favorites and saved scenes.\n- Optional, off by default: two different eyes side by side, a desktop clock, a day eye and a night eye, a sleep mode, OLED care (a slow pixel shift) and reaction to the audio playing on the PC.\n- 60 FPS by default; it runs on integrated graphics.\n\nWallpaper Engine passes only the mouse to wallpapers: hold the left button for a jutsu, and open the Studio with CONFIG in the top-right corner. Mouse input for wallpapers must be on in Wallpaper Engine's settings.\n\nRGB keyboard sync (beta) needs the small RGB bridge program from GitHub. The Lively, browser and screen saver versions and the source code are there too: https://github.com/myasincavdar/dojutsu-ascii-wallpaper-studio\n\nNothing is sent over the network. This is an unofficial fan project; names and characters belong to their rights holders.",
+  "description": "Animated anime eyes drawn live in ASCII characters with WebGL2: the Sharingan, Mangekyo, Rinnegan, Byakugan and other dojutsu from Naruto and Boruto, plus eyes from Jujutsu Kaisen, Bleach, Code Geass, Hunter x Hunter, Tokyo Ghoul, Chainsaw Man, Attack on Titan, Demon Slayer, Solo Leveling and Kara no Kyoukai. Each eye has its own pattern, colors and movement: it follows the mouse, blinks, and its pattern turns.\n\n- Click to switch to the next eye, with a short morph between the two.\n- Hold the left mouse button for half a second to cast the eye's jutsu: Amaterasu, Tsukuyomi, Susanoo, Kamui, Shinra Tensei, Unlimited Void, Malevolent Shrine and others. Each eye casts its own techniques in turn.\n- Choose the eyes, colors, background, eye movement and character set in Wallpaper Engine's properties, or in the Studio panel inside the wallpaper, which adds playlists, favorites and saved scenes.\n- Optional, off by default: two different eyes side by side, a desktop clock, a day eye and a night eye, a sleep mode, OLED care (a slow pixel shift) and reaction to the audio playing on the PC.\n- 60 FPS by default; it runs on integrated graphics.\n\nWallpaper Engine passes only the mouse to wallpapers: hold the left button for a jutsu, and open the Studio with CONFIG in the top-right corner. Mouse input for wallpapers must be on in Wallpaper Engine's settings.\n\nRGB keyboard sync (beta) needs the small RGB bridge program from GitHub. The Lively, browser and screen saver versions and the source code are there too: https://github.com/myasincavdar/dojutsu-ascii-wallpaper-studio\n\nNothing is sent over the network. This is an unofficial fan project; names and characters belong to their rights holders.",
   "file": "index.html",
   "general": {
     "properties": {
@@ -23,11 +23,11 @@
             "value": 0
           },
           {
-            "label": "All 54 Eyes (Naruto + Bonus Anime)",
+            "label": "All 58 Eyes (Naruto + Bonus Anime)",
             "value": 1
           },
           {
-            "label": "All 42 Naruto & Boruto Dojutsu",
+            "label": "All 43 Naruto & Boruto Dojutsu",
             "value": 2
           },
           {
@@ -47,7 +47,7 @@
             "value": 6
           },
           {
-            "label": "Sage & Serpent / Bijuu (5)",
+            "label": "Sage & Serpent / Bijuu (6)",
             "value": 7
           },
           {
@@ -67,7 +67,7 @@
             "value": 11
           },
           {
-            "label": "Bonus Anime Eyes (12)",
+            "label": "Bonus Anime Eyes (15)",
             "value": 12
           }
         ]
@@ -297,6 +297,22 @@
           {
             "label": "Rukia - Hakka no Togame Bankai (Bleach)",
             "value": 54
+          },
+          {
+            "label": "Shukaku - One-Tail",
+            "value": 55
+          },
+          {
+            "label": "Kokushibo - Upper Moon One (Demon Slayer)",
+            "value": 56
+          },
+          {
+            "label": "Sung Jinwoo - Shadow Monarch (Solo Leveling)",
+            "value": 57
+          },
+          {
+            "label": "Shiki Ryougi - Mystic Eyes (Kara no Kyoukai)",
+            "value": 58
           }
         ]
       },
@@ -774,6 +790,22 @@
           {
             "label": "Rukia - Hakka no Togame Bankai (Bleach)",
             "value": 54
+          },
+          {
+            "label": "Shukaku - One-Tail",
+            "value": 55
+          },
+          {
+            "label": "Kokushibo - Upper Moon One (Demon Slayer)",
+            "value": 56
+          },
+          {
+            "label": "Sung Jinwoo - Shadow Monarch (Solo Leveling)",
+            "value": 57
+          },
+          {
+            "label": "Shiki Ryougi - Mystic Eyes (Kara no Kyoukai)",
+            "value": 58
           }
         ],
         "condition": "dualEye.value == true"
@@ -1022,31 +1054,80 @@
           {
             "label": "White Rage (Kabuto)",
             "value": 43
+          },
+          {
+            "label": "Moon Breathing (Kokushibo)",
+            "value": 44
+          },
+          {
+            "label": "Sand Burial (Shukaku)",
+            "value": 45
+          },
+          {
+            "label": "Arise (Sung Jinwoo)",
+            "value": 46
+          },
+          {
+            "label": "Lines of Death (Shiki)",
+            "value": 47
+          }
+        ],
+        "condition": "jutsuOn.value == true"
+      },
+      "jutsuAuto": {
+        "order": 124,
+        "text": "Automatic jutsu",
+        "type": "combo",
+        "value": 0,
+        "options": [
+          {
+            "label": "Off",
+            "value": 0
+          },
+          {
+            "label": "Every 30 seconds",
+            "value": 1
+          },
+          {
+            "label": "Every minute",
+            "value": 2
+          },
+          {
+            "label": "Every 2 minutes",
+            "value": 3
+          },
+          {
+            "label": "Every 5 minutes",
+            "value": 4
+          },
+          {
+            "label": "Every 10 minutes",
+            "value": 5
           }
         ],
         "condition": "jutsuOn.value == true"
       },
       "mangaFilter": {
-        "order": 124,
+        "order": 125,
         "text": "Manga high-contrast filter",
         "type": "bool",
         "value": false
       },
       "showClock": {
-        "order": 125,
+        "order": 126,
         "text": "Show ASCII clock",
         "type": "bool",
         "value": false
       },
       "clock12h": {
-        "order": 126,
+        "order": 127,
         "text": "12-hour clock (AM/PM)",
         "type": "bool",
         "value": false,
         "condition": "showClock.value == true"
       },
       "clockPos": {
-        "order": 127,
+        "order": 128,
         "text": "Clock position",
         "type": "combo",
         "value": 3,
@@ -1079,13 +1160,13 @@
         "condition": "showClock.value == true"
       },
       "dayNightMode": {
-        "order": 128,
+        "order": 129,
         "text": "Day / Night auto eye",
         "type": "bool",
         "value": false
       },
       "dayStartHour": {
-        "order": 129,
+        "order": 130,
         "text": "Day start hour (0-23)",
         "type": "slider",
         "value": 7,
@@ -1097,7 +1178,7 @@
         "condition": "dayNightMode.value == true"
       },
       "nightStartHour": {
-        "order": 130,
+        "order": 131,
         "text": "Night start hour (0-23)",
         "type": "slider",
         "value": 20,
@@ -1109,19 +1190,19 @@
         "condition": "dayNightMode.value == true"
       },
       "oledCare": {
-        "order": 131,
+        "order": 132,
         "text": "OLED care (pixel shift, dimmer text)",
         "type": "bool",
         "value": false
       },
       "sleepMode": {
-        "order": 132,
+        "order": 133,
         "text": "Smart sleep / power saver",
         "type": "bool",
         "value": false
       },
       "sleepSeconds": {
-        "order": 133,
+        "order": 134,
         "text": "Sleep idle delay (sec)",
         "type": "slider",
         "value": 45,
@@ -1133,13 +1214,13 @@
         "condition": "sleepMode.value == true"
       },
       "audioReactive": {
-        "order": 134,
+        "order": 135,
         "text": "Audio reactive mode",
         "type": "bool",
         "value": false
       },
       "audioSens": {
-        "order": 135,
+        "order": 136,
         "text": "Audio sensitivity (%)",
         "type": "slider",
         "value": 100,
@@ -1151,19 +1232,19 @@
         "condition": "audioReactive.value == true"
       },
       "soundFx": {
-        "order": 136,
+        "order": 137,
         "text": "Synthesized chakra sound FX",
         "type": "bool",
         "value": false
       },
       "rgbSync": {
-        "order": 137,
+        "order": 138,
         "text": "RGB keyboard / LED sync (Local Bridge, beta)",
         "type": "bool",
         "value": false
       },
       "rgbBrightness": {
-        "order": 138,
+        "order": 139,
         "text": "RGB brightness (%)",
         "type": "slider",
         "value": 100,
@@ -1175,7 +1256,7 @@
         "condition": "rgbSync.value == true"
       },
       "density": {
-        "order": 139,
+        "order": 140,
         "text": "Character size",
         "type": "slider",
         "value": 12,
@@ -1186,7 +1267,7 @@
         "editable": true
       },
       "perfProfile": {
-        "order": 140,
+        "order": 141,
         "text": "Performance profile",
         "type": "combo",
         "value": 0,
@@ -1210,7 +1291,7 @@
         ]
       },
       "fps": {
-        "order": 141,
+        "order": 142,
         "text": "FPS limit (up to Wallpaper Engine's FPS)",
         "type": "slider",
         "value": 60,
@@ -1222,7 +1303,7 @@
         "condition": "perfProfile.value == 0"
       },
       "renderScale": {
-        "order": 142,
+        "order": 143,
         "text": "Resolution (%)",
         "type": "slider",
         "value": 100,
@@ -1234,14 +1315,14 @@
         "condition": "perfProfile.value == 0"
       },
       "autoScale": {
-        "order": 143,
+        "order": 144,
         "text": "Automatic resolution",
         "type": "bool",
         "value": false,
         "condition": "perfProfile.value == 0"
       },
       "calmFps": {
-        "order": 144,
+        "order": 145,
         "text": "Calm FPS (0 = off)",
         "type": "slider",
         "value": 0,
@@ -1253,13 +1334,13 @@
         "condition": "perfProfile.value == 0"
       },
       "batterySaver": {
-        "order": 145,
+        "order": 146,
         "text": "Power saver on battery",
         "type": "bool",
         "value": false
       },
       "glow": {
-        "order": 146,
+        "order": 147,
         "text": "Glow",
         "type": "slider",
         "value": 65,
@@ -1270,7 +1351,7 @@
         "editable": true
       },
       "spinSpeed": {
-        "order": 147,
+        "order": 148,
         "text": "Spin speed %",
         "type": "slider",
         "value": 100,
@@ -1281,19 +1362,19 @@
         "editable": true
       },
       "autoEvolve": {
-        "order": 148,
+        "order": 149,
         "text": "Auto-evolve when idle",
         "type": "bool",
         "value": false
       },
       "showHud": {
-        "order": 149,
+        "order": 150,
         "text": "Show title",
         "type": "bool",
         "value": true
       },
       "hudPos": {
-        "order": 150,
+        "order": 151,
         "text": "Title position",
         "type": "combo",
         "value": 0,
@@ -1326,7 +1407,7 @@
         "condition": "showHud.value == true"
       },
       "cfgOpacity": {
-        "order": 151,
+        "order": 152,
         "text": "CONFIG button opacity",
         "type": "slider",
         "value": 38,
@@ -1337,7 +1418,7 @@
         "editable": true
       },
       "background": {
-        "order": 152,
+        "order": 153,
         "text": "Background rain & dust",
         "type": "bool",
         "value": true

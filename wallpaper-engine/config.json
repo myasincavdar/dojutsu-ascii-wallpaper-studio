@@ -32,6 +32,7 @@
   "jutsuHold": true,
   "jutsuEnabled": false,
   "jutsuOverride": 0,
+  "jutsuAutoSeconds": 0,
   "audioReactive": false,
   "audioSens": 100,
   "charset": "ascii",
@@ -99,6 +100,7 @@
     "snake-sage",
     "orochimaru",
     "kurama",
+    "shukaku",
     "six-paths",
     "ketsuryugan",
     "ranmaru",
@@ -115,7 +117,10 @@
     "ichigo-hollow",
     "soul-king",
     "ulquiorra",
-    "rukia-bankai"
+    "rukia-bankai",
+    "kokushibo",
+    "jinwoo",
+    "shiki"
   ],
   "presets": {
     "all": [
@@ -156,6 +161,7 @@
       "snake-sage",
       "orochimaru",
       "kurama",
+      "shukaku",
       "six-paths",
       "ketsuryugan",
       "ranmaru",
@@ -172,7 +178,10 @@
       "ichigo-hollow",
       "soul-king",
       "ulquiorra",
-      "rukia-bankai"
+      "rukia-bankai",
+      "kokushibo",
+      "jinwoo",
+      "shiki"
     ],
     "naruto": [
       "one-tomoe",
@@ -212,6 +221,7 @@
       "snake-sage",
       "orochimaru",
       "kurama",
+      "shukaku",
       "six-paths",
       "ketsuryugan",
       "ranmaru",
@@ -271,6 +281,7 @@
       "snake-sage",
       "orochimaru",
       "kurama",
+      "shukaku",
       "six-paths"
     ],
     "special": [
@@ -314,7 +325,10 @@
       "ichigo-hollow",
       "soul-king",
       "ulquiorra",
-      "rukia-bankai"
+      "rukia-bankai",
+      "kokushibo",
+      "jinwoo",
+      "shiki"
     ]
   },
   "_help": {
@@ -337,6 +351,7 @@
     "renderScale": "50..100 resolution (%) at which the picture is drawn; the layout stays the same",
     "autoScale": "true = lower the resolution only while the graphics card cannot keep up",
     "calmFps": "0 = off, 5..30 frames per second while the mouse has not moved for 2 seconds and no jutsu runs",
+    "jutsuAutoSeconds": "0 = off, 10..3600 = the eye casts its jutsu by itself every so many seconds",
     "batterySaver": "true = use the profile saver while the PC runs on battery",
     "sleepMode": "Auto-close eye and drop to 12 FPS after sleepSeconds of mouse inactivity",
     "availableEyes": [
@@ -377,6 +392,7 @@
       "snake-sage",
       "orochimaru",
       "kurama",
+      "shukaku",
       "six-paths",
       "ketsuryugan",
       "ranmaru",
@@ -393,7 +409,10 @@
       "ichigo-hollow",
       "soul-king",
       "ulquiorra",
-      "rukia-bankai"
+      "rukia-bankai",
+      "kokushibo",
+      "jinwoo",
+      "shiki"
     ],
     "availableThemes": [
       "crimson",

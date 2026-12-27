@@ -318,8 +318,8 @@ def run_static_checks() -> list[str]:
     assert "innerHTML" not in gallery_html, "Unexpected innerHTML usage in gallery.html"
     assert len(cfg["playlist"]) == EXPECTED_EYES, f"Expected {EXPECTED_EYES} eyes in config.json playlist, got {len(cfg['playlist'])}"
     assert len(cfg["_help"]["availableEyes"]) == EXPECTED_EYES
-    assert len(lprops) == 54 and len(r_props) == 57, f"Expected 54 (+3 Reactive) Lively props, got {len(lprops)} / {len(r_props)}"
-    assert len(we_props) == 54, f"Expected 54 WE props, got {len(we_props)}"
+    assert len(lprops) == 55 and len(r_props) == 58, f"Expected 55 (+3 Reactive) Lively props, got {len(lprops)} / {len(r_props)}"
+    assert len(we_props) == 55, f"Expected 55 WE props, got {len(we_props)}"
     assert len(lprops["singleEye"]["items"]) == EXPECTED_EYES + 1, "singleEye must have Auto + every eye"
     assert len(we_props["singleEye"]["options"]) == EXPECTED_EYES + 1
 
@@ -332,6 +332,7 @@ def run_static_checks() -> list[str]:
     # Long-press jutsu is the one mouse feature that is on by default
     assert cfg["jutsuHold"] is True and r_props["jutsuHold"]["value"] is True and we_props["jutsuHold"]["value"] is True, "jutsuHold must default to on"
     assert cfg["jutsuOn"] is True and r_props["jutsuOn"]["value"] is True and we_props["jutsuOn"]["value"] is True, "jutsuOn must default to on"
+    assert cfg["jutsuAutoSeconds"] == 0 and r_props["jutsuAuto"]["value"] == 0 and str(we_props["jutsuAuto"]["value"]) == "0", "Automatic jutsu must default to off"
     # Optional features are off by default
     buttons = [p for p in re.findall(r'data-pair="([^"]+)"', html) if p != "mirror"]
     assert buttons == builtin_combos(), "The combo buttons in the Studio differ from LIVELY_DUAL_PRESETS"
@@ -348,13 +349,17 @@ def run_static_checks() -> list[str]:
     assert catalog_src, "JUTSU catalog not found"
     catalog = {int(k) for k in re.findall(r"^\s*(\d+):\s*\{label:", catalog_src.group(1), re.M)}
     glsl_ids = set()
-    for ids in re.findall(r'<script id="fsj-[a-z0-9_-]+" type="x-shader/x-jutsu"(?: data-noise-table)? data-jutsu="([0-9,]+)">', html):
+    for ids in re.findall(r'<script id="fsj-[a-z0-9_-]+" type="x-shader/x-jutsu"(?: data-noise-table)?(?: data-sprite="[a-z-]+")? data-jutsu="([0-9,]+)">', html):
         for j in ids.split(","):
             assert int(j) not in glsl_ids, f"Jutsu {j} has more than one shader block"
             glsl_ids.add(int(j))
     assert glsl_ids == catalog - {6}, f"Jutsu shader blocks {sorted(glsl_ids)} do not match the catalog {sorted(catalog - {6})}"
+    # A jutsu that reads a picture: the picture is in the page and the shader uses it
+    for sprite, code in re.findall(r'data-sprite="([a-z-]+)" data-jutsu="[0-9,]+">(.*?)</script>', html, re.S):
+        data = re.search(rf'<script id="{sprite}" type="text/plain">([A-Za-z0-9+/=]+)</script>', html)
+        assert data and base64.b64decode(data.group(1))[8:12] == b"WEBP" and "uniform sampler2D uSprite;" in code, f"Picture {sprite} of a jutsu"
     # The two options that make a jutsu faster (see CONTRIBUTING.md) are complete where they are used
-    for name, mark, code in re.findall(r'<script id="fsj-([a-z0-9_-]+)" type="x-shader/x-jutsu"( data-noise-table)? data-jutsu="[0-9,]+">(.*?)</script>', html, re.S):
+    for name, mark, code in re.findall(r'<script id="fsj-([a-z0-9_-]+)" type="x-shader/x-jutsu"( data-noise-table)?(?: data-sprite="[a-z-]+")? data-jutsu="[0-9,]+">(.*?)</script>', html, re.S):
         assert not mark or re.search(r"\bn2\(", code), f"{name}: data-noise-table without a call of n2()"
         assert "gl_FragCoord" not in code, f"{name}: use px (screen pixels at every resolution) instead of gl_FragCoord"
         cells = ["#define JUTSU_CELLS" in code, "void jutsuCells(" in code, " jCells(" in code]
@@ -423,7 +428,7 @@ def run_static_checks() -> list[str]:
     for ref_id in set(re.findall(r"document\.getElementById\(\s*'([^']+)'\s*\)", html)):
         assert ref_id in dom_ids, f"Dangling getElementById('{ref_id}') in index.html"
 
-    # LID_CURVES in JS repeats the constants of lidShapeU / lidShapeL (almighty, soul king, Bleach lids, all others)
+    # LID_CURVES in JS repeats the constants of lidShapeU / lidShapeL (almighty, soul king, Kokushibo, Jinwoo, Bleach lids, all others)
     num = r"(-?[\d.]+)"
     curves = [tuple(float(x) for x in re.findall(num, row)) for row in re.findall(r"(?:4\d|5\d|LID_CURVES\[53\] =|LID_DEFAULT =):? ?\[([^\]]+)\]", html)]
     shapes = []
@@ -431,7 +436,7 @@ def run_static_checks() -> list[str]:
         u, l = (re.search(r"uOpen[UL] \* ([\d.]+) \* pow\(.*?, ([\d.]+)\) \* \(1\.0 ([+-]) ([\d.]+) \* t\)", part) for part in (up, low))
         slant = re.search(r"slant = ([\d.]+) \* t", up)
         shapes.append(tuple(float(x) for x in (u[1], u[2], u[3] + u[4], l[1], l[2], l[3] + l[4], slant[1] if slant else 0)))
-    assert len(shapes) == 4 and sorted(curves) == sorted(shapes), f"LID_CURVES differs from the lid curves of the eye shaders: {curves} / {shapes}"
+    assert len(shapes) == 6 and sorted(curves) == sorted(shapes), f"LID_CURVES differs from the lid curves of the eye shaders: {curves} / {shapes}"
 
     # Shader portability: no pow(x, 2.0) (undefined for x < 0) and no smoothstep with edge0 >= edge1 (undefined)
     shader_src = html[html.index('<script id="fs-scene"'):html.index("<script>", html.index('<script id="fs-comp"'))]
@@ -443,7 +448,7 @@ def run_static_checks() -> list[str]:
 
     notes.append(f"STATIC OK: {len(required)} required files | SHA-256 synced (studio <-> WE <-> 3 ZIPs) | no file > 100 MB")
     notes.append("COMPLIANCE OK: CSP active | 0 innerHTML | 0 prompt() | LICENSE+NOTICE shipped in every package")
-    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 54 (+3 Reactive) Lively & 54 WE props wired | {len(OPTIONAL_BOOLS)} optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
+    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 55 (+3 Reactive) Lively & 55 WE props wired | {len(OPTIONAL_BOOLS)} optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
     return notes
 
 
@@ -1813,7 +1818,7 @@ def run_runtime_checks() -> list[str]:
                 click_times.append((time.perf_counter() - tc) * 1000.0)
             avg_click = sum(click_times) / len(click_times)
             max_click = max(click_times)
-            # Pre-warm only what the next input can show (it used to compile all 54 eyes at every start: ~15 CPU-s)
+            # Pre-warm only what the next input can show (it used to compile every eye at every start: ~15 CPU-s)
             page.wait_for_timeout(1500 * SLOW)
             warm_count = page.evaluate("() => window.DOJUTSU._stats().cachedShaders")
             assert warm_count <= 14, f"Background pre-warm compiled {warm_count} eye programs (expected only the reachable ones)"
@@ -2250,6 +2255,8 @@ def run_runtime_checks() -> list[str]:
 
             # ---- Test F2: dispose() releases shaders, timers, audio and listeners ----
             disp_res = page.evaluate("""() => {
+              window.DOJUTSU.prop('jutsuOn', true);
+              window.DOJUTSU.applyConfig({jutsuEnabled: true, jutsuOverride: 47}); window.DOJUTSU.castJutsu(true); // a jutsu with a picture
               window.DOJUTSU.prop('showClock', true);
               window.DOJUTSU.prop('dayNightMode', true);
               window.DOJUTSU.on('eyeChange', () => {});
@@ -2258,12 +2265,13 @@ def run_runtime_checks() -> list[str]:
               const after = window.DOJUTSU._stats();
               return { before, after };
             }""")
-            assert disp_res["before"]["activeTimers"] >= 2 and disp_res["before"]["cachedShaders"] >= 1
+            assert disp_res["before"]["activeTimers"] >= 2 and disp_res["before"]["cachedShaders"] >= 1 and disp_res["before"]["jutsu"]["pictures"] == 1, f"State before dispose(): {disp_res['before']}"
             after = disp_res["after"]
             assert (
                 after["disposed"] is True
                 and after["running"] is False
                 and after["cachedShaders"] == 0
+                and after["jutsu"]["pictures"] == 0
                 and after["activeTimers"] == 0
                 and after["hasAudioCtx"] is False
                 and after["hasMic"] is False
@@ -2782,7 +2790,9 @@ def run_runtime_checks() -> list[str]:
                   D.applyConfig({jutsuEnabled: true, jutsuOverride: jid}); D.setEye('itachi-ms', true);
                   for(let i = 0; i < 10; i++) D.step(1 / 30); }""", jid)
                 base = j_shot()
-                started = jp.evaluate("""() => { const D = window.DOJUTSU; D.castJutsu();
+                started = jp.evaluate("""async () => { const D = window.DOJUTSU; D.castJutsu();
+                  // A jutsu with a picture waits until it is decoded, in real time
+                  for(let i = 0; i < 2000 && D._stats().jutsu.waiting; i++){ D.step(1e-4); await new Promise(r => setTimeout(r, 5)); }
                   for(let i = 0; i < 30 && !D._stats().jutsu.running; i++) D.step(1 / 30);
                   return D._stats().jutsu; }""")
                 dur = jp.evaluate("() => window.DOJUTSU.state.jutsuDur")
@@ -2829,6 +2839,15 @@ def run_runtime_checks() -> list[str]:
             jp.evaluate("() => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig({jutsuOn: false}); for(let k = 0; k < 400; k++) D.step(1 / 30); }")
             jp.keyboard.press("j")
             off_all = jp.evaluate("() => window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting")
+            # Automatic jutsu: casts on its own at the chosen interval, also with clicks off, one cast after the other, and
+            # never with the Jutsu switch off. A cast by hand starts the count again.
+            timer = jp.evaluate("""() => { const D = window.DOJUTSU, S = D.state, out = {}; let at = [], t = 0; const step = (s) => { for(let k = 0; k < s * 10; k++){ t += 0.1; D.step(0.1); } };
+              D.resetDefaults(); const u = D.on('jutsuCast', () => at.push(+t.toFixed(1))); D.setEye('itachi-ms', true); step(30); out.off = at.length;
+              D.applyConfig({jutsuAutoSeconds: 10, clickOn: false}); t = 0; step(33); out.at = at;
+              D.prop('jutsuOn', false); D.prop('jutsuOn', true); at = []; t = 0; step(6); D.castJutsu(); step(8); out.byHand = at;
+              at = []; D.prop('jutsuOn', false); step(25); out.jutsuOff = at.length; D.prop('jutsuOn', true);
+              out.limits = [3, 99999, 0, 'x'].map(v => { D.applyConfig({jutsuAutoSeconds: v}); return D.cfg.jutsuAuto; });
+              out.host = [1, 5, 0].map(v => { D.prop('jutsuAuto', v); return D.cfg.jutsuAuto; }); u(); return out; }""")
             # Reading a pixel waits until the GPU has drawn the thousands of frames of this test; before that the browser shows no new ones
             jp.evaluate("() => { window.DOJUTSU.applyConfig({jutsuOn: true}); const gl = document.querySelector('canvas').getContext('webgl2'); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }")
             jp.keyboard.press("c")
@@ -2884,6 +2903,10 @@ def run_runtime_checks() -> list[str]:
             assert shown_in_browser == [False] * 4 and hidden_in_host == [True] * 4, \
                 f"Mic, export and capture must show in a browser and hide in hosts: {shown_in_browser} / {hidden_in_host}"
             assert off_all is False, "A jutsu was cast with the Jutsu switch off"
+            assert timer["off"] == 0 and timer["jutsuOff"] == 0 and len(timer["at"]) == 3 and all(9.8 <= b - a <= 10.4 for a, b in zip([0] + timer["at"], timer["at"])), \
+                f"Automatic jutsu: {timer}"
+            assert timer["byHand"] == [6.0], f"A cast by hand must start the count of the automatic jutsu again: {timer}"
+            assert timer["limits"] == [10, 3600, 0, 0] and timer["host"] == [30, 600, 0], f"Automatic jutsu settings: {timer}"
             assert no_clicks[0] == {"eye": "itachi-ms", "shocks": shocks, "run": False}, f"The picture reacted to the mouse with clicks off: {no_clicks[0]}"
             assert no_clicks[1]["run"] and no_clicks[2]["eye"] != "itachi-ms", f"J and Space must work with clicks off: {no_clicks}"
             assert hold["run"] is True and hold["eye"] == "itachi-ms", f"Holding the left button did not cast (or switched the eye): {hold}"
@@ -2896,7 +2919,7 @@ def run_runtime_checks() -> list[str]:
             assert not jfail, "Jutsu checks failed:\n" + "\n".join(jfail)
             assert cycle == [2, 3, 12, 2], f"Itachi should cycle Tsukuyomi, Amaterasu, Susanoo: {cycle}"
             assert not jerrors, "Errors or warnings while casting jutsu:\n" + "\n".join(jerrors[:10])
-            notes.append(f"JUTSU OK: {len(jutsu_ids)} jutsu compile, show on screen and end cleanly | per-eye cycling | J always, long press by default, right-click only with its option, short click switches the eye, nothing by mouse with clicks off | panel tabs, page buttons, playlist rail and drag scroll | [C] only with keys | Jutsu switch | downloads and mic hidden in hosts")
+            notes.append(f"JUTSU OK: {len(jutsu_ids)} jutsu compile, show on screen and end cleanly | per-eye cycling | J always, long press by default, right-click only with its option, short click switches the eye, nothing by mouse with clicks off, automatic jutsu | panel tabs, page buttons, playlist rail and drag scroll | [C] only with keys | Jutsu switch | downloads and mic hidden in hosts")
 
             # ---- Test J2: the same picture with and without float textures (noise table and per-cell values of jutsu) ----
             f_jobs = [["amaterasu", 3], ["byakugan", 5], ["kaiten", 15], ["tsukuyomi", 2], ["susanoo", 12], ["bloodmoon", 0]]
@@ -2916,9 +2939,10 @@ def run_runtime_checks() -> list[str]:
                 fp.evaluate("() => { for(const id of ['toast', 'hud', 'cfg-btn']) document.getElementById(id).style.display = 'none'; }")
                 shots = []
                 for f_name, f_id in f_jobs:
-                    fp.evaluate("""([name, id]) => { const D = DOJUTSU; D.resetDefaults(); D.setEye('itachi-ms', true);
+                    fp.evaluate("""async ([name, id]) => { const D = DOJUTSU; D.resetDefaults(); D.setEye('itachi-ms', true);
                       D.applyConfig(id ? {jutsuEnabled: true, jutsuOverride: id} : {atmosphere: name}); for(let i = 0; i < 20; i++) D.step(0.1);
-                      if(id) D.castJutsu(); }""", [f_name, f_id])
+                      if(id) D.castJutsu();
+                      for(let i = 0; i < 2000 && D._stats().jutsu.waiting; i++){ D.step(1e-4); await new Promise(r => setTimeout(r, 5)); } }""", [f_name, f_id])
                     for _ in range(2 if f_id else 1):
                         fp.evaluate("(id) => { const D = DOJUTSU, n = id ? Math.round(D.state.jutsuDur * 0.3 * 20) : 2; for(let i = 0; i < n; i++) D.step(1 / 20); }", f_id)
                         with Image.open(io.BytesIO(fp.screenshot(type="png"))) as im:
@@ -3685,11 +3709,12 @@ ENGINE_HELPERS = """() => {
   window.go = (n) => { skip = true; for(let i = 0; i < n; i++) D.step(1 / 30); skip = false; };
   window.eyeCheck = (ids) => ids.map(id => { D.setEye(id, true); go(3); const p = pic(); return [id, Math.max(...p) > 12 && p.some(v => v < 8), gl.getError()]; })
     .filter(r => !r[1] || r[2]);
-  window.jutsuCheck = (ids) => ids.map(id => { D.resetDefaults(); D.applyConfig({jutsuOverride: id, atmosphere: 'none'}); D.setEye('itachi-ms', true); go(10);
-    const a = pic(); D.castJutsu(); for(let i = 0; i < 30 && !D._stats().jutsu.running; i++) go(1);
+  window.jutsuCheck = async (ids) => { const out = []; for(const id of ids){ D.resetDefaults(); D.applyConfig({jutsuOverride: id, atmosphere: 'none'}); D.setEye('itachi-ms', true); go(10);
+    const a = pic(); D.castJutsu(); for(let i = 0; i < 4000 && D._stats().jutsu.waiting; i++){ skip = true; D.step(1e-4); skip = false; await new Promise(r => setTimeout(r, 5)); }
+    for(let i = 0; i < 30 && !D._stats().jutsu.running; i++) go(1);
     const s = D._stats().jutsu; go(Math.round(D.state.jutsuDur * 0.5 * 30)); const b = pic(); go(Math.round(D.state.jutsuDur * 0.55 * 30) + 30);
-    return [id, s.running && s.type === id && s.programs[id] === 'ready', a.reduce((m, v, i) => m + Math.abs(v - b[i]), 0) / a.length, D.state.jutsu === 0, gl.getError()]; })
-    .filter(r => !r[1] || r[2] < 1.5 || !r[3] || r[4]);
+    out.push([id, s.running && s.type === id && s.programs[id] === 'ready', a.reduce((m, v, i) => m + Math.abs(v - b[i]), 0) / a.length, D.state.jutsu === 0, gl.getError()]); }
+    return out.filter(r => !r[1] || r[2] < 1.5 || !r[3] || r[4]); };
 }"""
 
 

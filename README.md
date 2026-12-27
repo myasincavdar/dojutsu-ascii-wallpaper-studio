@@ -30,8 +30,8 @@ Click to switch eyes. Hold the mouse button to cast a jutsu.
 
 Animated anime eyes drawn live in ASCII characters with WebGL2: the Sharingan, Mangekyo, Rinnegan, Byakugan and other
 dojutsu from Naruto and Boruto, plus eyes from Jujutsu Kaisen, Bleach, Code Geass, Hunter x Hunter, Tokyo Ghoul,
-Chainsaw Man and Attack on Titan. Each eye has its own pattern, colors and movement: it follows the mouse, blinks, and
-its pattern turns. When the mouse rests, it looks around by itself. It runs as a live wallpaper in Lively Wallpaper and
+Chainsaw Man, Attack on Titan, Demon Slayer, Solo Leveling and Kara no Kyoukai. Each eye has its own pattern, colors
+and movement: it follows the mouse, blinks, and its pattern turns. When the mouse rests, it looks around by itself. It runs as a live wallpaper in Lively Wallpaper and
 Wallpaper Engine, as a Windows screen saver, and in the browser.
 
 ## Quick start
@@ -310,10 +310,11 @@ non-Latin layouts (Cyrillic, Greek, Arabic, Hebrew and others) they use the key 
   Naka, Baru, Rai and Hagoromo; Eternal Mangekyo of Sasuke and Madara
 - Rinnegan, also of Sasuke, Momoshiki and Urashiki; Rinne-Sharingan
 - Byakugan (Hyuga, Otsutsuki, golden), Tenseigan, Jougan, Kokugan, Senrigan
-- Toad Sage, Snake Sage, Orochimaru, Nine-Tails, Six Paths
+- Toad Sage, Snake Sage, Orochimaru, Nine-Tails, One-Tail (Shukaku), Six Paths
 - Ketsuryugan, Ranmaru, Shion, Kogan
 - Jujutsu Kaisen: Gojo, Sukuna. Bleach: Yhwach, Ichigo, Soul King, Ulquiorra, Rukia. Code Geass: Lelouch.
   Hunter x Hunter: Kurapika. Tokyo Ghoul: Kaneki. Chainsaw Man: Makima. Attack on Titan: Eren.
+  Demon Slayer: Kokushibo. Solo Leveling: Sung Jinwoo. Kara no Kyoukai: Shiki Ryougi.
 
 <details>
 <summary>All eye IDs</summary>
@@ -325,9 +326,9 @@ non-Latin layouts (Cyrillic, Greek, Arabic, Hebrew and others) they use the key 
 | Eternal Mangekyo | `sasuke-ems`, `madara-ems` |
 | Rinnegan | `rinnegan`, `sasuke-rinnegan`, `momoshiki-gold`, `momoshiki-red`, `urashiki-blue`, `rinne-sharingan` |
 | Byakugan and Otsutsuki | `byakugan`, `otsutsuki-byakugan`, `golden-byakugan`, `tenseigan`, `jougan`, `kokugan`, `senrigan` |
-| Sage, serpent and tailed beast | `sage-mode`, `snake-sage`, `orochimaru`, `kurama`, `six-paths` |
+| Sage, serpent and tailed beast | `sage-mode`, `snake-sage`, `orochimaru`, `kurama`, `shukaku`, `six-paths` |
 | Movie and novel | `ketsuryugan`, `ranmaru`, `shion`, `kogan` |
-| Other series | `gojo-six-eyes` (JJK), `sukuna` (JJK), `geass` (Code Geass), `kurapika` (H×H), `kaneki` (Tokyo Ghoul), `makima` (Chainsaw Man), `almighty` (Bleach), `eren-founding` (AoT), `ichigo-hollow` (Bleach), `soul-king` (Bleach), `ulquiorra` (Bleach), `rukia-bankai` (Bleach) |
+| Other series | `gojo-six-eyes` (JJK), `sukuna` (JJK), `geass` (Code Geass), `kurapika` (H×H), `kaneki` (Tokyo Ghoul), `makima` (Chainsaw Man), `almighty` (Bleach), `eren-founding` (AoT), `ichigo-hollow` (Bleach), `soul-king` (Bleach), `ulquiorra` (Bleach), `rukia-bankai` (Bleach), `kokushibo` (Demon Slayer), `jinwoo` (Solo Leveling), `shiki` (Kara no Kyoukai) |
 
 </details>
 
@@ -338,7 +339,8 @@ Studio. A short click still switches the eye. *Jutsu on long press* (on by defau
 default, because right-click also opens the desktop menu) are in the Studio; *Jutsu on long press* is also in Lively and
 Wallpaper Engine. Neither of them passes right-clicks to the wallpaper (they open the desktop menu), so hold the left
 button there. With *React to clicks and taps* off, neither of the two is used. Lively passes keys only when keyboard input is turned on in its settings; Wallpaper Engine passes none. Each eye casts its own techniques in turn: Itachi casts Tsukuyomi,
-then Amaterasu, then Susanoo. *Signature Jutsu type* picks one jutsu for every eye instead. Amaterasu, Kamui
+then Amaterasu, then Susanoo. *Signature Jutsu type* picks one jutsu for every eye instead. *Automatic jutsu* (off by
+default) lets the eye cast by itself, every 30 seconds to every 10 minutes, without a click. Amaterasu, Kamui
 and Object Manipulation happen where the mouse pointer is, or beside the eye when the mouse hasn't moved for a while. Susanoo and the
 marks of the toad sage take the color of the eye's owner. Susanoo also carries its owner's weapons: a burning sword and a
 round mirror (Itachi), a sword and black flames (Sasuke, Indra), two swords (Madara) or a lance (Shisui).
@@ -392,6 +394,10 @@ round mirror (Itachi), a sword and black flames (Sasuke, Indra), two swords (Mad
 | Golden Wheel (Toneri) | `tenseigan` |
 | Amenominaka (Kaguya) | `rinne-sharingan` |
 | White Rage (Kabuto) | `snake-sage` |
+| Moon Breathing (Kokushibo) | `kokushibo` |
+| Sand Burial (Shukaku) | `shukaku` |
+| Arise (Sung Jinwoo) | `jinwoo` |
+| Lines of Death (Shiki) | `shiki` |
 
 </details>
 
@@ -440,6 +446,7 @@ The link names only what differs from the default settings, for example `?eye=ku
 | `escale`, `offx`, `offy` | eye size and position in percent |
 | `hud`, `hudpos`, `clock`, `clockpos`, `clock12` | title and clock, their positions, 12-hour clock |
 | `jtype` | jutsu ID for every eye |
+| `jauto` | seconds between two automatic jutsu (10 to 3600), 0 = off |
 
 </details>
 
