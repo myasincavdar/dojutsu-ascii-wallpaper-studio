@@ -39,7 +39,7 @@ Wallpaper Engine, as a Windows screen saver, and in the browser.
 | Where | What to get | How |
 |---|---|---|
 | Wallpaper Engine | [Steam Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3859034786) | Subscribe. To install by hand instead, see [Wallpaper Engine](#wallpaper-engine-steam). |
-| Lively Wallpaper | `DOJUTSU-STUDIO-Lively.zip` | Drag the ZIP onto the Lively window. See [Lively Wallpaper](#lively-wallpaper-windows-free). |
+| Lively Wallpaper | `DOJUTSU-STUDIO-Lively.zip` | Add the ZIP to Lively. See [Lively Wallpaper](#lively-wallpaper-windows-free). |
 | Windows screen saver | `DOJUTSU-STUDIO-Windows.zip` | Extract it and run `Install-ScreenSaver.bat`. See [the screen saver](#windows-screen-saver-and-standalone-window). |
 | macOS or Linux | a free program such as Plash or Hidamari | Show the Studio page as the wallpaper. See [macOS and Linux](#macos-and-linux). |
 | Browser | nothing | Open the [web gallery](https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/). |
@@ -124,16 +124,26 @@ Every eye is listed in [The eyes](#the-eyes). You can try all of them in the [we
 
 ### Lively Wallpaper (Windows, free)
 
+The wallpaper works in both current versions of Lively:
+
+- The [Microsoft Store version](https://apps.microsoft.com/detail/9NTM2QC6QWS7) (tested with 2.8.1). It can show a
+  subscription page at the start. This wallpaper does not need the subscription: close the page with its X.
+- [Version 2.2.1 from GitHub](https://github.com/lively-community/lively/releases/tag/v2.2.1.0), which has no
+  subscription page.
+
 There are two Lively editions of the same wallpaper:
 
 | ZIP | What Lively sends to the wallpaper | Extra CPU use |
 |---|---|---|
 | `DOJUTSU-STUDIO-Lively.zip` (recommended) | the playing track, pause and resume | none |
-| `DOJUTSU-STUDIO-Lively-Reactive.zip` | the above, plus system audio and CPU / GPU load | about one CPU core on Lively 2.2.1, for as long as the wallpaper is shown |
+| `DOJUTSU-STUDIO-Lively-Reactive.zip` | the above, plus system audio and CPU / GPU load | about one CPU core on Lively 2.2.1 and 2.8.1, for as long as the wallpaper is shown |
 
 Choose the Reactive edition only if you want the audio or CPU effects (both are off by default).
 
-1. Drag the ZIP onto the Lively window, or use *+ → Choose a file*.
+1. Add the ZIP to Lively:
+   - Microsoft Store version: choose *+ Create → Upload your wallpaper → Browse files*, pick the ZIP and press
+     *Continue*. Then click the wallpaper in *My Library*.
+   - Version 2.2.1: drag the ZIP onto the Lively window, or use *+ → Choose a file*.
 2. To keep changes you make in the Studio, turn on *Lively → Settings → Wallpaper → Web browser → Disk cache*. With
    Lively's default (off), every start uses a new browser profile, so Studio changes (scenes, playlist edits,
    settings) are lost when Lively restarts. The Studio panel shows a note when this applies. Values from Lively's own
@@ -551,8 +561,9 @@ every push and pull request, tests the page in other browsers on Linux and macOS
 
 ## Questions and answers
 
-**Is it free?** Yes, and the source code is open (GPL-3.0). Lively Wallpaper is free too. Wallpaper Engine is a paid
-program on Steam.
+**Is it free?** Yes, and the source code is open (GPL-3.0). Lively Wallpaper can be used for free
+too; this wallpaper does not need the subscription that Lively's Microsoft Store version offers. Wallpaper Engine is a
+paid program on Steam.
 
 **Is it heavy on the PC?** It runs at 60 FPS by default, and every jutsu was measured on Intel UHD integrated graphics.
 *Performance profile → Power saver* limits it to 30 FPS at 75 % resolution.
