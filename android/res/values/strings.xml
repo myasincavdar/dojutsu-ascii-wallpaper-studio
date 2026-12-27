@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dojutsu ASCII</string>
+    <string name="description">Anime eyes drawn live in ASCII characters</string>
+    <string name="set_wallpaper">SET WALLPAPER</string>
+    <string name="no_live_wallpaper">This device has no screen for live wallpapers.</string>
+    <string name="no_webview">This app needs Android System WebView, which is missing or turned off.</string>
+    <style name="App" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorAccent">#ff242e</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+    </style>
+</resources>

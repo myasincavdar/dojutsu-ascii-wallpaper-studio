@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 72 of the 108 dp are visible at most, depending on the launcher's shape -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@android:color/black" />
+    <foreground>
+        <inset android:drawable="@mipmap/icon_front" android:inset="18dp" />
+    </foreground>
+    <monochrome android:drawable="@drawable/icon_line" />
+</adaptive-icon>

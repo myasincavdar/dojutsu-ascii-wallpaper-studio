@@ -16,6 +16,11 @@ DOJUTSU-STUDIO-RGB-Bridge.zip
 .build-cache/
 SHA256SUMS.txt
 
+# Android app and signing keys (python scripts/build_android.py)
+*.apk
+*.jks
+*.keystore
+
 # Windows screen saver binary (windows-standalone/build-scr.bat) -> attached to every GitHub Release
 windows-standalone/DojutsuStudio.scr
 windows-standalone/dojutsu-path.txt

@@ -2,6 +2,12 @@
 
 ## v11.7
 
+### Android app
+
+- New: a live wallpaper for Android 8 or newer, `DOJUTSU-STUDIO-Android.apk`, with the same eyes, jutsu and Studio. A tap on
+  an empty place of the home screen shows the next eye. The app has no permissions and no internet access, and it draws
+  only while the home screen is visible. It is not in the Play Store; the README has the installation steps.
+
 ### Phones, tablets and other browsers
 
 - On a phone the Studio opens as a sheet at the bottom, or beside the picture when the phone is held sideways. The eye
@@ -79,7 +85,7 @@ are off or at full quality by default, so the wallpaper looks and runs as before
 - *Resolution* (50 to 100 %): the picture is drawn with fewer pixels and enlarged. The layout stays the same, the
   characters get softer, and at 75 % a frame needs about half the graphics power.
 - *Automatic resolution* lowers the resolution only while the graphics card cannot keep up and raises it again afterwards.
-  It remembers what each jutsu needed. At 3440 x 1440 on an Intel UHD graphics chip, the Nine-Tails ran at 35 to 41 FPS
+  It remembers what each jutsu needed. On integrated graphics at a high resolution, the Nine-Tails ran at 35 to 41 FPS
   before and runs at 55 FPS in the first cast and 60 FPS in the next ones.
 - *Calm FPS* draws fewer frames while the mouse has not moved for 2 seconds and no jutsu runs. The next movement brings
   the full rate back at once.

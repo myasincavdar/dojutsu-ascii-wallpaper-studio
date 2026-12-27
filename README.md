@@ -43,13 +43,15 @@ Wallpaper Engine, as a Windows screen saver, and in the browser.
 | Windows screen saver | `DOJUTSU-STUDIO-Windows.zip` | Extract it and run `Install-ScreenSaver.bat`. See [the screen saver](#windows-screen-saver-and-standalone-window). |
 | macOS or Linux | a free program such as Plash or Hidamari | Show the Studio page as the wallpaper. See [macOS and Linux](#macos-and-linux). |
 | Browser | nothing | Open the [web gallery](https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/). |
-| Phone or tablet | nothing | Open the [Studio page](https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/dojutsu-studio/index.html) and use *Add to Home Screen* in the browser's share or menu button. It then opens like an app; it does not become the wallpaper of the phone. |
+| Android phone or tablet | `DOJUTSU-STUDIO-Android.apk` | Install it, open it and tap *SET WALLPAPER*. See [Android live wallpaper](#android-live-wallpaper). |
+| iPhone, iPad or a phone's browser | nothing | Open the [Studio page](https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/dojutsu-studio/index.html) and use *Add to Home Screen* in the browser's share or menu button. It then opens like an app; it does not become the wallpaper of the phone. |
 
 Downloads are on the [Releases](../../releases) page:
 
 - `DOJUTSU-STUDIO-Lively.zip`, or `DOJUTSU-STUDIO-Lively-Reactive.zip` if you want the audio and CPU effects (see below)
 - `DOJUTSU-STUDIO-WallpaperEngine.zip`
 - `DOJUTSU-STUDIO-Windows.zip`: screen saver and standalone window
+- `DOJUTSU-STUDIO-Android.apk`: live wallpaper for Android 8 or newer
 - `DOJUTSU-STUDIO-RGB-Bridge.zip`: bridge for the RGB keyboard and LED sync
 - a demo video and still images
 
@@ -226,9 +228,29 @@ enough: every jutsu was measured on Intel UHD Graphics. It also uses less power.
   add `...\steamapps\common\wallpaper_engine\bin\webwallpaper64.exe`, choose *High performance*, then set the
   wallpaper again.
 
-Tested on Windows 11 with Chrome, Lively 2.2.1, Wallpaper Engine 2.9.72 and an NVIDIA GeForce RTX laptop GPU.
+Tested on Windows 11 with Chrome, Lively 2.2.1, Wallpaper Engine 2.9.72 and an NVIDIA graphics card.
 
 </details>
+
+### Android live wallpaper
+
+`DOJUTSU-STUDIO-Android.apk` shows the eye behind the home screen, with the same eyes, jutsu and Studio. It needs
+Android 8 or newer. The app is not in the Play Store.
+
+1. Download the APK from the [Releases](../../releases) page on the phone and open it. Android asks for permission to
+   install apps from the browser or file manager, and Play Protect may ask too, because the app does not come from the
+   Play Store.
+2. Open *Dojutsu ASCII*, tap *SET WALLPAPER* and confirm in Android's preview.
+3. A tap on an empty place of the home screen shows the next eye, and holding casts the jutsu. The home screen's own menu
+   may open at the same time. To turn this off, open the app and switch off *CONFIG → Playlist → React to clicks and taps*.
+4. Changes you make in the app are on the home screen when you go back to it.
+5. To update, install the newer APK over the old one. Your settings stay. Uninstalling the app deletes them.
+
+The wallpaper draws only while the home screen is visible. It starts with 30 FPS and *Automatic resolution*; both can be
+changed under *Perf*. Reaction to sound, RGB sync and the export of pictures and clips are not in the app.
+
+It was tested on a phone and in an emulator with Android 14. An [issue](../../issues) that says how it runs on your phone
+helps.
 
 ### macOS and Linux
 
@@ -492,6 +514,7 @@ python scripts/build.py                      # config.json, Lively and WE manife
 python scripts/verify_all.py --static-only   # files, schemas, packages and security checks (pip install -r requirements-ci.txt)
 python scripts/verify_all.py                 # the above plus tests in Chrome on Windows (pip install -r requirements-test.txt)
 python scripts/verify_all.py --engines firefox,webkit   # only the page in other browsers, on any system (python -m playwright install firefox webkit)
+python scripts/build_android.py --keystore KEY.jks --version 11.7   # the Android app (needs a JDK and the Android SDK)
 python scripts/render_previews.py            # renders wallpaper-engine/preview.gif, the square Workshop preview
 python scripts/render_previews.py --gallery  # draws the pictures of the eyes in gallery/ (add eye IDs to draw only those)
 ```
@@ -505,8 +528,9 @@ every push and pull request, tests the page in other browsers on Linux and macOS
 │                          manifest.webmanifest, sw.js and icons for the page on a phone's home screen
 ├── wallpaper-engine/      Wallpaper Engine project: preview.gif (render_previews.py) and generated project.json and copies
 ├── windows-standalone/    screen saver source and build script, launcher, installer
+├── android/               live wallpaper for Android: three Java files around the same page
 ├── rgb-bridge/            local RGB bridge to OpenRGB, Razer Chroma, SteelSeries GG, OpenRazer, WLED, Hyperion and Home Assistant
-├── scripts/               build.py, verify_all.py, render_previews.py
+├── scripts/               build.py, build_android.py, verify_all.py, render_previews.py
 ├── gallery.html           gallery of all eyes (index.html redirects here on GitHub Pages)
 ├── sitemap.xml            the addresses of the web pages, for search engines
 ├── google*.html           proof for Google Search Console, must stay
@@ -529,8 +553,9 @@ program on Steam.
 **Does it work on macOS, Linux or a phone?** In the browser, yes: the page needs only a current browser with WebGL2, and
 every eye and jutsu is tested in the engines of Chrome, Firefox and Safari. On a phone, a tap shows the next eye and
 holding casts the jutsu. Added to the home screen, the page opens without the browser's bars and also without a
-connection. It is not a phone wallpaper. The packages and the screen saver are for Windows. On macOS and Linux another
-program can show the page as the wallpaper, see [macOS and Linux](#macos-and-linux).
+connection. On Android an app makes it the wallpaper, see [Android live wallpaper](#android-live-wallpaper); iPhones do
+not allow this. The other packages and the screen saver are for Windows. On macOS and Linux another program can show
+the page as the wallpaper, see [macOS and Linux](#macos-and-linux).
 The RGB bridge also runs on Linux.
 
 **Is it official?** No, it is an unofficial fan project.
@@ -550,6 +575,7 @@ The RGB bridge also runs on Linux.
 - Settings are stored in the `localStorage` of the browser or host on your device. *Reset Studio settings* clears them.
 - The published web page keeps a copy of its own files (about 1 MB) in the browser, so that it also opens without a
   connection. Clearing the site's data in the browser removes it.
+- The Android app asks for no permissions and has no internet access. Its settings are not copied to Android's cloud backup.
 - Optional inputs are only used in memory and never stored or sent: the browser microphone (only after you click
   *Enable Browser Mic Input*), Lively's information about the playing track (and, in the Reactive edition, system
   audio levels and CPU / GPU load), and Wallpaper Engine's audio levels. The hosts send these while the wallpaper

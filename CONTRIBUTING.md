@@ -104,12 +104,15 @@ come from the `LIVELY_*` tables near the end of `index.html`. Each entry needs a
    `.github/ISSUE_TEMPLATE/bug_report.yml`, add the changes to `CHANGELOG.md`, run the build and the tests, and commit.
 2. Push a tag `v<VERSION>` (for example `v12`). The release workflow builds every package, the checksums and the
    provenance attestation, and creates a draft release. Running it again updates the files of that draft.
-3. Attach the large files that are not in git:
+3. Build the Android app with the project's own signing key, which is not in git: `python scripts/build_android.py
+   --keystore KEY.jks --version 11.7`. Attach `DOJUTSU-STUDIO-Android.apk` to the draft and add its checksum to
+   `SHA256SUMS.txt`. Phones only accept an update that is signed with the same key.
+4. Attach the large files that are not in git:
    `gh release upload v<VERSION> DOJUTSU-STUDIO-demo.mp4 DOJUTSU-STUDIO-stills.zip`, then publish the draft.
-4. Wallpaper Engine: open `wallpaper-engine/project.json` in the Wallpaper Engine editor and share it to the
+5. Wallpaper Engine: open `wallpaper-engine/project.json` in the Wallpaper Engine editor and share it to the
    Workshop. After the first upload, copy the `workshopid` the editor writes into `project.json` to `WE_WORKSHOP_ID`
    in `scripts/build.py`, so later builds keep it and updates go to the same Workshop item.
-5. GitHub Pages (once): *Settings → Pages → Deploy from a branch → `main` / root*. The site root redirects to the
+6. GitHub Pages (once): *Settings → Pages → Deploy from a branch → `main` / root*. The site root redirects to the
    gallery that the README links to.
 
 ## Fan art and copyright
