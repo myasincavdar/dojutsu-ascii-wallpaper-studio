@@ -1705,6 +1705,154 @@ def start_mock_openrgb_and_bridge():
     return f"http://127.0.0.1:{bport}/rgb", bstate, received_led_frames, frames_lock, cleanup
 
 
+def check_lively_notes(browser, url: str) -> str:
+    """The notes of the Studio inside Lively show only while they apply. The page cannot read Lively's settings: storage
+    that is still there at a later start proves that Disk cache is on, and only the Reactive edition has the options for
+    sound and CPU / GPU load in Lively's own panel."""
+    errors: list[str] = []
+
+    def start(ctx, reactive=False, page=None):
+        """A start of the player (a new page) or a reload of the same one; Lively then sends its saved values"""
+        pg = page or ctx.new_page()
+        if page:
+            pg.reload(wait_until="domcontentloaded")
+        else:
+            pg.on("pageerror", lambda e: errors.append(str(e)))
+            pg.goto(url, wait_until="domcontentloaded")
+        pg.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+        pg.evaluate("""(reactive) => { const send = window.livelyPropertyListener; send('glow', 65); send('clickOn', true); if(reactive){ send('audioReactive', false); send('systemStress', false); }
+          window.DOJUTSU.openConfig(true); window.tick = (id) => document.getElementById(id).click();
+          window.note = () => { const n = document.getElementById('host-note'); return n.hidden ? '' : [['Disk cache', 'disk'], ['System audio', 'audio'], ['CPU/GPU', 'load']].filter(x => n.textContent.includes(x[0])).map(x => x[1]).join(); };
+          window.shut = () => document.querySelector('#host-note .host-note-x').click(); }""", reactive)
+        return pg
+
+    # Disk cache off, or the very first start: a note after the first change made in the Studio, also after a reload
+    ctx = browser.new_context(viewport={"width": 1100, "height": 720})
+    pg = start(ctx)
+    got = pg.evaluate("() => { const out = [note()]; tick('chk-auto'); out.push(note()); shut(); out.push(note()); tick('chk-auto'); out.push(note()); return out; }")
+    assert got == ["", "disk", "", ""], f"Disk cache note at a first start [before a change, after it, closed, after another change]: {got}"
+    pg.wait_for_timeout(500 * SLOW)
+    pg = start(ctx, page=pg)
+    got = pg.evaluate("() => { tick('chk-auto'); return note(); }")
+    assert got == "disk", f"A reload is no proof that Disk cache is on: {got}"
+    pg.wait_for_timeout(500 * SLOW)
+    pg.close()
+    # A later start with the same storage: Disk cache is on. No note any more, also after a reset of the Studio
+    pg = start(ctx)
+    got = pg.evaluate("() => { tick('chk-auto'); const out = [note()]; window.DOJUTSU.resetDefaults(); return out; }")
+    pg.close()
+    pg = start(ctx)
+    got.append(pg.evaluate("() => { tick('chk-auto'); return note(); }"))
+    assert got == ["", ""], f"Disk cache note although it is on [next start, after a reset]: {got}"
+    # Standard edition: the options for sound and load explain at once what is missing. Closing one note keeps the other,
+    # also at the next start, until the option is switched on again
+    got = pg.evaluate("""() => { const out = []; tick('chk-audio'); out.push(note()); shut(); out.push(note()); tick('chk-sys'); out.push(note()); tick('chk-sys'); out.push(note()); tick('chk-sys'); return out; }""")
+    assert got == ["audio", "", "load", ""], f"Notes of the standard edition: {got}"
+    pg.wait_for_timeout(500 * SLOW)
+    pg.close()
+    pg = start(ctx)
+    got = pg.evaluate("() => { const out = [note()]; tick('chk-audio'); tick('chk-audio'); out.push(note()); return out; }")
+    assert got == ["load", "audio,load"], f"A closed note at the next start [kept closed, option switched on again]: {got}"
+    ctx.close()
+    # Reactive edition: no note, however late the first reading arrives
+    ctx = browser.new_context(viewport={"width": 1100, "height": 720})
+    pg = start(ctx, reactive=True)
+    pg.wait_for_function("() => performance.now() > 4200", timeout=15000 * SLOW)
+    got = pg.evaluate("() => { tick('chk-audio'); tick('chk-sys'); return note(); }")
+    assert got == "disk", f"The Reactive edition has sound and load: {got}"
+    ctx.close()
+    assert not errors, f"Lively notes: {errors}"
+    return "LIVELY NOTES OK: Disk cache until storage has survived a start, not after a reset | missing sound and load only in the standard edition | closed one by one"
+
+
+def check_host_pickers(browser, url: str) -> str:
+    """Lists and color fields of the Studio inside Lively and Wallpaper Engine. A browser opens them as windows of their
+    own; both hosts also pass a click on such a window to the page behind it, which closes the window and presses what lies
+    under it. So the page must draw them itself. Neither host reports a held button while the mouse moves."""
+    done = []
+    for host, call in (("Lively", "window.livelyPropertyListener('glow', 65)"),
+                       ("Wallpaper Engine", "window.wallpaperPropertyListener.applyUserProperties({glow: {value: 65}})"), ("a browser", "0")):
+        ctx = browser.new_context(viewport={"width": 1100, "height": 720})
+        pg, errors = ctx.new_page(), []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(f"{url}?manual=1", wait_until="domcontentloaded")
+        pg.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+        pg.evaluate(f"() => {{ {call}; window.DOJUTSU.applyConfig({{dualEye: true, dayNightMode: true}}); window.DOJUTSU.openConfig(true); }}")
+        pg.evaluate("""() => { window.native = [];
+          addEventListener('mousedown', e => { if(e.target.tagName === 'SELECT') native.push([e.target.id, !e.defaultPrevented]); });
+          addEventListener('click', e => { if(e.target.type === 'color') native.push([e.target.id, !e.defaultPrevented]); });
+          window.tab = (n) => [...document.querySelectorAll('#p-nav .p-tab')].find(t => t.textContent === n).click();
+          window.mid = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+          // Mouse messages the way the hosts pass them on: no held button while the mouse moves
+          window.send = (type, x, y) => { const el = document.elementFromPoint(x, y) || document.body, o = {bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: type === 'move' ? -1 : 0, buttons: type === 'down' ? 1 : 0, pointerType: 'mouse', pointerId: 1, isPrimary: true};
+            el.dispatchEvent(new PointerEvent('pointer' + type, o)); el.dispatchEvent(new MouseEvent('mouse' + type, Object.assign({}, o, {button: 0})));
+            if(type === 'down') window.sent = el; if(type === 'up' && window.sent === el) el.click(); };
+          window.press = (e) => { const [x, y] = mid(e); send('move', x, y); send('down', x, y); send('up', x, y); }; }""")
+        pg.wait_for_function("() => Math.abs(document.getElementById('panel').getBoundingClientRect().right - innerWidth) < 1.5", timeout=4000 * SLOW)
+        controls = pg.evaluate("""() => { const out = [];
+          for(const t of document.querySelectorAll('#p-nav .p-tab')){ t.click();
+            for(const el of document.querySelectorAll('.p-body > .on :is(select, input[type=color])')) if(el.offsetParent) out.push([t.textContent, el.id]); }
+          return out; }""")
+        assert len(controls) > 10, f"{host}: lists and color fields not found: {controls}"
+        if host == "a browser":
+            pg.evaluate("() => { tab('LOOK'); press(document.getElementById('sel-theme')); press(document.getElementById('col-main')); }")
+            assert pg.evaluate("() => [native, document.getElementById('pop').hidden]") == [[["sel-theme", True], ["col-main", True]], True], "A browser must keep its own lists and color picker"
+            ctx.close()
+            continue
+        for tab, cid in controls:
+            r = pg.evaluate("""([t, id]) => { tab(t); const el = document.getElementById(id), pop = document.getElementById('pop'); el.scrollIntoView({block: 'center'});
+              return new Promise(done => setTimeout(() => { native.length = 0; press(el);
+                const box = pop && !pop.hidden && pop.getBoundingClientRect(), pan = document.getElementById('panel').getBoundingClientRect(), own = el.getBoundingClientRect();
+                const res = {native: native.some(n => n[1]), open: !!box, items: pop ? pop.querySelectorAll('.pop-item').length : 0, options: el.options ? el.options.length : 0,
+                  inside: !!box && box.left >= pan.left && box.right <= pan.right && box.top >= 0 && box.bottom <= innerHeight - 40, covers: !!box && box.top < own.bottom - 1 && box.bottom > own.top + 1};
+                press(el); res.closed = !!pop && pop.hidden; done(res); }, 60)); }""", [tab, cid])
+            assert not r["native"], f"{host}: {cid} opens a window of its own: {r}"
+            assert r["open"] and r["inside"] and not r["covers"] and r["closed"], f"{host}: the list or color picker of {cid}: {r}"
+            assert cid.startswith("col-") or r["items"] == r["options"], f"{host}: {cid} shows {r['items']} of {r['options']} entries"
+        # A choice arrives as one change and does not press what lies under the list
+        got = pg.evaluate("""() => { tab('LOOK'); const D = window.DOJUTSU, sel = document.getElementById('sel-theme'); D.applyConfig({customColorEnabled: false, mangaFilter: false});
+          const checks = () => [...document.querySelectorAll('.p-body > .on input[type=checkbox]')].filter(c => c.id !== 'chk-eyetheme').map(c => c.checked).join(); const c0 = checks(); let n = 0; sel.addEventListener('change', () => n++);
+          press(sel); press(document.querySelectorAll('#pop .pop-item')[2]); return {theme: D.cfg.theme, shown: sel.value, changes: n, same: checks() === c0, closed: document.getElementById('pop').hidden}; }""")
+        assert got == {"theme": 2, "shown": "2", "changes": 1, "same": True, "closed": True}, f"{host}: choosing a theme: {got}"
+        # A long list opens at the current entry; dragging it and its rail scroll it, and a drag chooses nothing
+        long = pg.evaluate("""() => { tab('EYES'); const D = window.DOJUTSU, sel = document.getElementById('sel-second'); D.applyConfig({dualEye: true}); D.prop('secondEye', 30); sel.dispatchEvent(new Event('input', {bubbles: true}));
+          sel.value = D.cfg.secondEye; press(sel); const list = document.getElementById('pop-list'), act = list.querySelector('.act'), out = {}, was = D.cfg.secondEye;
+          const l = list.getBoundingClientRect(), a = act.getBoundingClientRect(); out.current = a.top >= l.top - 1 && a.bottom <= l.bottom + 1 && act.textContent === sel.selectedOptions[0].textContent;
+          let t = list.scrollTop, x = l.left + 40, y = l.top + l.height / 2; send('move', x, y); send('down', x, y); for(let k = 1; k <= 8; k++) send('move', x, y + 10 * k); send('up', x, y + 80);
+          out.dragged = Math.round(t - list.scrollTop); return new Promise(done => setTimeout(() => { out.open = !document.getElementById('pop').hidden; out.kept = D.cfg.secondEye === was;
+            const tr = document.querySelector('#pop .rail-track').getBoundingClientRect(); send('down', tr.left + 5, tr.bottom - 2); send('up', tr.left + 5, tr.bottom - 2);
+            out.end = list.scrollHeight - list.clientHeight - list.scrollTop < 3; send('down', 200, 300); out.outside = document.getElementById('pop').hidden; send('up', 200, 300); done(out); }, 60)); }""")
+        assert long == {"current": True, "dragged": 80, "open": True, "kept": True, "end": True, "outside": True}, f"{host}: a long list: {long}"
+        # Color picker: it starts at the current color; the field and the hue bar follow a drag, also outside the field
+        color = pg.evaluate("""() => { tab('LOOK'); const D = window.DOJUTSU, el = document.getElementById('col-main'), out = {}; el.value = '#3366cc'; press(el); out.start = document.getElementById('pop-hex').textContent.slice(0, 7);
+          const f = document.querySelector('#pop .sv').getBoundingClientRect(), h = document.querySelector('#pop .hue').getBoundingClientRect();
+          send('down', h.left + 5, h.top + 5); send('move', h.left - 40, h.top + 5); send('up', h.left - 40, h.top + 5); out.red = D.cfg.customMainColor;
+          send('down', f.left + 20, f.top + 20); send('move', f.right + 60, f.top - 30); out.corner = D.cfg.customMainColor; send('up', f.right + 60, f.top - 30); send('move', f.left + 2, f.bottom - 2); out.after = D.cfg.customMainColor;
+          out.on = D.cfg.customColorEnabled; out.field = el.value; document.querySelector('#pop .pop-done').click(); out.closed = document.getElementById('pop').hidden; return out; }""")
+        assert color["start"] == "#3366CC" and color["red"].lower() == "#cc3333", f"{host}: color picker: {color}"
+        assert [color[k] for k in ("corner", "after", "on", "field", "closed")] == ["#ff0000", "#ff0000", True, "#ff0000", True], f"{host}: color picker: {color}"
+        # The event of a scroll before the list was opened can arrive late; only a scroll after it closes the list
+        late = pg.evaluate("""() => { tab('LOOK'); const b = document.querySelector('.p-body'), pop = document.getElementById('pop'), out = []; b.scrollTop = 40; press(document.getElementById('sel-charset'));
+          b.dispatchEvent(new Event('scroll')); out.push(pop.hidden); b.scrollTop = 0; b.dispatchEvent(new Event('scroll')); out.push(pop.hidden); return out; }""")
+        assert late == [False, True], f"{host}: a list and scrolling the panel: {late}"
+        # A slider follows the mouse until the button is released
+        slider = pg.evaluate("""() => { tab('LOOK'); const D = window.DOJUTSU, el = document.getElementById('rng-glow'), r = el.getBoundingClientRect(), y = r.top + r.height / 2, out = []; let changes = 0; el.addEventListener('change', () => changes++);
+          D.applyConfig({glow: 65}); send('down', r.left + r.width / 2, y); send('move', r.right + 50, y + 30); out.push(+el.value === +el.max, Math.round(D.cfg.glow * 100) === +el.max); send('move', r.left - 50, y); out.push(+el.value === +el.min);
+          send('up', r.left - 50, y); send('move', r.right, y); out.push(+el.value === +el.min, changes); return out; }""")
+        assert slider == [True, True, True, True, 1], f"{host}: dragging a slider: {slider}"
+        # Keys, where a host passes them: Space opens the list, arrows and Enter choose, Escape closes only the list
+        pg.evaluate("() => { tab('LOOK'); window.DOJUTSU.prop('charset', 0); const s = document.getElementById('sel-charset'); s.selectedIndex = 0; s.focus(); }")
+        for key in ("Space", "ArrowDown", "Enter"): pg.keyboard.press(key)
+        keys = [pg.evaluate("() => document.getElementById('sel-charset').selectedIndex")]
+        pg.keyboard.press("Space"); pg.keyboard.press("Escape")
+        keys += pg.evaluate("() => [document.getElementById('pop').hidden, document.getElementById('panel').classList.contains('open')]")
+        assert keys == [1, True, True], f"{host}: list by keyboard: {keys}"
+        assert not errors, f"{host}: {errors}"
+        done.append(f"{host} {len(controls)}")
+        ctx.close()
+    return f"STUDIO LISTS IN HOSTS OK: drawn by the page ({', '.join(done)} lists and color fields), drag, rail, color picker, sliders, keys; a browser keeps its own"
+
+
 def run_runtime_checks() -> list[str]:
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
@@ -2521,14 +2669,6 @@ def run_runtime_checks() -> list[str]:
               send('preset', 1); send('singleEye', 4); send('dualEye', true); send('dualPreset', 1); send('secondEye', 0);
               await new Promise(r => setTimeout(r, 200));
               out.hydrated = D.state.curEntry.eye.id === 'sasuke-ems' && D.cfg.secondEye === 'sasuke-rinnegan';
-              D.openConfig(true);
-              const note = document.getElementById('host-note');
-              out.noDiskNoteBeforeEdit = note.hidden;                      // nothing to lose yet
-              const chk = document.getElementById('chk-auto'); chk.click(); chk.click();   // a Studio change
-              out.diskCacheNote = !note.hidden && note.textContent.includes('Disk cache');
-              note.querySelector('.host-note-x').click();
-              out.noteCloses = note.hidden;
-              D.openConfig(false);
               send('secondEye', 3);   // the combo owns the right eye
               out.rightKept = D.cfg.secondEye === 'sasuke-rinnegan';
               send('singleEye', 5);   // ... and the left eye while dual-eye mode is on
@@ -2557,21 +2697,6 @@ def run_runtime_checks() -> list[str]:
             assert live_eyes == kept_eyes == fresh_eyes == {"left": "sasuke-ems", "right": "sasuke-rinnegan"}, \
                 f"Live vs restart mismatch: live={live_eyes} kept={kept_eyes} fresh={fresh_eyes}"
             nctx.close()
-            # Host note: no Disk-cache warning once storage survived; the standard Lively edition explains missing feeds
-            epage.wait_for_function("() => performance.now() > 4200", timeout=15000)
-            hn = epage.evaluate("""() => {
-              const D = window.DOJUTSU, note = document.getElementById('host-note'), out = {};
-              D.openConfig(true);
-              out.noDiskNoteWithStorage = note.hidden;
-              window.livelyPropertyListener('audioReactive', true);
-              out.audioNote = !note.hidden && note.textContent.includes('Reactive');
-              window.livelyAudioListener(new Array(128).fill(0)); // the Reactive edition streams audio
-              D.openConfig(true);
-              out.audioNoteGone = note.hidden;
-              D.openConfig(false);
-              return out;
-            }""")
-            assert all(hn.values()), f"Lively host note failed: {hn}"
             ectx.close()
             # Wallpaper Engine keeps its profile: never show the Lively note there
             wctx = browser.new_context(viewport={"width": 1280, "height": 720})
@@ -2584,7 +2709,8 @@ def run_runtime_checks() -> list[str]:
             assert we_note_hidden, "Lively-only host note shown under Wallpaper Engine"
             wctx.close()
             assert not eerrors, "Runtime errors in host eye precedence tests:\n" + "\n".join(eerrors)
-            notes.append("HOST EYES OK: combo > lock > playlist identical live, after restart with storage and with a fresh profile | Lively Disk-cache note after a Studio change, closable | Reactive notes")
+            notes.append("HOST EYES OK: combo > lock > playlist identical live, after restart with storage and with a fresh profile")
+            notes.append(check_lively_notes(browser, studio_url))
 
             # ---- Test I: resilience and pacing (GPU reset, shared storage, links, panel, frame pacing, reduced motion) ----
             ierrors: list[str] = []
@@ -2920,6 +3046,9 @@ def run_runtime_checks() -> list[str]:
             assert cycle == [2, 3, 12, 2], f"Itachi should cycle Tsukuyomi, Amaterasu, Susanoo: {cycle}"
             assert not jerrors, "Errors or warnings while casting jutsu:\n" + "\n".join(jerrors[:10])
             notes.append(f"JUTSU OK: {len(jutsu_ids)} jutsu compile, show on screen and end cleanly | per-eye cycling | J always, long press by default, right-click only with its option, short click switches the eye, nothing by mouse with clicks off, automatic jutsu | panel tabs, page buttons, playlist rail and drag scroll | [C] only with keys | Jutsu switch | downloads and mic hidden in hosts")
+
+            # ---- Test J1: lists and color fields of the Studio inside the hosts ----
+            notes.append(check_host_pickers(browser, studio_url))
 
             # ---- Test J2: the same picture with and without float textures (noise table and per-cell values of jutsu) ----
             f_jobs = [["amaterasu", 3], ["byakugan", 5], ["kaiten", 15], ["tsukuyomi", 2], ["susanoo", 12], ["bloodmoon", 0]]

@@ -187,6 +187,23 @@
            border:1px solid color-mix(in srgb,var(--c) 35%,#2e2e38);background:#0e0e12}
   .ctrl input[type=color]::-webkit-color-swatch-wrapper{padding:0}
   .ctrl input[type=color]::-webkit-color-swatch{border:none;border-radius:2px}
+  /* Lists and color picker the page draws itself inside Lively and Wallpaper Engine (see openPop) */
+  #pop{position:absolute;z-index:5;box-sizing:border-box;padding:5px;background:#0c0c11;border:1px solid var(--c);border-radius:4px;box-shadow:0 8px 28px rgba(0,0,0,.9)}
+  #pop .pl-wrap{margin:0}
+  #pop-list{flex:1;min-width:0;overflow-y:auto;scrollbar-width:none}
+  .pop-item{display:block;box-sizing:border-box;width:100%;height:24px;padding:0 6px;background:none;border:0;border-radius:3px;color:#ddd;text-align:left;
+            font:11px/24px Consolas,monospace;letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+  #panel .pop-item:focus-visible{outline-offset:-1px}
+  .pop-item:hover{background:#1f1f28;color:#fff}
+  .pop-item.act{background:color-mix(in srgb,var(--c) 24%,#111);color:#fff}
+  .sv,.hue{position:relative;width:230px;border-radius:3px;cursor:crosshair;touch-action:none}
+  .sv{height:140px;background:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl(var(--h) 100% 50%))}
+  .hue{height:18px;margin-top:9px;background:linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}
+  .sv i,.hue i{position:absolute;box-sizing:border-box;width:12px;height:12px;margin:-6px;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #000;pointer-events:none}
+  .hue i{top:0;width:6px;height:22px;margin:-2px -3px;border-radius:3px}
+  .pop-foot{display:flex;align-items:center;gap:8px;margin-top:9px;font-size:11px;color:#ddd}
+  .pop-foot span{width:26px;height:24px;border-radius:3px}
+  .pop-foot b{flex:1;font-weight:400}
   /* Sound meter: upper bar bass, lower bar voices and melody */
   .meter{display:grid;gap:3px}
   .meter i{height:4px;border-radius:2px;background:#24242c;overflow:hidden}
@@ -626,6 +643,21 @@
         <button class="btn" id="btn-ascii-html">ASCII Color .html</button>
         <button class="btn" id="btn-ascii-ansi">ASCII ANSI .ans</button>
       </div>
+    </div>
+  </div>
+  <div id="pop" hidden>
+    <div class="pl-wrap">
+      <div id="pop-list" role="listbox"></div>
+      <div class="rail" hidden>
+        <button type="button" class="rail-btn" title="Scroll the list up" aria-label="Scroll the list up">&#9650;</button>
+        <div class="rail-track" title="Click to jump, drag to scroll"><div class="rail-thumb"></div></div>
+        <button type="button" class="rail-btn" title="Scroll the list down" aria-label="Scroll the list down">&#9660;</button>
+      </div>
+    </div>
+    <div id="pop-color">
+      <div class="sv"><i></i></div>
+      <div class="hue"><i></i></div>
+      <div class="pop-foot"><span></span><b id="pop-hex"></b><button type="button" class="btn pop-done">Done</button></div>
     </div>
   </div>
 </aside>
@@ -12116,7 +12148,7 @@ var HOST_PENDING_PAUSED = null, HOST_PENDING_TRACK = null, HOST_PENDING_FPS = nu
 // Which host drives the wallpaper ('lively' | 'we') and which optional data feeds it actually delivers
 // (the standard Lively edition does not ask Lively for system audio / CPU data)
 var HOST_KIND = '', HOST_AUDIO_SEEN = false, HOST_SYS_SEEN = false, KEYS_SEEN = false;
-var STUDIO_EDITED = false, HOST_NOTE_CLOSED = false;   // for the Lively Disk-cache note
+var STUDIO_EDITED = false;   // for the Lively Disk-cache note
 var WE_PROP_ORDER = {preset: 1, useEyeTheme: 2, theme: 3, customColorEnabled: 4, customMainColor: 5, customHotColor: 6, dualEye: 90, secondEye: 91, dualPreset: 95, singleEye: 98};
 function hostPropIn(name, val){ HOST_DETECTED = true; if(window.DOJUTSU && window.DOJUTSU._hostProp) window.DOJUTSU._hostProp(name, val); else SHARINGAN_PENDING.push([name, val]); }
 function livelyPropertyListener(name, val){ if(!HOST_KIND) HOST_KIND = 'lively'; hostPropIn(name, val); }
@@ -14908,6 +14940,7 @@ function setPanel(open){
   cfgBtn.classList.toggle('open', panelOpen);
   cfgBtn.setAttribute('aria-expanded', String(panelOpen));
   document.documentElement.classList.toggle('studio-open', panelOpen);
+  closePop();
   if(panelOpen){
     renderPanel();
     if(!panel.contains(document.activeElement)) panel.focus({preventScroll: true}); // Tab continues inside the panel
@@ -14916,6 +14949,67 @@ function setPanel(open){
     const ae = document.activeElement;
     if(ae && ae !== document.body && (panel.contains(ae) || ae === cfgBtn) && ae.blur) ae.blur();
   }
+}
+
+/* Lists and color picker of the Studio inside Lively and Wallpaper Engine. The browser opens its own as separate windows.
+   Both hosts pass every click to the page too, also one on such a window: the page takes it for a click elsewhere, closes
+   the window before the choice counts and presses the control under it. So the page draws them itself there. */
+const pop = document.getElementById('pop'), popList = document.getElementById('pop-list'), popColor = document.getElementById('pop-color');
+const popSv = popColor.querySelector('.sv'), popHue = popColor.querySelector('.hue');
+const panelBody = panel.querySelector('.p-body');
+let popFor = null, popAt = 0, popHsv = [0, 0, 0], popRail = () => {};
+const sendInput = (el, ...types) => { for(const type of types) el.dispatchEvent(new Event(type, {bubbles: true})); };
+function closePop(refocus){
+  if(!popFor) return;
+  const el = popFor;
+  popFor = null; pop.hidden = true;
+  if(refocus) el.focus({preventScroll: true});
+}
+function openPop(el){
+  if(popFor === el){ closePop(); return; }
+  popFor = el; popAt = panelBody.scrollTop;
+  const isList = el.tagName === 'SELECT';
+  pop.hidden = false; popList.parentElement.hidden = !isList; popColor.hidden = isList;
+  if(isList) popList.replaceChildren(...[...el.options].map((o) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'pop-item' + (o.selected ? ' act' : ''); b.textContent = o.textContent;
+    b.setAttribute('role', 'option'); b.setAttribute('aria-selected', String(o.selected));
+    b.onclick = () => {
+      closePop(true);
+      if(!o.selected){ el.value = o.value; sendInput(el, 'input', 'change'); }
+    };
+    return b;
+  }));
+  // On the side of the control with more room, and clear of the taskbar at the bottom of a desktop
+  const p = panel.getBoundingClientRect(), c = el.getBoundingClientRect();
+  const over = c.top - p.top - 12, under = p.bottom - c.bottom - 64;
+  pop.style.minWidth = isList ? c.width + 'px' : ''; pop.style.maxWidth = p.width - 32 + 'px'; pop.style.right = p.right - c.right + 'px';
+  popList.style.maxHeight = Math.max(72, Math.min(360, Math.max(over, under) - 12)) + 'px';
+  const h = pop.offsetHeight, below = h <= under || under >= over;
+  pop.style.top = (below ? c.bottom - p.top + 3 : c.top - p.top - h - 3) + 'px';
+  if(isList){
+    const act = popList.querySelector('.act');
+    if(act){ popList.scrollTop = act.offsetTop - popList.offsetTop - (popList.clientHeight - act.offsetHeight) / 2; act.focus({preventScroll: true}); }
+    popRail();
+  } else {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(el.value.slice(i, i + 2), 16) / 255), v = Math.max(r, g, b), d = v - Math.min(r, g, b);
+    popHsv = [d ? (v === r ? ((g - b) / d + 6) % 6 : v === g ? (b - r) / d + 2 : (r - g) / d + 4) / 6 : 0, v ? d / v : 0, v];
+    showPopColor(el.value);
+  }
+}
+function showPopColor(hex){
+  const [h, s, v] = popHsv;
+  popSv.style.setProperty('--h', h * 360);
+  popSv.firstElementChild.style.left = s * 100 + '%'; popSv.firstElementChild.style.top = (1 - v) * 100 + '%';
+  popHue.firstElementChild.style.left = h * 100 + '%';
+  popColor.querySelector('span').style.background = hex;
+  document.getElementById('pop-hex').textContent = hex.toUpperCase() + '  RGB ' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(' ');
+}
+function setPopColor(){
+  const [h, s, v] = popHsv;
+  popFor.value = '#' + [5, 3, 1].map(n => { const k = (n + h * 6) % 6; return Math.round(255 * (v - v * s * clamp(Math.min(k, 4 - k), 0, 1))).toString(16).padStart(2, '0'); }).join('');
+  showPopColor(popFor.value);
+  sendInput(popFor, 'input');
 }
 
 let libQuery = '', favOnly = false;
@@ -14994,27 +15088,45 @@ function renderLibrary(){
   }
 }
 
-// Host-specific facts the user needs while editing in the Studio; shown only when they apply
+// What a Lively user needs to know while editing in the Studio. A note shows only while it applies.
+// Disk cache: with Lively's default (off) every start of the player gets an empty browser profile. The page cannot read that
+// setting, but storage that is still there at a later start proves that it is on. A reload within one run proves nothing;
+// sessionStorage lasts exactly that long. The key is not a setting, so a reset of the Studio leaves it.
+const LIVELY_KEY = 'dojutsu_lively';
+let livelyStarted = false, storageLasts = false, closedNotes = new Set();
+function startLively(){
+  livelyStarted = true;
+  if(readOnlyStore) return;
+  try {
+    const saved = localStorage.getItem(LIVELY_KEY);
+    if(!sessionStorage.getItem(LIVELY_KEY)) sessionStorage.setItem(LIVELY_KEY, saved !== null || hadLocalState ? 'lasts' : 'new');
+    storageLasts = sessionStorage.getItem(LIVELY_KEY) === 'lasts';
+    closedNotes = new Set((saved || '').split(' '));
+    saveClosedNotes();
+  } catch(_){}
+}
+function saveClosedNotes(){
+  if(!readOnlyStore) try { localStorage.setItem(LIVELY_KEY, [...closedNotes].filter(id => id && id !== 'disk').join(' ')); } catch(_){}
+}
+function reopenNote(id){ if(closedNotes.delete(id)) saveClosedNotes(); }
 function updateHostNote(){
   const el = document.getElementById('host-note');
   if(!el) return;
-  const lines = [];
+  const notes = [];
   if(HOST_KIND === 'lively'){
-    // Lively's default "Disk cache: Off" gives the wallpaper a brand-new browser profile on every start
-    // With Lively's default "Disk cache: Off" every start gets a brand-new browser profile. The note waits for a change
-    // made in the Studio, when there is something to lose (the page can't tell whether Disk cache is on).
-    if(!hadLocalState && STUDIO_EDITED) lines.push('If Lively\u2019s Disk cache is off, Studio changes are lost when Lively restarts. To keep them, turn on Lively \u2192 Settings \u2192 Wallpaper \u2192 Web browser \u2192 Disk cache. Settings in Lively\u2019s Customise panel are always kept.');
-    const settled = performance.now() > 4000; // Lively starts the feeds it was asked for within about a second
-    if(settled && CFG.audioReactive && !HOST_AUDIO_SEEN && !micStream) lines.push('System audio is not part of this Lively edition: import the Reactive Lively package for audio reactivity.');
-    if(settled && CFG.systemStress && !HOST_SYS_SEEN) lines.push('CPU/GPU load is not part of this Lively edition: import the Reactive Lively package for system-stress reactivity.');
+    // The first change made in the Studio is the first thing that can get lost
+    if(!storageLasts && STUDIO_EDITED) notes.push(['disk', 'Lively keeps Studio changes after a restart only with Disk cache on: Lively \u2192 Settings \u2192 Wallpaper \u2192 Web browser. If it is on already, this note is gone after the next start. Settings in Lively\u2019s Customise panel are always kept.']);
+    // Only the Reactive edition has these options in Lively's own panel, and it sends them at every start
+    if(CFG.audioReactive && !('audioReactive' in hostSeen) && !HOST_AUDIO_SEEN) notes.push(['audio', 'System audio is not part of this Lively edition: import the Reactive Lively package for audio reactivity.']);
+    if(CFG.systemStress && !('systemStress' in hostSeen) && !HOST_SYS_SEEN) notes.push(['load', 'CPU/GPU load is not part of this Lively edition: import the Reactive Lively package for system-stress reactivity.']);
   }
-  if(HOST_NOTE_CLOSED) lines.length = 0;
+  const open = notes.filter(([id]) => !closedNotes.has(id)), lines = open.map(([, text]) => text);
   const nodes = lines.map(t => { const p = document.createElement('p'); p.textContent = t; return p; });
   if(lines.length){
     const x = document.createElement('button');
     x.type = 'button'; x.className = 'host-note-x'; x.textContent = '\u00d7'; x.title = 'Hide this note';
     x.setAttribute('aria-label', 'Hide this note');
-    x.onclick = () => { HOST_NOTE_CLOSED = true; updateHostNote(); };
+    x.onclick = () => { for(const [id] of open) closedNotes.add(id); saveClosedNotes(); updateHostNote(); };
     nodes.push(x);
   }
   el.replaceChildren(...nodes);
@@ -15238,14 +15350,20 @@ function setupUI(){
   panel.addEventListener('pointerup', e => e.stopPropagation());
   // Dragging the panel scrolls it. Wallpaper Engine passes no mouse wheel to wallpapers, and while the mouse moves it
   // reports no held button, so the scrollbar can't be dragged there either. The press is tracked here instead.
-  const pBody = panel.querySelector('.p-body');
+  const pBody = panelBody;
   let pDrag = null, pDragClick = false;
-  pBody.addEventListener('pointerdown', (e) => {
-    // Buttons and checkboxes can start a drag too (the click is then dropped); sliders, lists and text fields keep the mouse
-    if(e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest('select, textarea, input:not([type=checkbox]):not([type=radio])')) return;
-    const box = e.target.closest('.playlist') || pBody;        // the playlist scrolls on its own
-    pDrag = {box, y: e.clientY, top: box.scrollTop, moved: false};
-  });
+  const dragScroll = (area, boxAt) => {
+    area.addEventListener('pointerdown', (e) => {
+      // Buttons and checkboxes can start a drag too (the click is then dropped); sliders, lists and text fields keep the mouse
+      if(e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest('select, textarea, input:not([type=checkbox]):not([type=radio])')) return;
+      const box = boxAt(e.target);
+      pDrag = {box, y: e.clientY, top: box.scrollTop, moved: false};
+    });
+    // The click that ends a drag must not toggle the control (or label) the drag started on
+    area.addEventListener('click', (e) => { if(pDragClick){ e.preventDefault(); e.stopPropagation(); } }, true);
+  };
+  dragScroll(pBody, (at) => at.closest('.playlist') || pBody);        // the playlist scrolls on its own
+  dragScroll(popList, () => popList);
   addEventListener('pointermove', (e) => {
     if(!pDrag) return;
     const dy = e.clientY - pDrag.y;
@@ -15257,11 +15375,9 @@ function setupUI(){
     if(pDrag && pDrag.moved){ pDragClick = true; setTimeout(() => { pDragClick = false; }, 0); }
     pDrag = null;
   }, true);
-  // The click that ends a drag must not toggle the control (or label) the drag started on
-  pBody.addEventListener('click', (e) => { if(pDragClick){ e.preventDefault(); e.stopPropagation(); } }, true);
   // A change made in the Studio (not navigation, not the note itself) lets the Disk-cache note appear in Lively
   const studioEdit = (e) => {
-    if(STUDIO_EDITED || e.target.closest('.p-nav, .p-pages, .rail, #p-close, #host-note, #btn-export')) return;
+    if(STUDIO_EDITED || e.target.closest('.p-nav, .p-pages, .rail, #pop, #p-close, #host-note, #btn-export')) return;
     STUDIO_EDITED = true; updateHostNote();
   };
   panel.addEventListener('change', studioEdit);
@@ -15288,34 +15404,78 @@ function setupUI(){
   });
   // A changed setting can show, hide or dim others
   for(const type of ['input', 'change']) panel.addEventListener(type, () => { syncPanelGroups(); syncPages(); });
-  // Playlist rail: ▲ ▼ step through the list, a click on the track jumps there and the thumb can be dragged. The press
+  // Rail beside a list: ▲ ▼ step through it, a click on the track jumps there and the thumb can be dragged. The press
   // is tracked here (not by the browser), so it works in Wallpaper Engine too.
-  const plBox = document.getElementById('pl-list'), rail = plBox.nextElementSibling;
-  const [railUp, railTrack, railDown] = rail.children, railThumb = railTrack.firstElementChild;
-  const plRange = () => Math.max(0, plBox.scrollHeight - plBox.clientHeight);
-  const syncRail = () => {
-    const r = plRange();
-    rail.hidden = r < 2;
-    if(r < 2 || !railTrack.clientHeight) return;
-    const th = Math.max(18, railTrack.clientHeight * plBox.clientHeight / plBox.scrollHeight);
-    railThumb.style.height = th + 'px';
-    railThumb.style.transform = `translateY(${(railTrack.clientHeight - th) * plBox.scrollTop / r}px)`;
-    railUp.classList.toggle('dim', plBox.scrollTop <= 1);
-    railDown.classList.toggle('dim', plBox.scrollTop >= r - 1);
-  };
-  railUp.onclick = () => plBox.scrollBy({top: -Math.max(40, plBox.clientHeight * 0.5), behavior: scrollMode()});
-  railDown.onclick = () => plBox.scrollBy({top: Math.max(40, plBox.clientHeight * 0.5), behavior: scrollMode()});
   let railDrag = null;
-  rail.addEventListener('pointerdown', (e) => e.stopPropagation());   // not a panel drag
-  railTrack.addEventListener('pointerdown', (e) => {
-    const tr = railTrack.getBoundingClientRect(), th = railThumb.offsetHeight, k = plRange() / Math.max(1, tr.height - th);
-    if(e.target !== railThumb) plBox.scrollTop = (e.clientY - tr.top - th / 2) * k;    // jump: the thumb centers there
-    railDrag = {y: e.clientY, top: plBox.scrollTop, k};
-  });
-  addEventListener('pointermove', (e) => { if(railDrag) plBox.scrollTop = railDrag.top + (e.clientY - railDrag.y) * railDrag.k; }, {passive: true});
+  addEventListener('pointermove', (e) => { if(railDrag) railDrag.box.scrollTop = railDrag.top + (e.clientY - railDrag.y) * railDrag.k; }, {passive: true});
   addEventListener('pointerup', () => { railDrag = null; }, true);
-  plBox.addEventListener('scroll', syncRail, {passive: true});
-  new MutationObserver(syncRail).observe(plBox, {childList: true});
+  const addRail = (box) => {
+    const rail = box.nextElementSibling, [up, track, down] = rail.children, thumb = track.firstElementChild;
+    const range = () => Math.max(0, box.scrollHeight - box.clientHeight);
+    const sync = () => {
+      const r = range();
+      rail.hidden = r < 2;
+      if(r < 2 || !track.clientHeight) return;
+      const th = Math.max(18, track.clientHeight * box.clientHeight / box.scrollHeight);
+      thumb.style.height = th + 'px';
+      thumb.style.transform = `translateY(${(track.clientHeight - th) * box.scrollTop / r}px)`;
+      up.classList.toggle('dim', box.scrollTop <= 1);
+      down.classList.toggle('dim', box.scrollTop >= r - 1);
+    };
+    up.onclick = () => box.scrollBy({top: -Math.max(40, box.clientHeight * 0.5), behavior: scrollMode()});
+    down.onclick = () => box.scrollBy({top: Math.max(40, box.clientHeight * 0.5), behavior: scrollMode()});
+    rail.addEventListener('pointerdown', (e) => e.stopPropagation());   // not a panel drag
+    track.addEventListener('pointerdown', (e) => {
+      const tr = track.getBoundingClientRect(), th = thumb.offsetHeight, k = range() / Math.max(1, tr.height - th);
+      if(e.target !== thumb) box.scrollTop = (e.clientY - tr.top - th / 2) * k;    // jump: the thumb centers there
+      railDrag = {box, y: e.clientY, top: box.scrollTop, k};
+    });
+    box.addEventListener('scroll', sync, {passive: true});
+    new MutationObserver(sync).observe(box, {childList: true});
+    return sync;
+  };
+  const syncRail = addRail(document.getElementById('pl-list'));
+  popRail = addRail(popList);
+  // Lists and color picker drawn by the page
+  panel.addEventListener('mousedown', (e) => {
+    const sel = HOST_KIND && e.button === 0 && e.target.closest('select');
+    if(sel){ e.preventDefault(); openPop(sel); }
+  });
+  panel.addEventListener('click', (e) => { if(HOST_KIND && e.target.type === 'color'){ e.preventDefault(); openPop(e.target); } });
+  panel.addEventListener('keydown', (e) => {
+    const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    if(popFor && (e.key === 'Escape' || (step && popList.contains(e.target)))){
+      e.preventDefault(); e.stopPropagation();
+      const next = step > 0 ? e.target.nextElementSibling : e.target.previousElementSibling;
+      if(!step) closePop(true); else if(next) next.focus();
+    } else if(HOST_KIND && e.target.tagName === 'SELECT' && (e.key === ' ' || e.key === 'Enter' || e.key === 'F4' || (step && e.altKey))){ e.preventDefault(); openPop(e.target); }
+  });
+  addEventListener('pointerdown', (e) => { if(popFor && e.target !== popFor && !pop.contains(e.target)) closePop(); }, true);
+  // The event of a scroll before the list was opened can arrive late
+  pBody.addEventListener('scroll', () => { if(Math.abs(pBody.scrollTop - popAt) > 1) closePop(); }, {passive: true});
+  addEventListener('resize', () => closePop());
+  popColor.querySelector('.pop-done').onclick = () => closePop(true);
+  // Sliders: the browser moves them only while the mouse reports its held button, which neither host does
+  let slide = null;
+  panel.addEventListener('pointerdown', (e) => { if(HOST_KIND && e.button === 0 && e.target.type === 'range') slide = {el: e.target, moved: false}; }, true);
+  addEventListener('pointermove', (e) => {
+    if(!slide || (e.buttons & 1)) return;
+    const el = slide.el, r = el.getBoundingClientRect(), was = el.value;
+    el.value = +el.min + clamp((e.clientX - r.left - 6) / (r.width - 12), 0, 1) * (el.max - el.min);   // the thumb is 12 px wide
+    if(el.value !== was){ slide.moved = true; sendInput(el, 'input'); }
+  }, {passive: true});
+  addEventListener('pointerup', () => { if(slide && slide.moved) sendInput(slide.el, 'change'); slide = null; }, true);
+  let popDrag = null;
+  for(const [area, set] of [[popSv, (x, y) => { popHsv[1] = x; popHsv[2] = 1 - y; }], [popHue, (x) => { popHsv[0] = x; }]]) area.addEventListener('pointerdown', (e) => {
+    popDrag = (m) => {
+      const r = area.getBoundingClientRect();
+      set(clamp((m.clientX - r.left) / r.width, 0, 1), clamp((m.clientY - r.top) / r.height, 0, 1));
+      setPopColor();
+    };
+    popDrag(e);
+  });
+  addEventListener('pointermove', (e) => { if(popDrag && popFor) popDrag(e); }, {passive: true});
+  addEventListener('pointerup', () => { if(popDrag && popFor) sendInput(popFor, 'change'); popDrag = null; }, true);
   pBody.addEventListener('scroll', syncPages, {passive: true});
   panel.addEventListener('transitionend', syncRail);
   addEventListener('resize', syncRail);
@@ -15449,8 +15609,8 @@ function setupUI(){
   document.getElementById('chk-manga').onchange = (e) => { CFG.mangaFilter = e.target.checked; saveLocal(); };
   document.getElementById('chk-audio').onchange = (e) => {
     CFG.audioReactive = e.target.checked;
-    if(!CFG.audioReactive) stopBrowserMic();
-    else if(!HOST_KIND && !HOST_AUDIO_SEEN && !micStream) toast('IN A BROWSER, ALSO CLICK ENABLE BROWSER MIC INPUT');
+    if(CFG.audioReactive) reopenNote('audio'); else stopBrowserMic();
+    if(CFG.audioReactive && !HOST_KIND && !HOST_AUDIO_SEEN && !micStream) toast('IN A BROWSER, ALSO CLICK ENABLE BROWSER MIC INPUT');
     saveLocal(); updateHostNote();
   };
   document.getElementById('rng-asens').oninput = (e) => { CFG.audioSens = clamp(+e.target.value || 100, 25, 200); document.getElementById('v-asens').textContent = CFG.audioSens + '%'; saveLocal(); };
@@ -15466,7 +15626,7 @@ function setupUI(){
   document.getElementById('sel-nighteye').onchange = (e) => { CFG.nightEye = e.target.value; if(CFG.dayNightMode){ invalidateDayPhase(); checkDayNight(false); } saveLocal(); };
   document.getElementById('chk-sleep').onchange = (e) => { CFG.sleepMode = e.target.checked; if(CFG.sleepMode) S.sleepRefT = S.t; else { S.asleep = false; S.sleepClose = 0; } saveLocal(); };
   document.getElementById('rng-sleep').oninput = (e) => { CFG.sleepSeconds = clamp(+e.target.value || 45, 15, 300); document.getElementById('v-sleep').textContent = CFG.sleepSeconds + 's'; saveLocal(); };
-  document.getElementById('chk-sys').onchange = (e) => { CFG.systemStress = e.target.checked; saveLocal(); updateHostNote(); };
+  document.getElementById('chk-sys').onchange = (e) => { CFG.systemStress = e.target.checked; if(CFG.systemStress) reopenNote('load'); saveLocal(); updateHostNote(); };
   document.getElementById('chk-sfx').onchange = (e) => { setSoundFx(e.target.checked); if(CFG.soundFx) playSfx('evolve'); saveLocal(); };
   document.getElementById('chk-rgb').onchange = (e) => { CFG.rgbSync = e.target.checked; rgbSettingChanged(); updateRgbStatus(); if(CFG.rgbSync){ pushRgbSync(true); toast('RGB BRIDGE SYNC ON (127.0.0.1)'); } else toast('RGB SYNC OFF'); saveLocal(); };
   document.getElementById('rng-rgblevel').oninput = (e) => { CFG.rgbBrightness = clamp(+e.target.value || 100, 10, 100); document.getElementById('v-rgblevel').textContent = CFG.rgbBrightness + '%'; saveLocal(); };
@@ -16572,6 +16732,7 @@ function hostProp(name, val){
   if(isDisposed || typeof name !== 'string') return;
   updateCfgLabel();
   hostControlled = true;
+  if(HOST_KIND === 'lively' && !livelyStarted) startLively();
   if(name === 'resetDefaults'){ resetDefaults(true); return; } // button: only sent on click
   const first = !(name in hostSeen);
   const unchanged = (name in hostSnap) && hostSame(hostSnap[name], val);

@@ -146,8 +146,9 @@ Choose the Reactive edition only if you want the audio or CPU effects (both are 
    - Version 2.2.1: drag the ZIP onto the Lively window, or use *+ → Choose a file*.
 2. To keep changes you make in the Studio, turn on *Lively → Settings → Wallpaper → Web browser → Disk cache*. With
    Lively's default (off), every start uses a new browser profile, so Studio changes (scenes, playlist edits,
-   settings) are lost when Lively restarts. The Studio panel shows a note when this applies. Values from Lively's own
-   *Customise* panel are always kept.
+   settings) are lost when Lively restarts. The setting counts from the next start of the wallpaper. The Studio shows a
+   note about it until it has seen that your changes survive a restart. Values from Lively's own *Customise* panel are
+   always kept.
 3. Lively's *Customise* panel has the main options and a *Reset Studio settings* button.
    Changes apply right away; Lively saves them when you press *OK*.
 4. To open the Studio, click the desktop once (Lively only forwards clicks while the desktop has focus), move the mouse

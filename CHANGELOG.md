@@ -1,5 +1,18 @@
 # Changelog
 
+## v11.9
+
+### Fixed
+
+- Lively and Wallpaper Engine: the lists and the color picker of the Studio closed again before a choice counted, and the
+  click could press the option behind them. They now open with one click and stay open until you choose something or click
+  elsewhere.
+- Lively and Wallpaper Engine: the sliders of the Studio can be dragged. Before, they only followed clicks.
+- Lively: the note about *Disk cache* is gone for good once the Studio has seen that its changes survive a restart. Before,
+  it came back after *Reset Studio settings*, also with the setting on.
+- Lively: the notes about sound and CPU / GPU load no longer appear in the Reactive edition while its first reading is still
+  on the way. A note you close stays closed, and closing one no longer hides the others.
+
 ## v11.8
 
 ### New eyes and jutsu
