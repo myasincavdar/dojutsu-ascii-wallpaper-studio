@@ -36,6 +36,8 @@ public final class EyeWallpaper extends WallpaperService {
      * taps on an empty place in addition: from the first report on, only these count as taps.
      */
     private static boolean launcherReportsTaps;
+    /** The page casts a jutsu when a finger is held this long (LONG_PRESS_MS in index.html). */
+    private static final long LONG_PRESS_MS = 450;
 
     @Override
     public Engine onCreateEngine() {
@@ -48,7 +50,8 @@ public final class EyeWallpaper extends WallpaperService {
         private Presentation window;
         private WebView page;
         private int width, height, rebuilds;
-        private long tappedAt;
+        private long tappedAt, touchedAt, heldMs;
+        private boolean severalFingers;
 
         @Override
         public void onCreate(SurfaceHolder holder) {
@@ -94,8 +97,18 @@ public final class EyeWallpaper extends WallpaperService {
 
         @Override
         public void onTouchEvent(MotionEvent event) {
+            int action = event.getActionMasked();
+            boolean up = action == MotionEvent.ACTION_UP;
+            if (action == MotionEvent.ACTION_DOWN) {
+                touchedAt = event.getEventTime();
+                heldMs = -1;
+                severalFingers = false;
+            } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
+                severalFingers = true;
+            } else if (up) {
+                heldMs = event.getEventTime() - event.getDownTime();
+            }
             if (page == null) return;
-            boolean up = event.getActionMasked() == MotionEvent.ACTION_UP;
             if (up && launcherReportsTaps && !isPreview()) {
                 MotionEvent end = MotionEvent.obtain(event);
                 end.setAction(MotionEvent.ACTION_CANCEL);   // the end of a touch, but no tap
@@ -113,9 +126,14 @@ public final class EyeWallpaper extends WallpaperService {
                 boolean alreadyCounted = !launcherReportsTaps && SystemClock.uptimeMillis() - tappedAt < 1000;
                 launcherReportsTaps = true;
                 float density = getResources().getDisplayMetrics().density;
-                if (!alreadyCounted) page.evaluateJavascript("window.DOJUTSU&&DOJUTSU.homeTap(" + x / density + "," + y / density + ")", null);
+                if (!alreadyCounted && !severalFingers && !wasHeld()) page.evaluateJavascript("window.DOJUTSU&&DOJUTSU.homeTap(" + x / density + "," + y / density + ")", null);
             }
             return super.onCommand(action, x, y, z, extras, resultRequested);
+        }
+
+        /** Launchers also report a tap when a long press ends, some before the end of the touch arrives here. */
+        private boolean wasHeld() {
+            return (heldMs >= 0 ? heldMs : SystemClock.uptimeMillis() - touchedAt) >= LONG_PRESS_MS;
         }
 
         /** Dark colors, so the launcher writes the names of the apps in white. */

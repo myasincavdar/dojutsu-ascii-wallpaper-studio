@@ -1,5 +1,29 @@
 # Changelog
 
+## v11.10
+
+### New download
+
+- Lively: `DOJUTSU-STUDIO-Lively-Rename-Fix.zip`, a small program for a problem of Lively on recent versions of Windows 11.
+  *Rename* on a desktop icon closed again at once, because the browser in the wallpaper took the keyboard focus with every
+  click. With the program, icons can be renamed again, clicks on the wallpaper still work, and one click is enough to type
+  in a text field of the Studio. It also ends the selection frame that the desktop draws while something is dragged in
+  the Studio. The program is optional; the README also names two ways without it.
+
+### New
+
+- Touch screens: touching with two fingers at the same time casts the jutsu. On Android's home screen this does not open
+  the menu that covers the jutsu when one finger is held.
+
+### Fixed
+
+- Android app: after a long press the eye could change while its jutsu was still shown, because the home screen reports a
+  tap when the finger is lifted or the menu is closed. The eye now stays until the jutsu is over.
+- When another eye is shown during a jutsu, the jutsu now fades out with the eye that cast it. Before, it went on over the
+  new eye.
+- Lively with *Disk cache* off: the first click after a search in the eye library could land on the wrong row, because the
+  note about *Disk cache* appeared at that moment and moved the panel. A search no longer counts as a change.
+
 ## v11.9
 
 ### Fixed

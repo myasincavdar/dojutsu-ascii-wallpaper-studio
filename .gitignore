@@ -13,6 +13,7 @@ DOJUTSU-STUDIO-WallpaperEngine.zip
 *.zip.tmp
 DOJUTSU-STUDIO-Windows.zip
 DOJUTSU-STUDIO-RGB-Bridge.zip
+DOJUTSU-STUDIO-Lively-Rename-Fix.zip
 .build-cache/
 SHA256SUMS.txt
 
@@ -24,6 +25,9 @@ SHA256SUMS.txt
 # Windows screen saver binary (windows-standalone/build-scr.bat) -> attached to every GitHub Release
 windows-standalone/DojutsuStudio.scr
 windows-standalone/dojutsu-path.txt
+
+# Rename fix for Lively (lively-rename-fix/build.bat) -> attached to every GitHub Release
+lively-rename-fix/LivelyRenameFix.exe
 
 # Local Python environments
 .venv/

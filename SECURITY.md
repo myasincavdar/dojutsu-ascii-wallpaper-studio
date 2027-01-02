@@ -48,6 +48,7 @@ Everything runs locally on the user's PC or phone. These parts are in scope:
 | Studio page (`dojutsu-studio/index.html`) | Content-Security-Policy bypasses, script injection through `config.json`, URL parameters, saved settings, Now-Playing text or host properties, the `postMessage` bridge used by `gallery.html` |
 | RGB bridge (`rgb-bridge/dojutsu_rgb_bridge.py`) | The local HTTP server on `127.0.0.1:17420`: requests from other web pages (CSRF), DNS rebinding, reading bridge or device data from a web page, crashes caused by a request, access tokens (Hyperion, Home Assistant) that are shown or sent anywhere but to the given address |
 | Windows screen saver (`windows-standalone/DojutsuStudio.cs`) | Getting past a password-protected screen saver (the browser must never receive input), how it finds and starts Chrome / Edge, the browser profile it uses, `dojutsu-path.txt` |
+| Rename fix for Lively (`lively-rename-fix/LivelyRenameFix.cs`) | Reaching windows other than Lively's web player and the desktop, its autostart entry, other programs that use its mutex or event |
 | Android app (`android/`) | Links or other apps that make the app open a foreign page or read its settings |
 | Scripts (`windows-standalone/*.bat`, `rgb-bridge/*.bat`, `rgb-bridge/start-rgb-bridge.sh`) | Unsafe handling of paths or registry values |
 | Release packages and GitHub Actions workflows | Anything that could change what users download |

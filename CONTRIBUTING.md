@@ -103,7 +103,8 @@ come from the `LIVELY_*` tables near the end of `index.html`. Each entry needs a
 
 ## Releasing
 
-1. Set `VERSION` in `scripts/build.py` and the version in `windows-standalone/DojutsuStudio.cs` and
+1. Set `VERSION` in `scripts/build.py` and the version in `windows-standalone/DojutsuStudio.cs`,
+   `lively-rename-fix/LivelyRenameFix.cs`, `lively-rename-fix/LivelyRenameFix.manifest` and
    `.github/ISSUE_TEMPLATE/bug_report.yml`, add the changes to `CHANGELOG.md`, run the build and the tests, and commit.
 2. Push a tag `v<VERSION>` (for example `v12`). The release workflow builds every package, the checksums and the
    provenance attestation, and creates a draft release. Running it again updates the files of that draft.

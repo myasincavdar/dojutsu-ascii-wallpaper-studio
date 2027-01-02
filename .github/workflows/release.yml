@@ -34,8 +34,11 @@ jobs:
       - name: Build screen saver
         shell: cmd
         run: windows-standalone\build-scr.bat
-      - name: Build packages, including the Windows package and the RGB bridge with its own Python
-        run: python scripts/build.py --windows-zip --rgb-zip
+      - name: Build the rename fix for Lively
+        shell: cmd
+        run: lively-rename-fix\build.bat
+      - name: Build packages, including the Windows package, the RGB bridge with its own Python and the rename fix
+        run: python scripts/build.py --windows-zip --rgb-zip --rename-fix-zip
       - name: Generated files must be committed
         shell: bash
         run: |
@@ -50,7 +53,7 @@ jobs:
       - name: Checksums
         shell: pwsh
         run: |
-          $files = "DOJUTSU-STUDIO-Lively.zip", "DOJUTSU-STUDIO-Lively-Reactive.zip", "DOJUTSU-STUDIO-WallpaperEngine.zip", "DOJUTSU-STUDIO-Windows.zip", "DOJUTSU-STUDIO-RGB-Bridge.zip"
+          $files = "DOJUTSU-STUDIO-Lively.zip", "DOJUTSU-STUDIO-Lively-Reactive.zip", "DOJUTSU-STUDIO-WallpaperEngine.zip", "DOJUTSU-STUDIO-Windows.zip", "DOJUTSU-STUDIO-RGB-Bridge.zip", "DOJUTSU-STUDIO-Lively-Rename-Fix.zip"
           $lines = foreach ($f in $files) { "{0}  {1}" -f (Get-FileHash -Algorithm SHA256 $f).Hash.ToLowerInvariant(), $f }
           [IO.File]::WriteAllText("SHA256SUMS.txt", ($lines -join "`n") + "`n")
       - name: Build provenance attestation
@@ -62,12 +65,13 @@ jobs:
             DOJUTSU-STUDIO-WallpaperEngine.zip
             DOJUTSU-STUDIO-Windows.zip
             DOJUTSU-STUDIO-RGB-Bridge.zip
+            DOJUTSU-STUDIO-Lively-Rename-Fix.zip
       - name: Create the draft release, or update its files when the workflow runs again
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files="DOJUTSU-STUDIO-Lively.zip DOJUTSU-STUDIO-Lively-Reactive.zip DOJUTSU-STUDIO-WallpaperEngine.zip DOJUTSU-STUDIO-Windows.zip DOJUTSU-STUDIO-RGB-Bridge.zip SHA256SUMS.txt"
+          files="DOJUTSU-STUDIO-Lively.zip DOJUTSU-STUDIO-Lively-Reactive.zip DOJUTSU-STUDIO-WallpaperEngine.zip DOJUTSU-STUDIO-Windows.zip DOJUTSU-STUDIO-RGB-Bridge.zip DOJUTSU-STUDIO-Lively-Rename-Fix.zip SHA256SUMS.txt"
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" $files --clobber
           else

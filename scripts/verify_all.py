@@ -40,6 +40,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -50,6 +51,7 @@ STUDIO_DIR = ROOT / "dojutsu-studio"
 WE_DIR = ROOT / "wallpaper-engine"
 WIN_DIR = ROOT / "windows-standalone"
 RGB_DIR = ROOT / "rgb-bridge"
+FIX_DIR = ROOT / "lively-rename-fix"
 # Constants shared with the build script (version, package names and contents)
 _build_spec = importlib.util.spec_from_file_location("dojutsu_build", ROOT / "scripts" / "build.py")
 BUILD = importlib.util.module_from_spec(_build_spec)
@@ -162,6 +164,10 @@ def run_static_checks() -> list[str]:
         WIN_DIR / "build-scr.bat",
         WIN_DIR / "Launch-Dojutsu-Studio.bat",
         WIN_DIR / "Install-ScreenSaver.bat",
+        FIX_DIR / "LivelyRenameFix.cs",
+        FIX_DIR / "LivelyRenameFix.manifest",
+        FIX_DIR / "build.bat",
+        FIX_DIR / "README.txt",
         RGB_DIR / "dojutsu_rgb_bridge.py",
         RGB_DIR / "Start-RGB-Bridge.bat",
         RGB_DIR / "start-rgb-bridge.sh",
@@ -201,7 +207,7 @@ def run_static_checks() -> list[str]:
     for p in required:
         assert p.exists() and (p.stat().st_size > 0 or p.name == ".nojekyll"), f"Missing or empty required file: {p}"
     # Batch files keep CRLF line endings (cmd.exe mis-parses labels and blocks in LF-only files)
-    for bat in sorted(WIN_DIR.glob("*.bat")) + sorted(RGB_DIR.glob("*.bat")):
+    for bat in sorted(WIN_DIR.glob("*.bat")) + sorted(RGB_DIR.glob("*.bat")) + sorted(FIX_DIR.glob("*.bat")):
         raw = bat.read_bytes()
         assert raw.count(b"\n") == raw.count(b"\r\n"), f"{bat.name} must use CRLF line endings"
     # The .scr finds Chrome / Edge after they restart themselves without elevation through WMI (System.Management)
@@ -275,6 +281,13 @@ def run_static_checks() -> list[str]:
     cs_src = (WIN_DIR / "DojutsuStudio.cs").read_text(encoding="utf-8")
     assert f'AssemblyVersion("{BUILD.VERSION}.0.0.0")' in cs_src and f'AssemblyFileVersion("{BUILD.VERSION}.0.0.0")' in cs_src, (
         "DojutsuStudio.cs AssemblyVersion must match VERSION in scripts/build.py")
+    fix_src = (FIX_DIR / "LivelyRenameFix.cs").read_text(encoding="utf-8")
+    assert f'AssemblyVersion("{BUILD.VERSION}.0.0.0")' in fix_src and f'AssemblyFileVersion("{BUILD.VERSION}.0.0.0")' in fix_src, (
+        "LivelyRenameFix.cs AssemblyVersion must match VERSION in scripts/build.py")
+    hold_ms = [re.search(r"LONG_PRESS_MS = (\d+);", text)[1] for text in (
+        (STUDIO_DIR / "index.html").read_text(encoding="utf-8"),
+        (ROOT / "android" / "src" / "io" / "github" / "myasincavdar" / "dojutsu" / "EyeWallpaper.java").read_text(encoding="utf-8"))]
+    assert hold_ms[0] == hold_ms[1], f"LONG_PRESS_MS of the page and of the Android app differ: {hold_ms}"
     assert f"placeholder: v{BUILD.VERSION}" in (ROOT / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml").read_text(encoding="utf-8")
     assert info.get("License") == "GPL-3.0-or-later", f"LivelyInfo.json License must be 'GPL-3.0-or-later', got {info.get('License')}"
     # Lively only streams audio / CPU-GPU / Now-Playing / pause events when LivelyInfo asks for them, and it keeps the
@@ -672,6 +685,41 @@ def run_security_checks() -> list[str]:
             for src, arc in BUILD.WINDOWS_ZIP_FILES:
                 if not src.endswith(".scr"):
                     assert zf.read(arc) == (ROOT / src).read_bytes(), f"{win_zip.name}: {arc} is out of date"
+    # The rename fix changes nothing but the windows of Lively's web player and its own autostart entry
+    fix = (FIX_DIR / "LivelyRenameFix.cs").read_text(encoding="utf-8")
+    assert 'const string Player = "Lively.Player.WebView2.exe"' in fix and "Registry.CurrentUser" in fix
+    assert fix.count("OpenProcess(") == 2 and "OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)" in fix, "Only the name of a process may be read"
+    for needle in ("LocalMachine", "ProcessMemory", "CreateRemoteThread", "SetWindowsHookEx", "SendInput", "GetAsyncKeyState", "System.Net", "cmd.exe"):
+        assert needle not in fix, f"LivelyRenameFix.cs must not use {needle}"
+    # It sleeps until Windows reports an event, or for two seconds: a missed report must not leave the desktop broken for long
+    assert "DllImportSearchPath.System32" in fix and "Timer" not in fix and "const uint LookMs = 2000;" in fix and "const uint SettleMs = 100;" in fix
+    assert "again ? 0 : settle && !inFront ? SettleMs : LookMs, QS_ALLINPUT)" in fix
+    # Separating and joining the input: joined only after it was separated, and joined again when the program ends
+    assert "EnableWindow" not in fix and fix.count("AttachThreadInput(") == 5 and fix.count("SetFocus(") == 2
+    assert "        AttachThreadInput(w.Thread, desktopThread, false);\n        w.ApartFrom = desktopThread;\n" in fix
+    assert "if (w.ApartFrom != 0 && AttachThreadInput(w.Thread, w.ApartFrom, true)) w.ApartFrom = 0;" in fix
+    assert "if (IsSame(hwnd, known[hwnd])) Join(known[hwnd]);" in fix and "if (!IsSame(w.Key, w.Value)) gone.Add(w.Key);" in fix
+    assert "if (!AttachThreadInput(own, thread, true)) return;" in fix and "try { SetFocus(browser); } finally { AttachThreadInput(own, thread, false); }" in fix
+    assert "if (!Answers(desktop) || !Answers(browser)) return;" in fix, "SetFocus waits for both windows: both must answer first"
+    assert "                GiveKeys(desktop, desktopThread, h);\n" in fix and 'if (drag != "" && drag != w.Drag && inFront) EndFrame(desktop, desktopThread);' in fix
+    # The selection frame is ended only while the icon list holds the mouse: otherwise the user drags an icon
+    assert "|| input.capture != list) return;" in fix and fix.count("WM_CANCELMODE") == 2
+    # Without the versions of Windows in its manifest, Windows asks after a run whether the program worked
+    manifest = ET.fromstring((FIX_DIR / "LivelyRenameFix.manifest").read_text(encoding="utf-8").split("?>", 1)[1])
+    ids = [el.get("Id") for el in manifest.iter("{urn:schemas-microsoft-com:compatibility.v1}supportedOS")]
+    level = [el.get("level") for el in manifest.iter("{urn:schemas-microsoft-com:asm.v3}requestedExecutionLevel")]
+    assert ids == ["{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"] and level == ["asInvoker"], f"LivelyRenameFix.manifest: {ids} {level}"
+    assert manifest.find("{urn:schemas-microsoft-com:asm.v1}assemblyIdentity").get("version") == f"{BUILD.VERSION}.0.0.0"
+    assert "/win32manifest:LivelyRenameFix.manifest" in (FIX_DIR / "build.bat").read_text(encoding="utf-8")
+    fix_zip = ROOT / BUILD.RENAME_FIX_ZIP
+    if fix_zip.exists():   # only present after `build.py --rename-fix-zip` (release builds)
+        with zipfile.ZipFile(fix_zip) as zf:
+            assert zf.namelist() == [arc for _, arc in BUILD.RENAME_FIX_ZIP_FILES], f"{fix_zip.name} contents: {zf.namelist()}"
+            for src, arc in BUILD.RENAME_FIX_ZIP_FILES:
+                if not src.endswith(".exe"):
+                    assert zf.read(arc) == (ROOT / src).read_bytes(), f"{fix_zip.name}: {arc} is out of date"
+    for package in (BUILD.LIVELY_ZIP, BUILD.LIVELY_REACTIVE_ZIP, BUILD.WE_ZIP, BUILD.WINDOWS_ZIP, BUILD.RGB_ZIP, BUILD.RENAME_FIX_ZIP):
+        assert release.count(package) == 3, f"release.yml must name {package} in the checksums, the provenance and the release files"
     # The bridge package with its own Python: only the file of python.org with the checksum in build.py is accepted
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
@@ -1729,6 +1777,9 @@ def check_lively_notes(browser, url: str) -> str:
     # Disk cache off, or the very first start: a note after the first change made in the Studio, also after a reload
     ctx = browser.new_context(viewport={"width": 1100, "height": 720})
     pg = start(ctx)
+    # A search is no change: the note would move the panel under the click that leaves the field
+    pg.click("#lib-search"); pg.keyboard.type("sa"); pg.click("#p-down")
+    assert pg.evaluate("() => note()") == "", "The Disk cache note appears after a search in the eye library"
     got = pg.evaluate("() => { const out = [note()]; tick('chk-auto'); out.push(note()); shut(); out.push(note()); tick('chk-auto'); out.push(note()); return out; }")
     assert got == ["", "disk", "", ""], f"Disk cache note at a first start [before a change, after it, closed, after another change]: {got}"
     pg.wait_for_timeout(500 * SLOW)
@@ -1763,6 +1814,100 @@ def check_lively_notes(browser, url: str) -> str:
     ctx.close()
     assert not errors, f"Lively notes: {errors}"
     return "LIVELY NOTES OK: Disk cache until storage has survived a start, not after a reset | missing sound and load only in the standard edition | closed one by one"
+
+
+def check_rename_fix_mark(browser, url: str) -> str:
+    """lively-rename-fix separates the input of the wallpaper from the desktop and joins it while the title of the page asks
+    for the keyboard: only as long as a text field of the Studio is in use, so icons can be renamed while the Studio is open.
+    Lively shows the title of the page as the title of that window."""
+    fix = (ROOT / "lively-rename-fix" / "LivelyRenameFix.cs").read_text(encoding="utf-8")
+    mark = re.search(r'const string KeysMark = "([^"]+)", DragMark = "([^"]+)"', fix)
+    assert mark, "LivelyRenameFix.cs: KeysMark or DragMark not found"
+    for host, call in (("Lively", "window.livelyPropertyListener('glow', 65)"),
+                       ("Wallpaper Engine", "window.wallpaperPropertyListener.applyUserProperties({glow: {value: 65}})"), ("a browser", "0")):
+        ctx = browser.new_context(viewport={"width": 1100, "height": 720})
+        pg = ctx.new_page()
+        pg.goto(f"{url}?manual=1", wait_until="domcontentloaded")
+        pg.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+        plain = pg.evaluate(f"() => {{ {call}; window.DOJUTSU.openConfig(true); return document.title; }}")
+        assert plain and mark[1] not in plain, f"{host}: the open Studio alone asks for the keyboard: {plain}"
+        # [what happens, the request it must leave in the title]; focused: what the browser says about the keyboard
+        got = pg.evaluate("""async () => { const wait = (ms) => new Promise(r => setTimeout(r, ms)), id = (x) => document.getElementById(x), out = {};
+          let focused = true; document.hasFocus = () => focused;
+          const press = (el) => { if(el.focus) el.focus(); for(const t of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(t, {bubbles: true})); };
+          const titles = []; new MutationObserver(() => titles.push(document.title)).observe(document.querySelector('title'), {childList: true});
+          const step = async (name, ms, act) => { act(); await wait(ms); out[name] = document.title; };
+          await step('check box', 600, () => press(id('chk-auto')));
+          await step('field', 600, () => press(id('lib-search')));
+          await step('field again', 600, () => press(id('lib-search')));
+          await step('another control', 50, () => press(id('p-down')));
+          await step('field, third time', 600, () => press(id('lib-search')));
+          await step('the desktop or another program', 50, () => { focused = false; dispatchEvent(new Event('blur')); });
+          titles.length = 0;
+          await step('no keyboard given', 1400, () => press(id('lib-search')));
+          out.requests = titles.filter(t => /\\d\\]$/.test(t)).length; focused = true;
+          await step('field, last time', 600, () => press(id('lib-search')));
+          await step('Studio closed', 50, () => window.DOJUTSU.openConfig(false));
+          return out; }""")
+        # A drag in the Studio is reported after 8 px and once more, until the button is released; one beside it is not
+        drag = pg.evaluate("""async () => { const wait = (ms) => new Promise(r => setTimeout(r, ms)), out = [];
+          const fire = (el, type, x) => el.dispatchEvent(new PointerEvent(type, {bubbles: true, clientX: x, clientY: 300, buttons: 1}));
+          window.DOJUTSU.openConfig(true); const see = () => out.push(document.title);
+          const slider = document.getElementById('rng-glow'), scene = document.getElementById('c');
+          fire(slider, 'pointerdown', 900); fire(slider, 'pointermove', 905); see();
+          fire(slider, 'pointermove', 910); see(); await wait(300); see(); fire(slider, 'pointerup', 910); see();
+          fire(slider, 'pointermove', 950); see();
+          fire(scene, 'pointerdown', 100); fire(scene, 'pointermove', 200); see(); fire(scene, 'pointerup', 200);
+          return out; }""")
+        if host == "Lively":
+            seen = [t.removeprefix(f"{plain} {mark[2]}") for t in drag[1:3]]
+            assert all(re.fullmatch(r"\d\]", n) for n in seen) and seen[0] != seen[1], f"A drag in the Studio needs two different marks: {drag}"
+            del drag[1:3]
+        assert set(drag) == {plain}, f"{host}: title before, after and beside a drag in the Studio: {drag}"
+        # Every other way into a text field, with a real mouse: a button that puts the cursor there, and a selection that is
+        # dragged out of the field. A click on the picture gives the keyboard back.
+        ways = []
+        def title_after(act, ms=300):
+            act(); pg.wait_for_timeout(ms); ways.append(pg.title())
+        def drag_out():
+            box = pg.locator("#lib-search").bounding_box()
+            pg.mouse.move(box["x"] + 60, box["y"] + 8); pg.mouse.down(); pg.mouse.move(box["x"] + 20, box["y"] + 60, steps=4); pg.mouse.up()
+        pg.evaluate("() => { const f = document.getElementById('lib-search'); f.value = 'sa'; f.dispatchEvent(new Event('input')); f.blur(); document.querySelector('.p-body').scrollTop = 0; }")
+        title_after(lambda: pg.click("#btn-search-clear"))
+        title_after(lambda: pg.mouse.click(200, 400))
+        title_after(drag_out)
+        title_after(lambda: pg.mouse.click(200, 400))
+        pg.evaluate("() => { [...document.querySelectorAll('.p-tab')].find(b => b.textContent === 'LOOK').click(); document.getElementById('scene-name').value = ''; }")
+        title_after(lambda: pg.click("#btn-save-scene"))
+        title_after(lambda: pg.mouse.click(200, 400))
+        wanted = [host == "Lively" and n % 2 == 0 for n in range(6)]
+        assert [mark[1] in t for t in ways] == wanted and all(t == plain for t, w in zip(ways, wanted) if not w), f"{host}: title after [search cleared, picture, selection dragged out, picture, scene without a name, picture]: {ways}"
+        asked = [k for k, v in got.items() if k != "requests" and v != plain]
+        if host == "Lively":
+            numbers = [got[k].removeprefix(f"{plain} {mark[1]}") for k in ("field", "field again", "field, third time", "field, last time")]
+            assert asked == ["field", "field again", "field, third time", "field, last time"] and got["requests"] == 2, f"Requests for the keyboard: {got}"
+            assert all(re.fullmatch(r"\d\]", n) for n in numbers) and numbers[0] != numbers[1], f"Every request needs another number: {got}"
+        else:
+            assert not asked and got["requests"] == 0, f"{host}: the title changes: {got}"
+        ctx.close()
+    return "RENAME FIX MARK OK: the title asks for the keyboard only while a text field of the Studio is in use, and reports a drag in the Studio, only in Lively"
+
+
+def check_screen_saver_exit(browser, url: str) -> str:
+    """With ?screensaver=1 any input sets the title that DojutsuStudio.cs looks for five times a second. It has to stay."""
+    for name, act in (("click", lambda pg: pg.mouse.click(300, 300, delay=90)), ("key", lambda pg: pg.keyboard.press("a")),
+                      ("key, then the window loses the focus", lambda pg: (pg.keyboard.press("a"), pg.evaluate("() => dispatchEvent(new Event('blur'))")))):
+        ctx = browser.new_context(viewport={"width": 800, "height": 500})
+        pg = ctx.new_page()
+        pg.goto(f"{url}?screensaver=1", wait_until="domcontentloaded")
+        pg.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+        pg.wait_for_timeout(500)
+        before = pg.title()
+        act(pg)
+        pg.wait_for_timeout(400)
+        assert before != "DOJUTSU_SCR_EXIT" and pg.title() == "DOJUTSU_SCR_EXIT", f"Screen saver, {name}: title {before!r} -> {pg.title()!r}"
+        ctx.close()
+    return "SCREEN SAVER EXIT OK: the title that ends the screen saver stays after a click, a key and a lost focus"
 
 
 def check_host_pickers(browser, url: str) -> str:
@@ -3049,6 +3194,8 @@ def run_runtime_checks() -> list[str]:
 
             # ---- Test J1: lists and color fields of the Studio inside the hosts ----
             notes.append(check_host_pickers(browser, studio_url))
+            notes.append(check_rename_fix_mark(browser, studio_url))
+            notes.append(check_screen_saver_exit(browser, studio_url))
 
             # ---- Test J2: the same picture with and without float textures (noise table and per-cell values of jutsu) ----
             f_jobs = [["amaterasu", 3], ["byakugan", 5], ["kaiten", 15], ["tsukuyomi", 2], ["susanoo", 12], ["bloodmoon", 0]]
@@ -3586,7 +3733,7 @@ def run_runtime_checks() -> list[str]:
               D.applyConfig({perfProfile: 'custom', fps: 60, renderScale: 100, autoScale: true, calmFps: 0, jutsuOn: false}); start();
               out.fast = run(5, 12); out.slow = run(4, 24); out.steady = run(4, 24); out.again = run(30, 8); out.busy = run(8, 5, 30); out.rest = run(30, 5, 30);
               // A jutsu starts at the resolution its last cast needed
-              const cast = (gpu) => { S.jutsuType = 19; S.jutsuWait = 0; S.jutsu = 1; S.jutsuUntil = S.t + 5; const a = (run(0.1, gpu), scale()), r = run(4.8, gpu); run(2, 5); return [a, r.scale]; };
+              const cast = (gpu) => { S.jutsuType = 19; S.jutsuEye = S.curEntry.eye.id; S.jutsuWait = 0; S.jutsu = 1; S.jutsuUntil = S.t + 5; const a = (run(0.1, gpu), scale()), r = run(4.8, gpu); run(2, 5); return [a, r.scale]; };
               D.applyConfig({autoScale: false}); run(1, 5); out.off = run(3, 24); D.applyConfig({autoScale: true}); run(70, 5);
               out.casts = [cast(30), cast(30), cast(30), cast(30)]; out.between = scale();
               // Calm FPS: fewer frames 2 s after the last movement, all of them right after the next one
@@ -3597,7 +3744,7 @@ def run_runtime_checks() -> list[str]:
               D.applyConfig({sleepMode: true, sleepSeconds: 15}); run(17, 5); out.asleep = [S.asleep, run(4, 5).fps]; D.applyConfig({sleepMode: false, calmFps: 0}); run(1, 5);
               // The eye does not blink during a jutsu (flashing light), only afterwards; a blink that has begun ends without a second one
               const blinks = (sec) => { let n = 0, shut = false; for(const end = window.__now + sec * 1000; window.__now < end;){ run(VS / 1000, 5); const b = S.blink > 0.5; if(b && !shut) n++; shut = b; } return n; };
-              const jutsu = () => { S.jutsuType = 19; S.jutsuWait = 0; S.jutsu = 1; S.jutsuUntil = S.t + 4; };
+              const jutsu = () => { S.jutsuType = 19; S.jutsuEye = S.curEntry.eye.id; S.jutsuWait = 0; S.jutsu = 1; S.jutsuUntil = S.t + 4; };
               S.blinkT = -1; S.nextBlink = S.t + 0.5; jutsu(); out.blinks = [blinks(3.9)]; out.blinks.push(blinks(3) > 0);
               S.blinkT = S.t; S.dbl = true; jutsu(); out.blinks.push(blinks(3.9));
               D._setPaused(true); window.__fake = false; NOOP.forEach(k => { proto[k] = saved[k]; }); D.applyConfig({calmFps: 0, jutsuOn: true}); D._setPaused(false);
@@ -3897,6 +4044,46 @@ def check_android_pages(browser, url: str) -> None:
     rest = wall.evaluate("() => [DOJUTSU._stats().running, DOJUTSU._stats().activeTimers]")
     wall.evaluate(hide, False)
     assert rest == [False, 0] and wall.evaluate("() => DOJUTSU._stats().running && DOJUTSU._stats().activeTimers > 0"), f"The hidden wallpaper still works: {rest}"
+    # Holding a finger on the home screen casts the jutsu and opens the launcher's menu. The launcher reports a tap when the
+    # finger is lifted and when the menu is closed: the eye stays until its jutsu is over. Two fingers cast without the menu.
+    touch = """([type, id, dx = 0]) => document.getElementById('c').dispatchEvent(new PointerEvent(type, {bubbles: true, cancelable: true,
+      pointerId: id, isPrimary: id === 1, pointerType: 'touch', button: 0, clientX: 100 + 80 * id + dx, clientY: 600}))"""
+    shown = "() => { const S = DOJUTSU.state; return [S.curEntry.eye.id, S.jutsuWait > 0 || S.jutsuUntil > S.t]; }"
+    wall.evaluate("() => { DOJUTSU.cfg.clickOn = true; DOJUTSU.setEye('itachi-ms', true); DOJUTSU.castJutsu(); }")
+    wall.wait_for_function("() => DOJUTSU.state.jutsu > 0.5", timeout=30000 * SLOW)   # its shader is ready from here on
+    wall.evaluate("() => DOJUTSU.setEye('rinnegan')")
+    wall.wait_for_timeout(1500 * SLOW)
+    left = wall.evaluate("() => DOJUTSU.state.jutsu")
+    assert left < 0.05, f"The jutsu of an eye goes on over the next eye: {left:.2f} after 1.5 s"
+    wall.evaluate("() => { DOJUTSU.cfg.jutsuOverride = 2; DOJUTSU.setEye('itachi-ms', true); }")
+    wall.wait_for_function("() => DOJUTSU.state.jutsu === 0")
+    for name, down, end, held in (("long press", [1], "pointercancel", 700), ("tap with two fingers", [1, 2], "pointerup", 60), ("two fingers, held", [1, 2], "pointerup", 900)):
+        for finger in down:
+            wall.evaluate(touch, ["pointerdown", finger])
+        for finger in down[1:]:   # a hand is never quite still
+            wall.evaluate(touch, ["pointermove", finger, 18])
+        wall.wait_for_timeout(held)
+        for finger in reversed(down):
+            wall.evaluate(touch, [end, finger])
+        got = [wall.evaluate(shown)]
+        wall.wait_for_timeout(1700)   # longer than the page ignores every tap after a cast
+        wall.evaluate("() => DOJUTSU.homeTap(180, 600)")
+        got.append(wall.evaluate(shown))
+        wall.evaluate(touch, ["pointerdown", 1]); wall.evaluate(touch, ["pointerup", 1])
+        got.append(wall.evaluate(shown))
+        assert got == [["itachi-ms", True]] * 3, f"Home screen, {name}: [eye, jutsu] after it, after a reported tap and after a touch: {got}"
+        wall.wait_for_function("() => DOJUTSU.state.jutsu === 0 && DOJUTSU.state.jutsuUntil < DOJUTSU.state.t", timeout=12000 * SLOW)
+    for apart in (30, 90):   # two fingers that move apart belong to the home screen (its edit view)
+        for finger in (1, 2):
+            wall.evaluate(touch, ["pointerdown", finger])
+        wall.evaluate(touch, ["pointermove", 1, -apart]); wall.evaluate(touch, ["pointermove", 2, apart])
+        wall.wait_for_timeout(600)
+        for finger in (2, 1):
+            wall.evaluate(touch, ["pointerup", finger])
+        assert wall.evaluate(shown) == ["itachi-ms", False], f"Two fingers that move apart cast a jutsu: {wall.evaluate(shown)}"
+    wall.evaluate("() => DOJUTSU.homeTap(180, 600)")
+    assert wall.evaluate(now) != "itachi-ms", "After the jutsu a tap on the home screen does not change the eye any more"
+    wall.evaluate("() => { DOJUTSU.cfg.jutsuOverride = 0; }")
     # What the app cannot do is not offered
     studio.evaluate("() => DOJUTSU.openConfig(true)")
     shown = studio.evaluate("""() => { const sel = '.app-hide, .host-hide, .we-hide, .lively-only';

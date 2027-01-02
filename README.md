@@ -53,6 +53,8 @@ Downloads are on the [Releases](../../releases) page:
 - `DOJUTSU-STUDIO-Windows.zip`: screen saver and standalone window
 - `DOJUTSU-STUDIO-Android.apk`: live wallpaper for Android 8 or newer
 - `DOJUTSU-STUDIO-RGB-Bridge.zip`: bridge for the RGB keyboard and LED sync
+- `DOJUTSU-STUDIO-Lively-Rename-Fix.zip`: only for Lively, if desktop icons cannot be renamed any more (see
+  [Renaming desktop icons](#renaming-desktop-icons))
 - a demo video and still images
 
 ## Eyes and jutsu
@@ -152,9 +154,31 @@ Choose the Reactive edition only if you want the audio or CPU effects (both are 
 3. Lively's *Customise* panel has the main options and a *Reset Studio settings* button.
    Changes apply right away; Lively saves them when you press *OK*.
 4. To open the Studio, click the desktop once (Lively only forwards clicks while the desktop has focus), move the mouse
-   to the top-right corner and click *CONFIG*.
+   to the top-right corner and click *CONFIG*. To type in one of its text fields, double-click the field: after a single
+   click the desktop can keep the keyboard.
 5. Keyboard shortcuts only work if keyboard input is turned on in Lively:
-   *Settings → Wallpaper → Wallpaper input → Keyboard*.
+   *Settings → Wallpaper → Wallpaper input → Keyboard*. Lively then also passes on what you type as the new name of a
+   desktop icon, so a letter in the name can trigger a shortcut.
+
+#### Renaming desktop icons
+
+On recent versions of Windows 11, *Rename* on a desktop icon can close again at once while Lively shows a web wallpaper.
+Lively passes the click to the wallpaper too, and the browser in the wallpaper then takes the keyboard focus away from
+the name field. This happens with any web wallpaper (Lively issues
+[#2947](https://github.com/lively-community/lively/issues/2947) and
+[#3165](https://github.com/lively-community/lively/issues/3165)), and a page cannot prevent it. There are three ways
+around it:
+
+- Open the *Desktop* folder in File Explorer and rename the file there.
+- Use the rename fix: extract `DOJUTSU-STUDIO-Lively-Rename-Fix.zip` to a folder that stays where it is, double-click
+  `LivelyRenameFix.exe` and choose *Yes*. Clicks, jutsu and the Studio keep working, and one click is then
+  enough to type in a text field of the Studio. It runs in the background, starts with Windows and changes only how
+  Lively's wallpaper windows share the keyboard and the mouse with the desktop. It also ends the selection frame that the
+  desktop draws while you drag something in the Studio. Open the file again to turn it off. It is not code-signed, so
+  Windows may ask for confirmation, and *Smart App Control*, if it is on, can block it; the source code is in the ZIP.
+  Tested with Lively 2.2.1 and its WebView2 player.
+- Set *Lively → Settings → Wallpaper → Wallpaper input* to *Off*. The wallpaper then no longer reacts to the mouse, and the
+  Studio cannot be opened.
 
 ### Wallpaper Engine (Steam)
 
@@ -252,8 +276,10 @@ Android 8 or newer. The app is not in the Play Store.
    install apps from the browser or file manager, and Play Protect may ask too, because the app does not come from the
    Play Store.
 2. Open *Dojutsu ASCII*, tap *SET WALLPAPER* and confirm in Android's preview.
-3. A tap on an empty place of the home screen shows the next eye, and holding casts the jutsu. The home screen's own menu
-   may open at the same time. To turn this off, open the app and switch off *CONFIG → Playlist → React to clicks and taps*.
+3. A tap on an empty place of the home screen shows the next eye. Touching it with two fingers at the same time casts the
+   jutsu. Holding one finger casts it too, but also opens the home screen's own menu. Until that jutsu is over, a tap does
+   not change the eye.
+   To turn this off, open the app and switch off *CONFIG → Playlist → React to clicks and taps*.
 4. Changes you make in the app are on the home screen when you go back to it.
 5. To update, install the newer APK over the old one. Your settings stay. Uninstalling the app deletes them.
 
@@ -303,6 +329,7 @@ These work in the browser, in the standalone window, and in Lively when keyboard
 | C / Esc | Open / close the Studio |
 | J | Cast the current eye's jutsu |
 | Hold the left button / a finger for half a second | Cast the current eye's jutsu (*Jutsu on long press*, on by default) |
+| Touch with two fingers at the same time | The same on touch screens; on Android's home screen it does not open the menu |
 | Right-click | Cast the current eye's jutsu, when *Jutsu on right-click* is on (browser and standalone window) |
 | P | Save a 4K desktop PNG (3840×2160) |
 | T | Next color theme |
@@ -547,6 +574,7 @@ every push and pull request, tests the page in other browsers on Linux and macOS
 ├── wallpaper-engine/      Wallpaper Engine project: preview.gif (render_previews.py) and generated project.json and copies
 ├── windows-standalone/    screen saver source and build script, launcher, installer
 ├── android/               live wallpaper for Android: three Java files around the same page
+├── lively-rename-fix/     small program for Lively users who cannot rename desktop icons: source and build script
 ├── rgb-bridge/            local RGB bridge to OpenRGB, Razer Chroma, SteelSeries GG, OpenRazer, WLED, Hyperion and Home Assistant
 ├── scripts/               build.py, build_android.py, verify_all.py, render_previews.py
 ├── gallery.html           gallery of all eyes (index.html redirects here on GitHub Pages)
@@ -576,6 +604,9 @@ connection. On Android an app makes it the wallpaper, see [Android live wallpape
 not allow this. The other packages and the screen saver are for Windows. On macOS and Linux another program can show
 the page as the wallpaper, see [macOS and Linux](#macos-and-linux).
 The RGB bridge also runs on Linux.
+
+**Why can I no longer rename desktop icons?** This is a problem of Lively with web wallpapers on recent versions of
+Windows 11. See [Renaming desktop icons](#renaming-desktop-icons) for three ways around it.
 
 **Is it official?** No, it is an unofficial fan project.
 

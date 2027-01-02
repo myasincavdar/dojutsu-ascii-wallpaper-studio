@@ -94,6 +94,16 @@ RGB_ZIP_FILES = [
     ("LICENSE", "LICENSE"),
     ("NOTICE.md", "NOTICE.md"),
 ]
+# The rename fix for Lively. LivelyRenameFix.exe is built by lively-rename-fix\build.bat, which only runs on Windows.
+RENAME_FIX_ZIP = "DOJUTSU-STUDIO-Lively-Rename-Fix.zip"
+RENAME_FIX_ZIP_FILES = [
+    ("lively-rename-fix/LivelyRenameFix.exe", "LivelyRenameFix.exe"),
+    ("lively-rename-fix/README.txt", "README.txt"),
+    ("lively-rename-fix/LivelyRenameFix.cs", "LivelyRenameFix.cs"),
+    ("lively-rename-fix/LivelyRenameFix.manifest", "LivelyRenameFix.manifest"),
+    ("lively-rename-fix/build.bat", "build.bat"),
+    ("LICENSE", "LICENSE"),
+]
 # "Windows embeddable package (64-bit)" of python.org. Its files are signed by the Python Software Foundation and packed
 # unchanged. To update it, copy the link and the SHA-256 from the release page of the new version.
 PYTHON_EMBED_URL = "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
@@ -1116,6 +1126,14 @@ def build_windows_zip() -> Path:
     return zip_path
 
 
+def build_rename_fix_zip() -> Path:
+    exe = ROOT / "lively-rename-fix" / "LivelyRenameFix.exe"
+    check(exe.exists(), "lively-rename-fix/LivelyRenameFix.exe is missing: run lively-rename-fix\\build.bat first")
+    zip_path = ROOT / RENAME_FIX_ZIP
+    build_zip(zip_path, [(ROOT / src, arc) for src, arc in RENAME_FIX_ZIP_FILES])
+    return zip_path
+
+
 def python_embed_files(payload: bytes) -> list[tuple[bytes, str]]:
     """The files of the embeddable Python, after a check that it is the expected download."""
     digest = hashlib.sha256(payload).hexdigest()
@@ -1145,6 +1163,8 @@ def main() -> int:
                     help=f"also package {WINDOWS_ZIP} (needs windows-standalone/DojutsuStudio.scr)")
     ap.add_argument("--rgb-zip", action="store_true",
                     help=f"also package {RGB_ZIP} (downloads the embeddable Python from python.org once)")
+    ap.add_argument("--rename-fix-zip", action="store_true",
+                    help=f"also package {RENAME_FIX_ZIP} (needs lively-rename-fix/LivelyRenameFix.exe)")
     args = ap.parse_args()
 
     data = parse_index_html()
@@ -1222,6 +1242,9 @@ def main() -> int:
     if args.rgb_zip:
         rgb_zip = build_rgb_zip()
         print(f"  -> {rgb_zip.name} ({rgb_zip.stat().st_size:,} bytes)")
+    if args.rename_fix_zip:
+        fix_zip = build_rename_fix_zip()
+        print(f"  -> {fix_zip.name} ({fix_zip.stat().st_size:,} bytes)")
     return 0
 
 

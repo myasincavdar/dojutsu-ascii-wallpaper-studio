@@ -38,6 +38,9 @@ jobs:
       - name: Build screen saver
         shell: cmd
         run: windows-standalone\build-scr.bat
+      - name: Build the rename fix for Lively
+        shell: cmd
+        run: lively-rename-fix\build.bat
 
   browser-tests:
     # The full suite in headless Chrome. GitHub runners have no GPU, so ANGLE uses WARP (Windows software rendering).

@@ -513,6 +513,7 @@
         <option value="600">Every 10 minutes</option>
       </select></label>
       <label class="ctrl click-val"><span>Jutsu on long press</span><input type="checkbox" id="chk-jutsu-hold"></label>
+      <div class="hint app-only">On the home screen, a long press also opens the phone's own menu. Touching it with two fingers at the same time casts the jutsu without the menu.</div>
       <label class="ctrl click-val host-hide"><span>Jutsu on right-click</span><input type="checkbox" id="chk-jutsu"></label>
       <div class="hint click-note">Not used now: Playlist &rarr; React to clicks and taps is off.</div>
       </div>
@@ -13451,7 +13452,7 @@ const S = {
     prox: 0, pupil: 0.2, slit: 0.13, stress: 0, aura: 0, drip: 0, void: 0, sing: 0, crack: 0, temple: 0, open: 1,
     deep: [0.34, 0, 0.02], main: [1, 0.06, 0.08], hot: [1, 0.72, 0.55],
   },
-  jutsu:0, jutsuType:0, jutsuUntil:-1, jutsuStart:-1, jutsuDur:3, jutsuSeed:0, jutsuEye:'', jutsuWait:0, jutsuUsed:false, jutsuAim:[0, 0], jutsuCol:[1, 0.2, 0.2], jutsuSide:0, castSide:0, audioBass:0, audioMid:0, sysLoad:0,
+  jutsu:0, jutsuType:0, jutsuUntil:-1, jutsuStart:-1, jutsuDur:3, jutsuSeed:0, jutsuEye:'', jutsuWait:0, jutsuUsed:false, jutsuPress:false, jutsuAim:[0, 0], jutsuCol:[1, 0.2, 0.2], jutsuSide:0, castSide:0, audioBass:0, audioMid:0, sysLoad:0,
   izanagi:0, izanagiT:0, izanagiClose:0, izanagiReborn:false, izanagiSide:2, // 0 = left eye, 1 = right eye, 2 = both
   sleepClose:0, asleep:false, sleepRefT:0, rPlIdx:1, pairIdx:-1, nextPair:-1,
   lightning:0, nextLightning:2.5,
@@ -14314,7 +14315,7 @@ function jutsuAim(at, side){
 function castJutsu(force, side, own){
   if(!CFG.jutsuOn) return;                 // the Jutsu switch turns every way of casting off
   if(!CFG.jutsuEnabled && !force) return;
-  S.castT = 0;
+  S.castT = 0; S.jutsuPress = false;
   if(!CFG.dualEye) side = 0;
   else {
     if(side !== 0 && side !== 1) side = S.castSide;
@@ -14933,8 +14934,67 @@ function toast(msg){
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), Math.min(6000, 2200 + Math.max(0, String(msg).length - 32) * 45));
 }
 
+const PAGE_TITLE = document.title;
+const marks = {keys: '', drag: ''};
+let markCount = 0, keysTimer = 0, dragTimer = 0, dragFrom = null, panelPress = false;
+// Lively copies the page's title to its window, and lively-rename-fix/ reads two marks there.
+// [keys 1]: a text field of the Studio is in use. Only then does the wallpaper get the keyboard, so desktop icons can be
+// renamed while the Studio is open.
+// [drag 1]: something is dragged in the Studio. The desktop gets the same mouse and would draw its selection frame.
+// Every request has another number.
+function setMark(name, on){
+  if(!on && !marks[name]) return;   // the title can also be the exit signal of the screen saver
+  if(on) markCount = markCount % 9 + 1;
+  marks[name] = on ? ` [${name} ${markCount}]` : '';
+  const title = PAGE_TITLE + marks.keys + marks.drag;
+  if(document.title !== title) document.title = title;
+}
+function askKeys(field, again){
+  if(HOST_KIND !== 'lively') return;
+  clearTimeout(keysTimer);
+  keysTimer = setTimeout(() => {   // the desktop answers the click first
+    setMark('keys', true);
+    keysTimer = setTimeout(() => {
+      keysTimer = 0;
+      if(document.activeElement === field && document.hasFocus()) return;
+      if(again && document.activeElement === field) askKeys(field, false); else dropKeys();
+    }, 400);
+  }, 40);
+}
+function dropKeys(){
+  clearTimeout(keysTimer); keysTimer = 0;
+  setMark('keys', false);
+}
+function endDrag(){
+  clearTimeout(dragTimer); dragFrom = null;
+  setMark('drag', false);
+}
+addEventListener('pointerdown', (e) => {
+  panelPress = panel.contains(e.target);
+  if(!isTextEntry(e.target)) dropKeys();
+}, true);
+// The press can begin in the field and end beside it, while text is selected
+addEventListener('pointerup', () => {
+  const field = document.activeElement;
+  if(panelPress && panel.contains(field) && isTextEntry(field)) askKeys(field, true);
+  panelPress = false;
+}, true);
+addEventListener('pointercancel', () => { panelPress = false; }, true);
+// Some buttons put the cursor in a field
+panel.addEventListener('focusin', (e) => { if(!panelPress && !keysTimer && !marks.keys && isTextEntry(e.target)) askKeys(e.target, true); });
+addEventListener('blur', () => { if(!keysTimer) dropKeys(); });   // the keyboard went to the desktop or another program
+panel.addEventListener('pointerdown', (e) => { if(HOST_KIND === 'lively') dragFrom = [e.clientX, e.clientY]; }, true);
+addEventListener('pointermove', (e) => {
+  // After more than the 4 px at which Windows starts to drag an icon: one that lies over the Studio can still be moved
+  if(!dragFrom || Math.hypot(e.clientX - dragFrom[0], e.clientY - dragFrom[1]) < 8) return;
+  dragFrom = null;
+  setMark('drag', true);
+  dragTimer = setTimeout(() => setMark('drag', true), 150);   // once more, if the desktop was slower
+}, {capture: true, passive: true});
+for(const end of ['pointerup', 'pointercancel']) addEventListener(end, endDrag, true);
 function setPanel(open){
   panelOpen = !!open;
+  if(!panelOpen) dropKeys();
   panel.classList.toggle('open', panelOpen);
   panel.inert = !panelOpen;
   cfgBtn.classList.toggle('open', panelOpen);
@@ -15380,7 +15440,7 @@ function setupUI(){
     if(STUDIO_EDITED || e.target.closest('.p-nav, .p-pages, .rail, #pop, #p-close, #host-note, #btn-export')) return;
     STUDIO_EDITED = true; updateHostNote();
   };
-  panel.addEventListener('change', studioEdit);
+  panel.addEventListener('change', (e) => { if(!isTextEntry(e.target)) studioEdit(e); });   // a search or a name is no setting
   panel.addEventListener('click', (e) => { if(e.target.closest('button')) studioEdit(e); });
   const pUp = document.getElementById('p-up'), pDown = document.getElementById('p-down');
   const scrollMode = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
@@ -15838,6 +15898,17 @@ if(isScreensaver){
 let press = null;              // left button or finger held on the scene
 let pressCastAt = -1e9;
 const LONG_PRESS_MS = 450;
+function castByPress(p){
+  p.cast = true; pressCastAt = performance.now();
+  castJutsu(true, eyeSideAt(...p.at));
+  S.jutsuPress = true;
+}
+function holdPress(p){
+  p.timer = setTimeout(() => { if(press === p && !p.moved) castByPress(p); }, LONG_PRESS_MS);
+}
+// Holding a finger on Android's home screen also opens the menu of the launcher. The touch that closes it reaches the
+// wallpaper as well, so there a tap does not change the eye while a jutsu cast by a press is shown.
+const pressJutsuShown = () => S.jutsuPress && (S.jutsuWait > 0 || S.t < S.jutsuUntil || S.izanagiT > 0);
 // Where the pointer is in the picture (px of the drawing). On phones the open Studio moves the picture.
 function scenePoint(e){
   if(!panelOpen) return [e.clientX * dpr, e.clientY * dpr];
@@ -15852,7 +15923,11 @@ const setMouse = (e) => {
   [M.x, M.y] = scenePoint(e); M.has = true; M.last = S.t;
   wakeEye();
 };
-addEventListener('pointermove', (e) => { setMouse(e); if(press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 12) press.moved = true; }, {passive:true});
+addEventListener('pointermove', (e) => {
+  setMouse(e);
+  const from = press && press.from[e.pointerId];
+  if(from && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > (press.two ? 24 : 12)) press.moved = true;   // two fingers are less steady
+}, {passive:true});
 const endPress = () => { if(press){ clearTimeout(press.timer); press = null; } };
 addEventListener('pointerdown', (e) => {
   if(panelOpen && panel.contains(e.target)) return;
@@ -15864,12 +15939,18 @@ addEventListener('pointerdown', (e) => {
   // screens have none. The click then waits for the release, so a long press does not also change the eye.
   const hold = CFG.jutsuOn && CFG.jutsuHold;
   if(!isTouch && !hold){ click(M.x, M.y); return; }
+  // Two fingers at the same time cast as well, when they are lifted or held: Android's home screen opens its menu only for
+  // one finger that is held. Two fingers that move apart belong to the home screen.
+  if(hold && isTouch && !e.isPrimary && press && press.touch){
+    clearTimeout(press.timer);
+    if(press.two || press.cast) press.moved = true;   // a third finger, or the jutsu is cast already
+    press.two = true; press.from[e.pointerId] = [e.clientX, e.clientY];
+    holdPress(press);
+    return;
+  }
   endPress();
-  const p = press = {x: e.clientX, y: e.clientY, at: scenePoint(e), t: performance.now(), moved: false, cast: false, touch: isTouch, timer: 0};
-  if(hold) p.timer = setTimeout(() => {
-    if(press !== p || p.moved) return;
-    p.cast = true; pressCastAt = performance.now(); castJutsu(true, eyeSideAt(...p.at));
-  }, LONG_PRESS_MS);
+  const p = press = {from: {[e.pointerId]: [e.clientX, e.clientY]}, at: scenePoint(e), t: performance.now(), moved: false, cast: false, two: false, touch: isTouch, timer: 0};
+  if(hold) holdPress(p);
 });
 // Capture phase: the panel stops pointerup from bubbling, and a press may end over it
 addEventListener('pointerup', (e) => {
@@ -15877,8 +15958,9 @@ addEventListener('pointerup', (e) => {
   if(!p) return;
   endPress();
   if(p.cast) return;
+  if(p.two){ if(!p.moved) castByPress(p); return; }
   if(!p.touch) click(...p.at);
-  else if(!p.moved && performance.now() - p.t < 350) click(...scenePoint(e));
+  else if(!p.moved && performance.now() - p.t < 350 && !(isWallpaper && pressJutsuShown())) click(...scenePoint(e));
 }, true);
 addEventListener('pointercancel', endPress);
 // Right-click casts when its option is on. A long touch opens the menu as well: that press has already cast.
@@ -16088,12 +16170,14 @@ function update(dt){
   else SR.spin = S.spin;
 
   // Jutsu envelope decay
+  const caster = S.jutsuSide === 1 && rightIsOwn() ? getRightEyeCached().entry : S.curEntry;
+  const casterGone = !!caster && caster.eye.id !== S.jutsuEye;
+  if(casterGone && t < S.jutsuUntil) S.jutsuUntil = Math.min(S.jutsuUntil, t + 0.65);   // a jutsu fades out with the eye that cast it
   if(S.jutsuWait){
     S.jutsuWait += dt;
     // Starts as soon as its shader is ready. That can take several seconds right after the start of the wallpaper; the eye
     // goes on moving until then. The cast is dropped when its eye is no longer shown, the shader fails or it takes too long.
-    const caster = S.jutsuSide === 1 && rightIsOwn() ? getRightEyeCached().entry : S.curEntry;
-    if(caster && caster.eye.id !== S.jutsuEye) stopJutsu();
+    if(casterGone) stopJutsu();
     else if(getJutsuProgram(S.jutsuType, false)) startJutsuTimeline();
     else if(S.jutsuWait > 20 || (JUTSU_PROGS.get(S.jutsuType) || {}).failed) stopJutsu();
   }
@@ -16949,7 +17033,7 @@ window.DOJUTSU = {
   step(dt){ if(isDisposed) return; update(dt); render(); },
   click(x, y){ if(isDisposed) return; click(x * dpr, y * dpr); },
   // Android app: a tap on an empty place of the home screen, reported by the launcher
-  homeTap(x, y){ if(!isDisposed && CFG.clickOn && performance.now() - pressCastAt > 1500) click(x * dpr, y * dpr); },
+  homeTap(x, y){ if(!isDisposed && CFG.clickOn && performance.now() - pressCastAt > 1500 && !pressJutsuShown()) click(x * dpr, y * dpr); },
   look(x, y){ M.x = x * dpr; M.y = y * dpr; M.has = true; M.last = S.t; },
   setEye(id, instant){ if(isDisposed) return; selectEyeDirect(id, !!instant); },
   setPlaylist(list){
