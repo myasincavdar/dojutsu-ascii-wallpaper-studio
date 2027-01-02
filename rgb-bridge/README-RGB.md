@@ -19,7 +19,7 @@ On Linux see [Linux and macOS](#linux-and-macos).
 
 | Status | Meaning |
 |---|---|
-| connected | A program for your devices takes the colors. |
+| connected | A program for your devices takes the colors. If Razer devices still do not change, see [Supported hardware](#supported-hardware). |
 | bridge not running | Start `Start-RGB-Bridge.bat` (Linux and macOS: `start-rgb-bridge.sh`). |
 | no RGB program found | The bridge runs, but none of the programs above answers. The window of the bridge shows more about OpenRazer, Hyperion and Home Assistant. |
 | set by another wallpaper | Two wallpapers use the sync, for example one on each screen. The one you clicked last sets the colors. |
@@ -62,8 +62,8 @@ Terminal=false
 ```
 
 Razer Synapse is a Windows program, and SteelSeries GG exists for Windows and macOS. The bridge was started on Ubuntu, but
-not yet on a Mac. OpenRazer, Hyperion, HyperHDR and Home Assistant were only tested with stand-in programs so far, not with
-real devices. If you use one of them, please [report](https://github.com/myasincavdar/dojutsu-ascii-wallpaper-studio/issues) how it works.
+not yet on a Mac. OpenRGB, WLED, OpenRazer, Hyperion, HyperHDR and Home Assistant were only tested with stand-in programs so
+far, not with real devices. If you use one of them, please [report](https://github.com/myasincavdar/dojutsu-ascii-wallpaper-studio/issues) how it works.
 
 ## What it does
 
@@ -118,6 +118,10 @@ address the token is not encrypted on the way, so use one only in a network you 
    - Keyboards: the left half shows the left eye and the right half the right eye.
    - Mice: the left side strip and the wheel show the left eye, the right side strip and the logo the right eye.
    - Headsets, mousepads, keypads and Chroma Link devices show the main color (the left eye).
+   - Nothing changes although the status is *connected*: the Windows service *Razer Chroma SDK Service* is probably not
+     running. Synapse then takes the colors without showing them, and the window of the bridge says so. Open *Services*
+     in the Start menu and start it. If the devices still do not change, restart it once. With the startup type
+     *Automatic* it also runs after the next start of Windows.
 3. SteelSeries GG (GameSense): keep SteelSeries GG open. The bridge reads GG's address from
    `%PROGRAMDATA%\SteelSeries\SteelSeries Engine 3\coreProps.json` and registers in GG as
    "Dojutsu ASCII Wallpaper Studio".

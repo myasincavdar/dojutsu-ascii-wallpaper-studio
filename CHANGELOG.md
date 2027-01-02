@@ -1,5 +1,33 @@
 # Changelog
 
+## v11.12
+
+### New options
+
+- *Japanese name* in the Studio, Lively and Wallpaper Engine: shows the name of the eye in Japanese, for example 写輪眼 for the
+  Sharingan, above the title or upright at the right or left edge of the screen, in the size you choose. With two eyes each
+  name stands on the side of its eye. Off by default.
+- The title can be put together: *Title: name*, *Title: second line* and *Title: counter* turn its lines on and off, *Title
+  size* makes it smaller or larger, and *Own title*, *Own second line* and *Own text* put your own words in their place.
+- Clock: the seconds and the date can be turned off, and it can be made up to four times as large.
+- Six character sets. *Hand seals* writes the picture with the twelve signs of the zodiac, the hand seals of a jutsu. *Hiragana*,
+  *Runes*, *Blocks* and *Manga dots* (round dots as in print) are drawn like the sets before. With *Own text* the whole
+  picture, also every jutsu, is written with a text of yours, for example your name. Without one each eye is written with its
+  own Japanese name.
+- *Glitch effect* in the Studio, Lively and Wallpaper Engine: turns off the short disturbance of the picture that comes every
+  few seconds, when the eye changes, after four quick clicks and with G. On by default, as before.
+
+### RGB keyboard and LED sync
+
+- No longer marked as beta.
+- Razer: when the Windows service *Razer Chroma SDK Service* is not running, Synapse takes the colors but does not show
+  them. The window of the bridge now says so, and `README-RGB.md` explains what to do.
+
+### Android app and old browsers
+
+- A browser or *Android System WebView* that is too old for the page now gets a message. Before, the screen stayed black.
+- The README explains how to install the app where Google's new check of developers refuses it.
+
 ## v11.11
 
 ### Fixed

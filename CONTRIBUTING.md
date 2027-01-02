@@ -28,7 +28,7 @@ Lively and Wallpaper Engine property labels and options live in `scripts/build.p
 
 ## Setup
 
-The build and the quick checks run on any OS with Python 3.12 (the version CI uses). The full test suite needs
+The build and the quick checks run on any OS with Python 3.14 (the version CI uses). The full test suite needs
 Windows and Google Chrome (or Playwright's Chromium: `python -m playwright install chromium`).
 
 ```bash

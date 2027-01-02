@@ -92,6 +92,10 @@ Every eye is listed in [The eyes](#the-eyes). You can try all of them in the [we
 
 - Click to switch to the next eye in your playlist, with a short morph between the two. If clicks, taps
   and long presses should do nothing, turn off *React to clicks and taps*.
+- A short glitch disturbs the picture every few seconds and when the eye changes. *Glitch effect* turns it off.
+- The name of the eye in Japanese (写輪眼, 輪廻眼, 六眼 and so on), above the title or upright at an edge of the
+  screen: *Japanese name*, off by default. Each line of the title can be turned off or replaced
+  by your own words, and both have their own size. The same goes for the clock: seconds, date, size.
 - Hold the left mouse button for half a second (or press J) to cast the eye's jutsu: Amaterasu, Tsukuyomi, Susanoo,
   Kamui, Shinra Tensei, Unlimited Void, Malevolent Shrine and others. Each eye casts its own techniques in turn, or
   one chosen jutsu for every eye (see [Jutsu](#jutsu)).
@@ -110,8 +114,10 @@ Every eye is listed in [The eyes](#the-eyes). You can try all of them in the [we
   - reaction to CPU / GPU load above the usual level (Lively Reactive edition), and synthesized sound effects
   - RGB keyboard and LED sync through a local bridge (OpenRGB, Razer Chroma, SteelSeries GG, OpenRazer, WLED,
     Hyperion, Home Assistant), with the left and right eye on the two halves of the keyboard; the devices get their own
-    lighting back when the wallpaper stops (beta)
-  - character sets (ASCII, katakana, Braille, binary) and a high-contrast manga filter
+    lighting back when the wallpaper stops
+  - character sets (ASCII, katakana, Braille, binary, hand seals, hiragana, runes, blocks, manga dots) and a high-contrast
+    manga filter
+  - the whole picture written with your own text or with the Japanese name of the eye (character set *Own text*)
   - 4K PNG snapshots and 6-second WebM clips, in 16:9 or 9:16 (browser and standalone window)
   - a link to the current look, to share it or to keep it (browser and standalone window, see
     [Link to a look](#link-to-a-look))
@@ -275,6 +281,11 @@ Android 8 or newer. The app is not in the Play Store.
 1. Download the APK from the [Releases](../../releases) page on the phone and open it. Android asks for permission to
    install apps from the browser or file manager, and Play Protect may ask too, because the app does not come from the
    Play Store.
+   During 2027 Google introduces a check of the developer for apps from outside the Play Store, and this app is not
+   registered for it. If your phone refuses to install it for that reason, unlock the developer options, turn on
+   *Settings → System → Developer options → Allow apps from unverified developers* and follow the instructions. Android
+   then waits 24 hours, once. After that, open the APK again and tap *Install anyway*
+   ([Google's help page](https://support.google.com/android/answer/17588095?hl=en)).
 2. Open *Dojutsu ASCII*, tap *SET WALLPAPER* and confirm in Android's preview.
 3. A tap on an empty place of the home screen shows the next eye. Touching it with two fingers at the same time casts the
    jutsu. Holding one finger casts it too, but also opens the home screen's own menu. Until that jutsu is over, a tap does
@@ -286,7 +297,8 @@ Android 8 or newer. The app is not in the Play Store.
 The wallpaper draws only while the home screen is visible. It starts with 30 FPS and *Automatic resolution*; both can be
 changed under *Perf*. Reaction to sound, RGB sync and the export of pictures and clips are not in the app.
 
-It was tested on a phone and in an emulator with Android 14. An [issue](../../issues) that says how it runs on your phone
+It was tested on a phone and in emulators with Android 12, 14, 16 and 17. It needs an up-to-date *Android System
+WebView*, which the Play Store installs: version 91 works, version 74 does not, and the app then says so. An [issue](../../issues) that says how it runs on your phone
 helps.
 
 ### macOS and Linux
@@ -333,7 +345,7 @@ These work in the browser, in the standalone window, and in Lively when keyboard
 | Right-click | Cast the current eye's jutsu, when *Jutsu on right-click* is on (browser and standalone window) |
 | P | Save a 4K desktop PNG (3840×2160) |
 | T | Next color theme |
-| G | Glitch effect |
+| G | Glitch effect, unless *Glitch effect* is turned off |
 | H | Show / hide the title |
 | R | Load `config.json` again |
 | F | Full screen on / off (browser and standalone window) |
@@ -482,7 +494,9 @@ The link names only what differs from the default settings, for example `?eye=ku
 | `density`, `glow`, `spin`, `charset`, `manga` | character size, glow and pattern speed in percent, character set, manga filter |
 | `atmo`, `behavior`, `bg` | atmosphere, eye movement, background on or off |
 | `escale`, `offx`, `offy` | eye size and position in percent |
-| `hud`, `hudpos`, `clock`, `clockpos`, `clock12` | title and clock, their positions, 12-hour clock |
+| `hud`, `hudpos`, `tname`, `tsub`, `tcount`, `tsize` | title, its position, its three lines (0 or 1), its size in percent |
+| `kanji`, `ksize` | Japanese name (`above`, `right` or `left`), its size in percent |
+| `clock`, `clockpos`, `clock12`, `clocksec`, `clockdate`, `clocksize` | clock, its position, 12-hour clock, seconds, date, size in percent |
 | `jtype` | jutsu ID for every eye |
 | `jauto` | seconds between two automatic jutsu (10 to 3600), 0 = off |
 

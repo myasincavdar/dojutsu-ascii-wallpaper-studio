@@ -319,10 +319,22 @@
     "value": 0,
     "items": [
       "ASCII (Default)",
-      "Katakana / Seals",
+      "Katakana",
       "Braille Dots",
-      "Binary (01)"
+      "Binary (01)",
+      "Hand seals (zodiac kanji)",
+      "Hiragana",
+      "Runes",
+      "Blocks",
+      "Manga dots",
+      "Own text / name of the eye"
     ]
+  },
+  "ownChars": {
+    "type": "textbox",
+    "text": "Own characters",
+    "help": "For the character set Own text: the picture is written with this text, for example your name (empty = Japanese name of each eye)",
+    "value": ""
   },
   "jutsuOn": {
     "type": "checkbox",
@@ -412,6 +424,12 @@
     "help": "Only black, white and one accent color (off by default)",
     "value": false
   },
+  "glitchOn": {
+    "type": "checkbox",
+    "text": "Glitch effect",
+    "help": "A short disturbance of the picture every few seconds, when the eye changes and after four quick clicks",
+    "value": true
+  },
   "showClock": {
     "type": "checkbox",
     "text": "Show ASCII clock",
@@ -423,6 +441,27 @@
     "text": "12-hour clock (AM/PM)",
     "help": "Show the clock as 9:41:05 PM instead of 21:41:05 (also used for the Day / Night hours in the Studio)",
     "value": false
+  },
+  "clockSeconds": {
+    "type": "checkbox",
+    "text": "Clock: seconds",
+    "help": "Show the seconds",
+    "value": true
+  },
+  "clockDate": {
+    "type": "checkbox",
+    "text": "Clock: date",
+    "help": "Show the day and the date under the time",
+    "value": true
+  },
+  "clockSize": {
+    "type": "slider",
+    "text": "Clock size (%)",
+    "help": "Size of the clock and the date",
+    "value": 100,
+    "min": 50,
+    "max": 400,
+    "step": 10
   },
   "clockPos": {
     "type": "dropdown",
@@ -503,8 +542,8 @@
   },
   "rgbSync": {
     "type": "checkbox",
-    "text": "RGB keyboard / LED sync (Local Bridge, beta)",
-    "help": "Send the eye colors to OpenRGB, Razer Chroma, SteelSeries GG or WLED through the local rgb-bridge (off by default). Beta: it works and is still being improved.",
+    "text": "RGB keyboard / LED sync (Local Bridge)",
+    "help": "Send the eye colors to OpenRGB, Razer Chroma, SteelSeries GG or WLED through the local rgb-bridge (off by default)",
     "value": false
   },
   "rgbBrightness": {
@@ -619,6 +658,72 @@
       "Bottom left",
       "Bottom right"
     ]
+  },
+  "titleName": {
+    "type": "checkbox",
+    "text": "Title: name",
+    "help": "The large line of the title, for example RINNEGAN",
+    "value": true
+  },
+  "titleSub": {
+    "type": "checkbox",
+    "text": "Title: second line",
+    "help": "The small line under it, for example SAMSARA · SIX PATHS",
+    "value": true
+  },
+  "titleCount": {
+    "type": "checkbox",
+    "text": "Title: counter",
+    "help": "The place of the eye in the playlist",
+    "value": true
+  },
+  "ownTitle": {
+    "type": "textbox",
+    "text": "Own title",
+    "help": "Your own text instead of the name (empty = name of the eye)",
+    "value": ""
+  },
+  "ownSub": {
+    "type": "textbox",
+    "text": "Own second line",
+    "help": "Your own text instead of the second line (empty = text of the eye)",
+    "value": ""
+  },
+  "titleSize": {
+    "type": "slider",
+    "text": "Title size (%)",
+    "help": "Size of the three lines of the title",
+    "value": 100,
+    "min": 50,
+    "max": 180,
+    "step": 5
+  },
+  "titleKanji": {
+    "type": "dropdown",
+    "text": "Japanese name",
+    "help": "The name of the eye in Japanese, above the title or upright at an edge of the screen (off by default)",
+    "value": 0,
+    "items": [
+      "Off (Default)",
+      "Above the title",
+      "Upright, right edge",
+      "Upright, left edge"
+    ]
+  },
+  "ownKanji": {
+    "type": "textbox",
+    "text": "Own text instead of the Japanese name",
+    "help": "Up to 16 characters in the place of the Japanese name (empty = Japanese name)",
+    "value": ""
+  },
+  "kanjiSize": {
+    "type": "slider",
+    "text": "Japanese name size (%)",
+    "help": "Size of the Japanese name",
+    "value": 100,
+    "min": 50,
+    "max": 180,
+    "step": 5
   },
   "cfgOpacity": {
     "type": "slider",

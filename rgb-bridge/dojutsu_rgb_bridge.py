@@ -339,6 +339,31 @@ class Backend:
         self.release()
 
 
+def windows_service_stopped(name: str) -> bool:
+    """True if Windows has this service and it is not running. Needs no administrator rights."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        api = ctypes.WinDLL("advapi32")
+        api.OpenSCManagerW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD]
+        api.OpenServiceW.argtypes = [wintypes.HANDLE, wintypes.LPCWSTR, wintypes.DWORD]
+        api.OpenSCManagerW.restype = api.OpenServiceW.restype = wintypes.HANDLE
+        api.QueryServiceStatus.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        api.CloseServiceHandle.argtypes = [wintypes.HANDLE]
+        manager = api.OpenSCManagerW(None, None, 0x0001)                      # SC_MANAGER_CONNECT
+        service = api.OpenServiceW(manager, name, 0x0004) if manager else None   # SERVICE_QUERY_STATUS
+        status = (wintypes.DWORD * 7)()                                       # SERVICE_STATUS: type, state, ...
+        known = bool(service) and bool(api.QueryServiceStatus(service, status))
+        for handle in (service, manager):
+            if handle:
+                api.CloseServiceHandle(handle)
+        return known and status[1] == 1                                       # SERVICE_STOPPED
+    except (OSError, AttributeError):
+        return False
+
+
 # ---------------- OpenRGB (binary TCP protocol) ----------------
 class OpenRGBBackend(Backend):
     """OpenRGB SDK client (protocol v0..v3), standard library only. Before the first color it remembers the mode and the
@@ -700,6 +725,8 @@ class RazerChromaBackend(Backend):
     ENDPOINT = "http://localhost:54235/razer/chromasdk"
     DEVICES = ("keyboard", "mouse", "mousepad", "headset", "keypad", "chromalink")
     MISSING_S = 10.0   # a device type that answered with an error is left out for this long
+    SERVICE = "Razer Chroma SDK Service"   # chooses the program that may set the colors; Synapse 4 does not always start it
+    SERVICE_CHECK_S = 10.0
 
     def __init__(self, endpoint: str | None = None):
         self.endpoint = endpoint or self.ENDPOINT
@@ -709,6 +736,7 @@ class RazerChromaBackend(Backend):
         self._fresh = False   # no request has gone through on this session yet
         self._shown: dict[str, tuple] = {}      # device type -> the colors it has and when they were sent
         self._missing: dict[str, float] = {}    # device type -> when it answered with an error
+        self._service_at = -math.inf            # when the service was looked at
         self._lock = threading.RLock()
 
     @property
@@ -742,10 +770,20 @@ class RazerChromaBackend(Backend):
                 self.uri = uri.rstrip("/") if is_local_http_url(uri) else None
                 self._last_hb = time.monotonic()
                 self._fresh = True
+                self._service_at = -math.inf
+                if not self.uri:
+                    self.problem = ""   # Synapse is closed: its service does not matter
                 return bool(self.uri)
             except Exception:
                 self.uri = None
                 return False
+
+    def _check_service(self, now: float) -> None:
+        """Without its service Synapse answers every color with "result 0" and shows none of them."""
+        if now - self._service_at >= self.SERVICE_CHECK_S:
+            self._service_at = now
+            self.problem = (f'Synapse takes the colors but does not show them: the Windows service "{self.SERVICE}" is not '
+                            'running. Start it in the Windows program "Services".') if windows_service_stopped(self.SERVICE) else ""
 
     def _call(self, url: str, method: str, body: bytes | None, timeout: float = 0.35) -> bytes:
         target, host = via_ipv4_loopback(url) if self._ipv4 else (url, None)
@@ -768,6 +806,7 @@ class RazerChromaBackend(Backend):
             if not self.uri:
                 return False
             now = time.monotonic()
+            self._check_service(now)
             try:
                 frame = (left_rgb, right_rgb)
                 for dev in self.DEVICES:

@@ -124,8 +124,20 @@ WE_CONDITIONS = {
     "dualClickSplit": "dualEye.value == true",
     "dualClickPairs": "dualEye.value == true",
     "clock12h": "showClock.value == true",
+    "clockSeconds": "showClock.value == true",
+    "clockDate": "showClock.value == true",
+    "clockSize": "showClock.value == true",
+    "ownTitle": "showHud.value == true",
+    "ownSub": "showHud.value == true",
+    "ownKanji": "titleKanji.value != 0",
+    "ownChars": "charset.value == 9",
     "clockPos": "showClock.value == true",
     "hudPos": "showHud.value == true",
+    "titleName": "showHud.value == true",
+    "titleSub": "showHud.value == true",
+    "titleCount": "showHud.value == true",
+    "titleSize": "showHud.value == true",
+    "kanjiSize": "titleKanji.value != 0",
     "jutsuHold": "jutsuOn.value == true",
     "jutsuOverride": "jutsuOn.value == true",
     "jutsuAuto": "jutsuOn.value == true",
@@ -264,6 +276,7 @@ PERF_LABELS = {
     "balanced": "Balanced",
     "quality": "Best quality",
 }
+KANJI_LABELS = {"off": "Off (Default)", "above": "Above the title", "right": "Upright, right edge", "left": "Upright, left edge"}
 POSITION_LABELS = {
     "top-center": "Top center",
     "top-left": "Top left",
@@ -272,7 +285,9 @@ POSITION_LABELS = {
     "bottom-left": "Bottom left",
     "bottom-right": "Bottom right",
 }
-CHARSET_LABELS = {"ascii": "ASCII (Default)", "katakana": "Katakana / Seals", "braille": "Braille Dots", "binary": "Binary (01)"}
+CHARSET_LABELS = {"ascii": "ASCII (Default)", "katakana": "Katakana", "braille": "Braille Dots", "binary": "Binary (01)",
+                  "seals": "Hand seals (zodiac kanji)", "hiragana": "Hiragana", "runes": "Runes", "blocks": "Blocks", "dots": "Manga dots",
+                  "own": "Own text / name of the eye"}
 JUTSU_LABELS = {
     0: "Auto (each eye's own jutsu)",
     3: "Amaterasu (Black Flames)",
@@ -528,6 +543,7 @@ def parse_index_html() -> dict:
         "lively_behaviors": parse_js_array(html, "LIVELY_BEHAVIORS"),
         "lively_atmos": parse_js_array(html, "LIVELY_ATMOS"),
         "lively_positions": parse_js_array(html, "LIVELY_POSITIONS"),
+        "lively_kanji": parse_js_array(html, "KANJI_MODES"),
         "lively_perf_profiles": parse_js_array(html, "LIVELY_PERF_PROFILES"),
         "lively_jutsu_overrides": parse_js_array(html, "LIVELY_JUTSU_OVERRIDES", numeric=True),
         "lively_jutsu_auto": parse_js_array(html, "LIVELY_JUTSU_AUTO", numeric=True),
@@ -552,6 +568,12 @@ def build_config_json(data: dict) -> dict:
             cfg[key] = val
     cfg.update({
         "_help": {
+            "titleName": "Lines of the title, each true or false: titleName (name), titleSub (second line), titleCount (counter). titleSize and kanjiSize are percent (50 to 180)",
+            "ownChars": "For charset own: the text the picture is written with. Empty = Japanese name of each eye",
+            "ownTitle": "Your own texts instead of the names: ownTitle, ownSub (second line) and ownKanji (in the place of the Japanese name). Empty = name of the eye",
+            "clockSize": "Percent (50 to 400). clockSeconds and clockDate show the seconds and the date",
+            "titleKanji": "Japanese name of the eye: off, above (the title), right or left (upright at that edge of the screen)",
+            "glitchOn": "false = no glitch effect: not by itself, not when the eye changes, not after four quick clicks and not with G",
             "clickOn": "false = clicks, taps, long presses and right-clicks on the picture do nothing; keys and the Studio still work",
             "clickMode": "sequence | random | single (no change on click)",
             "secondEye": "'mirror' or any eye ID for heterochromia when dualEye is true",
@@ -624,7 +646,7 @@ def store_description(host: str, reactive: bool = False) -> str:
             "with CONFIG in the top-right corner. Mouse input for wallpapers must be on in Wallpaper Engine's settings.")
     if REPO_URL:
         more = "The source code is" if lively else "The Lively, browser and screen saver versions and the source code are"
-        paras.append(f"RGB keyboard sync (beta) needs the small RGB bridge program from GitHub. {more} there too: {REPO_URL}")
+        paras.append(f"RGB keyboard sync needs the small RGB bridge program from GitHub. {more} there too: {REPO_URL}")
     paras.append("Nothing is sent over the network. This is an unofficial fan project; names and characters belong to "
                  "their rights holders.")
     return "\n\n".join(paras)
@@ -659,6 +681,7 @@ def check_property_defaults(data: dict, props: dict) -> None:
         "behavior": data["lively_behaviors"],
         "atmosphere": data["lively_atmos"],
         "hudPos": data["lively_positions"],
+        "titleKanji": data["lively_kanji"],
         "clockPos": data["lively_positions"],
         "jutsuOverride": data["lively_jutsu_overrides"],
         "secondEye": data["lively_second_eyes"],
@@ -825,6 +848,7 @@ def build_lively_properties(data: dict) -> dict:
             "value": 0,
             "items": labels_for(data["lively_charsets"], CHARSET_LABELS, "CHARSET_LABELS"),
         },
+        "ownChars": {"type": "textbox", "text": "Own characters", "help": "For the character set Own text: the picture is written with this text, for example your name (empty = Japanese name of each eye)", "value": ""},
         "jutsuOn": {
             "type": "checkbox",
             "text": "Jutsu",
@@ -857,6 +881,12 @@ def build_lively_properties(data: dict) -> dict:
             "help": "Only black, white and one accent color (off by default)",
             "value": False,
         },
+        "glitchOn": {
+            "type": "checkbox",
+            "text": "Glitch effect",
+            "help": "A short disturbance of the picture every few seconds, when the eye changes and after four quick clicks",
+            "value": True,
+        },
         "showClock": {
             "type": "checkbox",
             "text": "Show ASCII clock",
@@ -869,6 +899,9 @@ def build_lively_properties(data: dict) -> dict:
             "help": "Show the clock as 9:41:05 PM instead of 21:41:05 (also used for the Day / Night hours in the Studio)",
             "value": False,
         },
+        "clockSeconds": {"type": "checkbox", "text": "Clock: seconds", "help": "Show the seconds", "value": True},
+        "clockDate": {"type": "checkbox", "text": "Clock: date", "help": "Show the day and the date under the time", "value": True},
+        "clockSize": {"type": "slider", "text": "Clock size (%)", "help": "Size of the clock and the date", "value": 100, "min": 50, "max": 400, "step": 10},
         "clockPos": {
             "type": "dropdown",
             "text": "Clock position",
@@ -930,8 +963,8 @@ def build_lively_properties(data: dict) -> dict:
         },
         "rgbSync": {
             "type": "checkbox",
-            "text": "RGB keyboard / LED sync (Local Bridge, beta)",
-            "help": "Send the eye colors to OpenRGB, Razer Chroma, SteelSeries GG or WLED through the local rgb-bridge (off by default). Beta: it works and is still being improved.",
+            "text": "RGB keyboard / LED sync (Local Bridge)",
+            "help": "Send the eye colors to OpenRGB, Razer Chroma, SteelSeries GG or WLED through the local rgb-bridge (off by default)",
             "value": False,
         },
         "rgbBrightness": {"type": "slider", "text": "RGB brightness (%)", "help": "Brightness of the keyboard, mouse and LED colors", "value": 100, "min": 10, "max": 100, "step": 5},
@@ -959,6 +992,21 @@ def build_lively_properties(data: dict) -> dict:
             "value": 0,
             "items": [POSITION_LABELS[p] + (" (Default)" if p == "top-center" else "") for p in data["lively_positions"]],
         },
+        "titleName": {"type": "checkbox", "text": "Title: name", "help": "The large line of the title, for example RINNEGAN", "value": True},
+        "titleSub": {"type": "checkbox", "text": "Title: second line", "help": "The small line under it, for example SAMSARA · SIX PATHS", "value": True},
+        "titleCount": {"type": "checkbox", "text": "Title: counter", "help": "The place of the eye in the playlist", "value": True},
+        "ownTitle": {"type": "textbox", "text": "Own title", "help": "Your own text instead of the name (empty = name of the eye)", "value": ""},
+        "ownSub": {"type": "textbox", "text": "Own second line", "help": "Your own text instead of the second line (empty = text of the eye)", "value": ""},
+        "titleSize": {"type": "slider", "text": "Title size (%)", "help": "Size of the three lines of the title", "value": 100, "min": 50, "max": 180, "step": 5},
+        "titleKanji": {
+            "type": "dropdown",
+            "text": "Japanese name",
+            "help": "The name of the eye in Japanese, above the title or upright at an edge of the screen (off by default)",
+            "value": 0,
+            "items": labels_for(data["lively_kanji"], KANJI_LABELS, "KANJI_LABELS"),
+        },
+        "ownKanji": {"type": "textbox", "text": "Own text instead of the Japanese name", "help": "Up to 16 characters in the place of the Japanese name (empty = Japanese name)", "value": ""},
+        "kanjiSize": {"type": "slider", "text": "Japanese name size (%)", "help": "Size of the Japanese name", "value": 100, "min": 50, "max": 180, "step": 5},
         "cfgOpacity": {"type": "slider", "text": "CONFIG button opacity", "help": "How visible the CONFIG button in the top-right corner is while the mouse is over the wallpaper (0 = only when the mouse is on the button)", "value": 38, "min": 0, "max": 100, "step": 1},
         "background": {"type": "checkbox", "text": "Background rain & dust", "help": "Faint falling characters behind the eye", "value": True},
         "resetDefaults": {"type": "button", "text": "Reset Studio settings", "value": "Reset Studio", "help": "Clears changes made in the CONFIG panel, the playlist, favorites and scenes. Use Lively's own 'Restore default' to reset the values on this page."},
@@ -1002,6 +1050,13 @@ def build_we_project(data: dict, lively_props: dict) -> dict:
                 "step": spec["step"],
                 "fraction": False,
                 "editable": True,
+            }
+        elif t == "textbox":
+            we_props[key] = {
+                "order": order,
+                "text": spec["text"],
+                "type": "textinput",
+                "value": spec["value"],
             }
         elif t == "color":
             we_props[key] = {

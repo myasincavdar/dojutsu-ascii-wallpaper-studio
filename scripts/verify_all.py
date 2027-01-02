@@ -313,7 +313,7 @@ def run_static_checks() -> list[str]:
         cond = spec.get("condition")
         if cond:
             master = cond.split(".", 1)[0]
-            kind = "combo" if re.search(r"== \d+$", cond) else "bool"
+            kind = "combo" if re.search(r"[!=]= \d+$", cond) else "bool"
             assert master in we_props and we_props[master]["type"] == kind, f"WE condition on '{k}': '{master}' is unknown or not a {kind}"
         if spec["type"] == "slider":
             assert spec.get("fraction") is False, f"WE slider '{k}' must declare fraction:false (integer values)"
@@ -331,8 +331,8 @@ def run_static_checks() -> list[str]:
     assert "innerHTML" not in gallery_html, "Unexpected innerHTML usage in gallery.html"
     assert len(cfg["playlist"]) == EXPECTED_EYES, f"Expected {EXPECTED_EYES} eyes in config.json playlist, got {len(cfg['playlist'])}"
     assert len(cfg["_help"]["availableEyes"]) == EXPECTED_EYES
-    assert len(lprops) == 55 and len(r_props) == 58, f"Expected 55 (+3 Reactive) Lively props, got {len(lprops)} / {len(r_props)}"
-    assert len(we_props) == 55, f"Expected 55 WE props, got {len(we_props)}"
+    assert len(lprops) == 69 and len(r_props) == 72, f"Expected 69 (+3 Reactive) Lively props, got {len(lprops)} / {len(r_props)}"
+    assert len(we_props) == 69, f"Expected 69 WE props, got {len(we_props)}"
     assert len(lprops["singleEye"]["items"]) == EXPECTED_EYES + 1, "singleEye must have Auto + every eye"
     assert len(we_props["singleEye"]["options"]) == EXPECTED_EYES + 1
 
@@ -342,6 +342,11 @@ def run_static_checks() -> list[str]:
     assert "Bonus Anime" in we_props["preset"]["options"][-1]["label"], "WE preset: bonus not last"
 
     assert cfg["clickOn"] is True and r_props["clickOn"]["value"] is True and we_props["clickOn"]["value"] is True, "clickOn must default to on"
+    assert cfg["glitchOn"] is True and r_props["glitchOn"]["value"] is True and we_props["glitchOn"]["value"] is True, "glitchOn must default to on"
+    assert cfg["titleKanji"] == "off" and r_props["titleKanji"]["value"] == 0 and str(we_props["titleKanji"]["value"]) == "0", "titleKanji must default to off"
+    kanji = dict(re.findall(r"'([^']+)': '([^']+)'", html[html.index("const KANJI = dict({"):html.index("const hk = ")]))
+    titles = set(re.findall(r"\{id:'[^']+',\s*shader:\d+,\s*cat:'[^']+',\s*title:'([^']+)'", html))
+    assert titles - set(kanji) == {"KOGAN"} and not set(kanji) - titles, f"Japanese names: missing {titles - set(kanji)}, unused {set(kanji) - titles}"
     # Long-press jutsu is the one mouse feature that is on by default
     assert cfg["jutsuHold"] is True and r_props["jutsuHold"]["value"] is True and we_props["jutsuHold"]["value"] is True, "jutsuHold must default to on"
     assert cfg["jutsuOn"] is True and r_props["jutsuOn"]["value"] is True and we_props["jutsuOn"]["value"] is True, "jutsuOn must default to on"
@@ -392,6 +397,7 @@ def run_static_checks() -> list[str]:
                                          ("sel-behavior", "behavior", "LIVELY_BEHAVIORS", False),
                                          ("sel-atmo", "atmosphere", "LIVELY_ATMOS", False),
                                          ("sel-hudpos", "hudPos", "LIVELY_POSITIONS", False),
+                                         ("sel-kanji", "titleKanji", "KANJI_MODES", False),
                                          ("sel-perf", "perfProfile", "LIVELY_PERF_PROFILES", False),
                                          ("sel-clockpos", "clockPos", "LIVELY_POSITIONS", False),
                                          ("sel-charset", "charset", "LIVELY_CHARSETS", False),
@@ -461,7 +467,7 @@ def run_static_checks() -> list[str]:
 
     notes.append(f"STATIC OK: {len(required)} required files | SHA-256 synced (studio <-> WE <-> 3 ZIPs) | no file > 100 MB")
     notes.append("COMPLIANCE OK: CSP active | 0 innerHTML | 0 prompt() | LICENSE+NOTICE shipped in every package")
-    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 55 (+3 Reactive) Lively & 55 WE props wired | {len(OPTIONAL_BOOLS)} optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
+    notes.append(f"SCHEMA OK: v{BUILD.VERSION} | {EXPECTED_EYES} eyes | BONUS last | 69 (+3 Reactive) Lively & 69 WE props wired | {len(OPTIONAL_BOOLS)} optionals OFF, long-press jutsu ON | Lively standard Type 1 nowplaying/pause, Reactive Type 2 + system info | WE square GIF preview + display conditions | portable GLSL")
     return notes
 
 
@@ -1102,6 +1108,10 @@ def run_rgb_bridge_checks() -> list[str]:
     for cls in (br.OpenRGBBackend, br.RazerChromaBackend, br.SteelSeriesBackend, br.OpenRazerBackend, br.HyperionBackend, br.HomeAssistantBackend):
         cls.RETRY_S = 0.3
     br.RazerChromaBackend.MISSING_S = br.OpenRazerBackend.MISSING_S = 0.8
+    # Razer's Windows service as the checks want it, not as it is on this computer
+    razer_service = {"stopped": False}
+    real_service_check, br.windows_service_stopped = br.windows_service_stopped, lambda name: razer_service["stopped"]
+    br.RazerChromaBackend.SERVICE_CHECK_S = 0.2
     br.OpenRazerBackend.RESCAN_S, br.OpenRazerBackend.SETTLE_S, br.HomeAssistantBackend.GAP_S = 1.0, 0.3, 0.2
     # Without Linux and OpenRazer's library there is no such backend, so the bridge runs as it does without this support
     if not sys.platform.startswith("linux"):
@@ -1262,6 +1272,27 @@ def run_rgb_bridge_checks() -> list[str]:
         good["a time in the future gives no lasting right"] = (rig.send(BLUE, id="b", used=9e15)["state"] != "other" and time.sleep(0.05) is None
                                                               and rig.send(RED, used=time.time() * 1000 + 1)["state"] != "other")
         rig.close()
+
+    def razer_service_off() -> None:
+        # Synapse answers "result 0" and shows nothing while its Windows service is stopped: the bridge has to say so
+        rig = Rig("razer")
+        told = lambda: "Razer Chroma SDK Service" in " ".join(rig.st.health()["problems"])
+        rig.stream(4, cond=lambda: razer_colors(rig.m))
+        good["Razer service runs: no problem"] = bool(razer_colors(rig.m)) and not told()
+        razer_service["stopped"] = True
+        good["Razer service stopped is told"] = rig.stream(3, cond=told)
+        rig.m.razer.clear()
+        good["Razer service stopped: colors are still sent"] = rig.stream(3, GREEN, cond=lambda: razer_colors(rig.m))
+        razer_service["stopped"] = False
+        good["Razer service started later"] = rig.stream(3, cond=lambda: not told())
+        razer_service["stopped"] = True
+        rig.stream(3, cond=told)
+        rig.m.stop("razer")
+        good["Synapse closed: no word about its service"] = rig.stream(8, BLUE, cond=lambda: not told())   # a new color, so that it is noticed at once
+        razer_service["stopped"] = False
+        rig.close()
+        # The real question to Windows: a service that always runs, and one that does not exist
+        good["Windows is asked about a service"] = not real_service_check("RpcSs") and not real_service_check("DojutsuNoSuchService")
 
     def razer() -> None:
         # Razer: left and right half, error results, no repeated requests, a slow program does not delay the others
@@ -1626,7 +1657,7 @@ def run_rgb_bridge_checks() -> list[str]:
             if first.poll() is None:
                 first.kill()
 
-    groups = (late_start, soon_again, openrgb_later, hand_back, razer, openrazer, hyperion, home_assistant, trouble, colors, page)
+    groups = (late_start, soon_again, openrgb_later, hand_back, razer, razer_service_off, openrazer, hyperion, home_assistant, trouble, colors, page)
     with concurrent.futures.ThreadPoolExecutor(len(groups)) as pool:
         for done in [pool.submit(g) for g in groups]:
             done.result()
@@ -1893,6 +1924,126 @@ def check_rename_fix_mark(browser, url: str) -> str:
     return "RENAME FIX MARK OK: the title asks for the keyboard only while a text field of the Studio is in use, and reports a drag in the Studio, only in Lively"
 
 
+def check_kanji(browser, url: str) -> str:
+    """The Japanese name above the title and at the edge: in the picture, beside the eye, and for two eyes at both edges."""
+    look = """() => { const box = (id) => { const e = document.getElementById(id), r = e.getBoundingClientRect(); return e.textContent && r.width ? [e.textContent, Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)] : null; };
+      return {above: box('hk'), left: box('kj-l'), right: box('kj-r'), title: box('ht')}; }"""
+    for w, h in ((1280, 720), (1920, 1080), (1024, 768), (2560, 1080), (412, 732)):
+        ctx = browser.new_context(viewport={"width": w, "height": h})
+        pg = ctx.new_page()
+        pg.goto(f"{url}?kanji=right&eye=itachi-ms", wait_until="domcontentloaded")
+        pg.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+        edge = w / 2 + 0.98 * min(h * (0.46 if w >= h else 0.3), w * 0.47 / 0.98)   # right corner of the eye
+        for eye, name in (("itachi-ms", "万華鏡写輪眼"), ("madara-ems", "永遠の万華鏡写輪眼"), ("ulquiorra", "刀剣解放第二階層"), ("gojo-six-eyes", "六眼"), ("kogan", None)):
+            pg.evaluate("(id) => window.DOJUTSU.setEye(id, true)", eye)
+            got = pg.evaluate(look)
+            at = got["above"] if w < h else got["right"]
+            assert (at[0] if at else None) == name and not got["left"] and not (got["right"] if w < h else got["above"]), f"Japanese name {w}x{h} {eye}: {got}"
+            if name:
+                assert at[1] >= 0 and at[2] >= 0 and at[3] <= w and at[4] <= h, f"Japanese name leaves the screen, {w}x{h} {eye}: {got}"
+                assert at[4] <= got["title"][2] if w < h else at[1] >= edge, f"Japanese name covers the {'title' if w < h else 'eye'}, {w}x{h} {eye}: {got} ({edge:.0f})"
+        if w >= h:
+            pg.evaluate("() => { const D = window.DOJUTSU; D.setEye('sasuke-ems', true); D.applyConfig({dualEye: true, secondEye: 'sasuke-rinnegan', showHud: false}); }")
+            two = pg.evaluate(look)
+            assert two["left"][0] == "永遠の万華鏡写輪眼" and two["right"][0] == "輪廻眼" and two["left"][1] >= 0 and two["right"][3] <= w, f"Japanese names of two eyes: {two}"
+            mid = h / 2 + 0.09 * h   # the corners of the two eyes lie in the middle of the height
+            assert all(two[s][2] > mid and two[s][4] <= h - 40 for s in ("left", "right")), f"Japanese names cover the corners of the two eyes, {w}x{h}: {two}"
+            pg.evaluate("() => window.DOJUTSU.applyConfig({showHud: true, hudPos: 'bottom-left'})")
+            high = pg.evaluate(look)
+            assert all(0 < high[s][2] and high[s][4] < h / 2 - 0.09 * h for s in ("left", "right")), f"Japanese names beside a title in a lower corner, {w}x{h}: {high}"
+            pg.evaluate("() => { const D = window.DOJUTSU; D.applyConfig({dualEye: false, showHud: true, hudPos: 'top-center'}); D.prop('titleKanji', 1); }")
+            above = pg.evaluate(look)
+            assert above["above"] and above["above"][4] <= above["title"][2] and not above["right"], f"Japanese name above the title: {above}"
+            # The left edge mirrors the right one; the largest size still leaves the eye free and stays on the screen
+            pg.evaluate("() => { const D = window.DOJUTSU; D.prop('titleKanji', 3); D.prop('kanjiSize', 180); D.setEye('madara-ems', true); }")
+            left = pg.evaluate(look)["left"]
+            assert left and left[1] >= 0 and left[3] <= w - edge and left[2] >= 0 and left[4] <= h, f"Japanese name at the left edge, {w}x{h}: {left}"
+            # Every line of the title on its own, its size, and the clock right under whatever is left of it
+            lines = pg.evaluate("""() => { const D = window.DOJUTSU, seen = () => ['hk', 'ht', 'hs', 'hd'].filter(id => document.getElementById(id).getClientRects().length).join(), out = {}, box = (id) => document.getElementById(id).getBoundingClientRect();
+              D.prop('titleKanji', 1); D.prop('kanjiSize', 100); D.applyConfig({showClock: true, clockPos: 'top-center'}); out.all = seen(); out.gap = [Math.round(box('clock').top - box('hud').bottom)];
+              for(const k of ['titleName', 'titleSub', 'titleCount']){ D.prop(k, false); out[k] = seen(); out.gap.push(Math.round(box('clock').top - box('hud').bottom)); D.prop(k, true); }
+              const a = box('ht').height; D.prop('titleSize', 180); out.grown = box('ht').height / a; D.prop('titleSize', 100); D.applyConfig({showClock: false, clockPos: 'bottom-center'}); return out; }""")
+            assert [lines[k] for k in ("all", "titleName", "titleSub", "titleCount")] == ["hk,ht,hs,hd", "hk,hs,hd", "hk,ht,hd", "hk,ht,hs"], f"Lines of the title: {lines}"
+            assert len(set(lines["gap"])) == 1 and 20 <= lines["gap"][0] <= 60 and 1.6 < lines["grown"] < 2, f"Clock under the title, size of the title, {w}x{h}: {lines}"
+            pg.evaluate("() => window.DOJUTSU.prop('titleKanji', 0)")
+            assert pg.evaluate("() => [...document.querySelectorAll('#hk,.kanji')].every(e => !e.getClientRects().length)"), "Japanese name shows although it is off"
+        ctx.close()
+    return "JAPANESE NAMES OK: every eye but Kogan | beside the eye in five screen shapes | two eyes: below or above their corners | above the title on upright screens | right and left edge, every line of the title alone, sizes, the clock under it"
+
+
+def check_own_texts(browser, url: str) -> str:
+    """Character sets, pictures written with a text, own title texts and the clock, set as the Studio and the hosts do it."""
+    errors: list[str] = []
+    ctx = browser.new_context(viewport={"width": 1280, "height": 720})
+    pg = ctx.new_page()
+    pg.on("console", lambda m: errors.append(m.text) if m.type in ("error", "warning") else None)
+    pg.goto(f"{url}?eye=three-tomoe", wait_until="domcontentloaded")
+    pg.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+    sets = json.loads((STUDIO_DIR / "config.json").read_text(encoding="utf-8"))["_help"].get("charsets") or re.findall(r"'(\w+)'", re.search(r"const LIVELY_CHARSETS = \[(.*?)\]", (STUDIO_DIR / "index.html").read_text(encoding="utf-8")).group(1))
+    light = {}
+    for i, name in enumerate(sets):
+        pg.evaluate("(i) => { const D = window.DOJUTSU; D.prop('charset', i); D.look(640, 360); Object.assign(D.state, {nextBlink: 1e9, blinkT: -1, blink: 0, nextMicroGlitch: 1e9}); }", i)   # a blink would make the picture dark
+        pg.wait_for_timeout(350 * SLOW)
+        assert pg.evaluate("() => window.DOJUTSU.cfg.charset") == name, f"Host list of character sets: entry {i} is not {name}"
+        light[name] = ImageStat.Stat(Image.open(io.BytesIO(pg.screenshot())).convert("L").crop((340, 200, 940, 520))).mean[0]
+    assert all(0.55 * light["ascii"] < v < 2.6 * light["ascii"] for v in light.values()), f"Brightness of the character sets: {light}"
+    # A text of the user, a gap only between words, and without a text the name of the eye, also right after a change
+    written = pg.evaluate("""async () => { const D = window.DOJUTSU, out = [], now = async (id) => { if(id) D.setEye(id, true); D.step(0.02); out.push(D._stats().written); };
+      D.applyConfig({charset: 'own', ownChars: 'NARUTO'}); await now(); D.applyConfig({ownChars: '写輪眼'}); await now(); D.applyConfig({ownChars: ''}); for(const id of ['three-tomoe', 'rinnegan', 'geass', 'kogan', 'itachi-ms']) await now(id);
+      D.applyConfig({charset: 'seals'}); await now(); D.applyConfig({charset: 'ascii'}); await now(); return out; }""")
+    assert written == ["NARUTO ", "写輪眼", "写輪眼", "輪廻眼", "ギアス", "KOGAN ", "万華鏡写輪眼", "子丑寅卯辰巳午未申酉戌亥", ""], f"Text of the picture: {written}"
+    # It can be read: every line of the exported text is a piece of the repeated word
+    text = pg.evaluate("() => { const D = window.DOJUTSU; D.setEye('three-tomoe', true); D.applyConfig({charset: 'own', ownChars: 'NARUTO'}); return D.exportAscii('txt', false, {cols: 120, shape: '16:9'}); }")
+    lines = [l for l in text.split("\n") if l.strip()]
+    assert len(lines) > 15 and text.count("NARUTO") > 60 and all(any(all(c == " " or c == ("NARUTO " * 40)[k + s] for k, c in enumerate(l)) for s in range(7)) for l in lines), f"Exported text: {text[:400]}"
+    # Every letter shows at every length of the text: dividing by some lengths rounds
+    lost = pg.evaluate("""() => { const D = window.DOJUTSU, all = 'ABCDEFGHKLMNPRSTUVWXYZ234', bad = []; for(let n = 2; n <= 24; n++){ const w = all.slice(0, n); D.applyConfig({charset: 'own', ownChars: w}); const t = D.exportAscii('txt', false, {cols: 160, shape: '16:9'});
+      const count = [...w].map(c => t.split(c).length - 1), most = Math.max(...count); if(count.some(c => c < most * 0.35)) bad.push([n, count]); } return bad; }""")
+    assert not lost, f"Letters that are missing in the picture: {lost}"
+    # Own texts are plain text, cut to their length, and not part of a shared link
+    own = pg.evaluate("""() => { const D = window.DOJUTSU, t = (id) => document.getElementById(id), out = {}; D.applyConfig({charset: 'ascii', ownChars: '', titleKanji: 'right', ownTitle: '<b>MY PC</b>', ownSub: 'x'.repeat(99), ownKanji: 'HOKAGE\\u202e\\n'});
+      out.title = t('ht').textContent; out.tags = t('hud').querySelectorAll('b').length; out.sub = t('hs').textContent.length; out.edge = t('kj-r').textContent; out.link = D._lookUrl ? D._lookUrl() : ''; out.fields = [t('txt-title').value, t('txt-kanji').value];
+      D.openConfig(true); const f = t('txt-title'); f.value = 'FROM THE STUDIO'; f.dispatchEvent(new Event('input', {bubbles: true})); out.studio = t('ht').textContent; D.openConfig(false);
+      D.applyConfig({ownTitle: '', ownSub: '', ownKanji: ''}); out.back = [t('ht').textContent, t('hs').textContent, t('kj-r').textContent]; return out; }""")
+    assert own["title"] == "<b>MY PC</b>" and own["tags"] == 0 and own["sub"] == 60 and own["edge"] == "HOKAGE" and own["studio"] == "FROM THE STUDIO", f"Own texts: {own}"
+    assert own["back"] == ["SHARINGAN", "UCHIHA · THREE TOMOE", "写輪眼"] and "MY" not in own["link"], f"Own texts taken back: {own}"
+    # Clock: seconds, date and size on their own; the title above it at the bottom makes room
+    clock = pg.evaluate("""() => { const D = window.DOJUTSU, c = document.getElementById('clock'), t = document.getElementById('clk-t'), out = {}, box = (e) => e.getBoundingClientRect(); D.applyConfig({showClock: true, clockPos: 'bottom-center', hudPos: 'bottom-center', titleKanji: 'off'});
+      out.full = t.textContent; out.gap = [box(c).top - box(document.getElementById('hud')).bottom]; const h = box(t).height; D.prop('clockSeconds', false); out.short = t.textContent; D.prop('clockDate', false); out.date = document.getElementById('clk-d').getClientRects().length;
+      out.gap.push(box(c).top - box(document.getElementById('hud')).bottom); D.prop('clockSize', 400); out.grown = box(t).height / h; out.gap.push(box(c).top - box(document.getElementById('hud')).bottom); out.inside = box(document.getElementById('hud')).top >= 0; return out; }""")
+    assert re.fullmatch(r"\d\d:\d\d:\d\d", clock["full"]) and re.fullmatch(r"\d\d:\d\d", clock["short"]) and clock["date"] == 0 and 3.6 < clock["grown"] < 4.4, f"Clock: {clock}"
+    assert max(clock["gap"]) - min(clock["gap"]) < 2 and min(clock["gap"]) > 10 and clock["inside"], f"Title above the clock: {clock}"
+    # Wallpaper Engine and Lively send the texts as strings
+    for host in ("window.wallpaperPropertyListener.applyUserProperties({ownTitle: {value: 'HOST'}, charset: {value: 9}, ownChars: {value: 'ABC'}})", "(livelyPropertyListener('ownTitle', 'HOST'), livelyPropertyListener('charset', 9), livelyPropertyListener('ownChars', 'ABC'))"):
+        hp = ctx.new_page()
+        hp.goto(f"{url}?embed=1", wait_until="domcontentloaded")
+        hp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+        hp.evaluate(f"() => {{ {host}; }}")
+        hp.wait_for_function("() => document.getElementById('ht').textContent === 'HOST' && window.DOJUTSU._stats().written === 'ABC '", timeout=5000 * SLOW)
+        hp.close()
+    assert not errors, "Errors with own texts:\n" + "\n".join(errors[:5])
+    ctx.close()
+    return f"OWN TEXTS OK: {len(sets)} character sets as bright as ASCII | picture written with a text or the name of the eye, readable in the export | own title, second line and edge as plain text | clock without seconds or date, in every size | both hosts"
+
+
+def check_old_browser(browser, url: str) -> str:
+    """A browser that does not know a word of the page's script runs none of it: a message has to say so."""
+    ctx = browser.new_context(viewport={"width": 412, "height": 732})
+    pg = ctx.new_page()
+    try:
+        broken = (STUDIO_DIR / "index.html").read_text(encoding="utf-8").replace("window.DOJUTSU = {\n  prop(", "window.DOJUTSU = {\n  prop((", 1)
+        pg.route("**/index.html*", lambda route: route.fulfill(body=broken, content_type="text/html"))
+        pg.goto(url, wait_until="load")
+        box = pg.locator("#err").bounding_box()
+        assert pg.evaluate("() => !window.DOJUTSU") and box and "newer browser" in pg.locator("#err").inner_text() and box["height"] > 700, f"Old browser: no message ({box})"
+        pg.unroute("**/index.html*")
+        pg.goto(url, wait_until="load")
+        assert pg.evaluate("() => Boolean(window.DOJUTSU)") and not pg.locator("#err").is_visible(), "The message for old browsers shows in a current one"
+    finally:
+        ctx.close()
+    return "OLD BROWSER OK: a page that cannot start says so, a current browser shows nothing"
+
+
 def check_screen_saver_exit(browser, url: str) -> str:
     """With ?screensaver=1 any input sets the title that DojutsuStudio.cs looks for five times a second. It has to stay."""
     for name, act in (("click", lambda pg: pg.mouse.click(300, 300, delay=90)), ("key", lambda pg: pg.keyboard.press("a")),
@@ -1977,7 +2128,7 @@ def check_host_pickers(browser, url: str) -> str:
         assert color["start"] == "#3366CC" and color["red"].lower() == "#cc3333", f"{host}: color picker: {color}"
         assert [color[k] for k in ("corner", "after", "on", "field", "closed")] == ["#ff0000", "#ff0000", True, "#ff0000", True], f"{host}: color picker: {color}"
         # The event of a scroll before the list was opened can arrive late; only a scroll after it closes the list
-        late = pg.evaluate("""() => { tab('LOOK'); const b = document.querySelector('.p-body'), pop = document.getElementById('pop'), out = []; b.scrollTop = 40; press(document.getElementById('sel-charset'));
+        late = pg.evaluate("""() => { tab('LOOK'); const b = document.querySelector('.p-body'), pop = document.getElementById('pop'), out = []; b.scrollTop = 40; const sel = document.getElementById('sel-theme'), r = sel.getBoundingClientRect(), v = b.getBoundingClientRect(); if(r.top < v.top || r.bottom > v.bottom) return 'the list is out of view'; press(sel);
           b.dispatchEvent(new Event('scroll')); out.push(pop.hidden); b.scrollTop = 0; b.dispatchEvent(new Event('scroll')); out.push(pop.hidden); return out; }""")
         assert late == [False, True], f"{host}: a list and scrolling the panel: {late}"
         # A slider follows the mouse until the button is released
@@ -3032,6 +3183,21 @@ def run_runtime_checks() -> list[str]:
             }""")
             assert reduced == {"auto": 0, "clicks": 0}, f"Reduced motion still glitches: {reduced}"
             rctx.close()
+            # 7) "Glitch effect" off: none of the four ways starts one, and the picture is the same as before when it is on
+            gctx = browser.new_context(viewport={"width": 640, "height": 360})
+            gp = i_page(gctx, studio_url)
+            glitch = gp.evaluate("""async (slow) => {
+              const D = window.DOJUTSU, S = D.state, out = {}, rest = () => { S.glitchUntil = -1; S.glitchPeak = 0; S.nextMicroGlitch = 1e9; S.clicks.length = 0; };
+              // The eye changes once its shader is ready, so wait for the start of a glitch before its strength is read
+              const level = async () => { for(let i = 0; i < 100 * slow && !(S.glitchUntil > S.t); i++){ D.step(0.02); await new Promise(r => setTimeout(r, 20)); } D.step(0.02); return D._stats().glitch > 0; };
+              const ways = {auto: () => { S.nextMicroGlitch = 0; }, eye: () => D.click(320, 180), clicks: () => { for(let i = 0; i < 5; i++) D.click(320, 180); },
+                key: () => dispatchEvent(new KeyboardEvent('keydown', {key: 'g', code: 'KeyG'}))};
+              for(const on of [true, false]){ D.prop('glitchOn', on); out[on] = []; for(const [n, go] of Object.entries(ways)){ rest(); go(); if(await level()) out[on].push(n); } }
+              out.box = document.getElementById('chk-glitch').checked; document.getElementById('chk-glitch').click(); out.cfg = D.cfg.glitchOn; return out;
+            }""", SLOW)
+            assert glitch["true"] == ["auto", "eye", "clicks", "key"] and glitch["false"] == [], f"Glitch effect switch: {glitch}"
+            assert glitch["box"] is False and glitch["cfg"] is True, f"Glitch effect switch in the Studio: {glitch}"
+            gctx.close()
             assert not ierrors, "Runtime errors in resilience tests:\n" + "\n".join(ierrors)
             notes.append("RESILIENCE OK: GPU context restore and reload after every loss | shared storage merge | links don't persist | closed panel inert | "
                          f"pacing {', '.join(f'{k}={v[0]:g}fps' for k, v in pacing.items())} | reduced motion")
@@ -3196,6 +3362,9 @@ def run_runtime_checks() -> list[str]:
             notes.append(check_host_pickers(browser, studio_url))
             notes.append(check_rename_fix_mark(browser, studio_url))
             notes.append(check_screen_saver_exit(browser, studio_url))
+            notes.append(check_old_browser(browser, studio_url))
+            notes.append(check_kanji(browser, studio_url))
+            notes.append(check_own_texts(browser, studio_url))
 
             # ---- Test J2: the same picture with and without float textures (noise table and per-cell values of jutsu) ----
             f_jobs = [["amaterasu", 3], ["byakugan", 5], ["kaiten", 15], ["tsukuyomi", 2], ["susanoo", 12], ["bloodmoon", 0]]
@@ -3745,7 +3914,7 @@ def run_runtime_checks() -> list[str]:
               // The eye does not blink during a jutsu (flashing light), only afterwards; a blink that has begun ends without a second one
               const blinks = (sec) => { let n = 0, shut = false; for(const end = window.__now + sec * 1000; window.__now < end;){ run(VS / 1000, 5); const b = S.blink > 0.5; if(b && !shut) n++; shut = b; } return n; };
               const jutsu = () => { S.jutsuType = 19; S.jutsuEye = S.curEntry.eye.id; S.jutsuWait = 0; S.jutsu = 1; S.jutsuUntil = S.t + 4; };
-              S.blinkT = -1; S.nextBlink = S.t + 0.5; jutsu(); out.blinks = [blinks(3.9)]; out.blinks.push(blinks(3) > 0);
+              S.blinkT = -1; S.blink = 0; /* or a blink that has just begun stays half way and counts */ S.nextBlink = S.t + 0.5; jutsu(); out.blinks = [blinks(3.9)]; out.blinks.push(blinks(3) > 0);
               S.blinkT = S.t; S.dbl = true; jutsu(); out.blinks.push(blinks(3.9));
               D._setPaused(true); window.__fake = false; NOOP.forEach(k => { proto[k] = saved[k]; }); D.applyConfig({calmFps: 0, jutsuOn: true}); D._setPaused(false);
               return out;

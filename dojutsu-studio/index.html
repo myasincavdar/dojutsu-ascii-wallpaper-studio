@@ -33,14 +33,34 @@
   :root{--sat:env(safe-area-inset-top,0px);--sar:env(safe-area-inset-right,0px);--sab:env(safe-area-inset-bottom,0px);--hud-top:calc(4.2vh + var(--sat))}
   #hud{position:fixed;left:50%;top:var(--hud-top);transform:translateX(-50%);text-align:center;pointer-events:none;
        color:var(--c);text-shadow:0 0 10px var(--c);opacity:.68;transition:opacity .5s,color .6s;white-space:nowrap}
-  #hud .t{font-weight:700;font-size:15px;letter-spacing:.82em;margin-right:-.82em}
-  #hud .s{margin-top:7px;font-size:10px;letter-spacing:.38em;opacity:.88}
-  #hud .d{margin-top:7px;font-size:9px;letter-spacing:.55em;opacity:.85}
+  /* --ts: size of the title. On a narrow screen it does not grow beyond the width */
+  #hud .t{font-weight:700;font-size:min(15px*var(--ts,1),max(15px,4vw));letter-spacing:.82em;margin-right:-.82em}
+  #hud .s{margin-top:calc(7px*var(--ts,1));font-size:min(10px*var(--ts,1),max(10px,2.6vw));letter-spacing:.38em;opacity:.88}
+  #hud .d{margin-top:calc(7px*var(--ts,1));font-size:min(9px*var(--ts,1),max(9px,2.4vw));letter-spacing:.55em;opacity:.85}
+  /* Japanese name of the eye: above the title, or upright at the edge of the screen. Upright screens have no room beside
+     the eye, so there it is always above the title */
+  #hud .k,.kanji{font-family:'Yu Mincho','YuMincho','Hiragino Mincho ProN','Noto Serif CJK JP','Noto Serif JP','MS Mincho','Yu Gothic','Noto Sans CJK JP',serif;font-weight:600}
+  #hud .k{display:none;font-size:min(30px*var(--ks,1),max(30px,8vw));line-height:1.1;letter-spacing:.34em;margin:0 -.34em calc(9px*var(--ts,1)) 0}
+  #hud.no-t .t,#hud.no-s .s,#hud.no-d .d{display:none}
+  .kanji{display:none;position:fixed;right:4.2vw;top:50%;transform:translateY(-50%);writing-mode:vertical-rl;line-height:1;letter-spacing:.22em;
+         white-space:nowrap;text-orientation:upright;pointer-events:none;color:var(--c);text-shadow:0 0 18px var(--c);opacity:.62;transition:color .6s}
+  /* Two eyes reach the edges of the screen, so their names stand below the corners of the eyes, or above them when the
+     title or the clock is in a lower corner */
+  .kanji.two{top:auto;bottom:max(5.6vh,86px);transform:none;right:1.6vw}
+  .kanji.two.high{top:max(9vh,64px);bottom:auto}
+  .kanji.l{right:auto;left:4.2vw}
+  .kanji.l.two{left:1.6vw}
+  .kanji.r{color:var(--c2);text-shadow:0 0 18px var(--c2)}
+  html.kj-above #hud .k,html:is(.kj-right,.kj-left) .kanji{display:block}
+  @media (max-aspect-ratio:20/23){
+    html:is(.kj-right,.kj-left) #hud .k{display:block}
+    html:is(.kj-right,.kj-left) .kanji{display:none}
+  }
   #hud .r{color:var(--c2);text-shadow:0 0 10px var(--c2)}
-  #hud.pair{white-space:normal;width:max-content;max-width:94vw}
+  #hud:is(.pair,.own){white-space:normal;width:max-content;max-width:94vw}
   #hud.pair .n{display:inline-block;white-space:nowrap}
   #hud.off{opacity:0}
-  #err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;color:#f44;font:14px monospace;text-align:center;padding:2em}
+  #err{position:fixed;top:0;right:0;bottom:0;left:0;display:none;align-items:center;justify-content:center;color:#f44;font:14px monospace;text-align:center;padding:2em}
 
   /* CONFIG button ([C] CONFIG where keys reach the page): top right, visible on hover (hidden with ?freeze or when the HUD is off).
      Not at the bottom: on a desktop wallpaper the bottom edge is under the Windows taskbar. */
@@ -95,8 +115,6 @@
   .cap-note[hidden]{display:none}
   .cap-note:not([hidden]){display:inline-block;margin-left:7px;padding:1px 5px;border:1px solid #6a5420;border-radius:3px;color:#e0b860;
             font-size:8px;letter-spacing:.12em;vertical-align:1px;line-height:1.3}
-  .beta-tag{display:inline-block;margin-left:7px;padding:1px 5px;border:1px solid color-mix(in srgb,var(--c) 55%,#333);
-            border-radius:3px;color:var(--c);font-size:8px;letter-spacing:.16em;vertical-align:1px;line-height:1.3}
   /* Scroll rail of the playlist: buttons and a track that work with clicks alone */
   .pl-wrap{margin-top:6px;display:flex;gap:6px}
   .pl-wrap .playlist{flex:1;min-width:0;scrollbar-width:none}
@@ -161,6 +179,7 @@
   .ctrl>span:first-child{flex:1;display:flex;align-items:center}
   .ctrl>span:first-child b{order:1;margin-left:auto;padding-left:4px;color:#eee}
   .ctrl select,.ctrl input[type=range],.meter{box-sizing:border-box;width:min(200px,56%);flex-shrink:0}
+  .ctrl.own-text input{flex:0 0 min(200px,56%)}
   .ctrl select{height:24px;padding:0 0 0 5px;letter-spacing:-.2px}
   .ctrl #sel-jutsu-type{width:min(222px,61%)} .ctrl #sel-second{width:min(280px,76%)} .ctrl #sel-atmo{width:min(210px,58%)} /* long names */
   .swatches{display:flex;gap:6px}
@@ -235,9 +254,9 @@
     :root{--hud-top:calc(max(4.2vh,62px) + var(--sat))}
     #hud.h-r.v-t{top:var(--hud-top)}
     #clock.v-t{top:var(--hud-top)}
-    #clock.v-t.stack{top:calc(var(--hud-top) + 78px)}
-    #media.v-t{top:calc(var(--hud-top) + 52px)}
-    #media.v-t.stack{top:calc(var(--hud-top) + 130px)}
+    #clock.v-t.stack{top:calc(var(--hud-top) + 24px + var(--hud-h,54px))}
+    #media.v-t{top:calc(var(--hud-top) + 15px + var(--clock-h,37px))}
+    #media.v-t.stack{top:calc(var(--hud-top) + 39px + var(--hud-h,54px) + var(--clock-h,37px))}
   }
   /* A phone's browser in "desktop site" mode: --z undoes the shrinking of the page (see syncShrink) */
   html.shrunk :is(#corner,#hud,#clock,#media,#toast,#panel){zoom:var(--z)}
@@ -274,9 +293,10 @@
   html.scr,html.scr *{cursor:none!important} /* Windows screen saver: no pointer on the full-screen page */
   #clock{position:fixed;left:50%;bottom:max(5.6vh,86px);transform:translateX(-50%);text-align:center;pointer-events:none;
          color:var(--c);text-shadow:0 0 12px var(--c);opacity:.66;transition:opacity .4s,color .6s;white-space:nowrap}
-  #clock .ct{font-weight:700;font-size:20px;letter-spacing:.32em;margin-right:-.32em}
-  #clock .cd{margin-top:4px;font-size:9px;letter-spacing:.42em;opacity:.78}
+  #clock .ct{font-weight:700;font-size:min(20px*var(--cs,1),max(20px,11vw));letter-spacing:.32em;margin-right:-.32em}
+  #clock .cd{margin-top:calc(4px*var(--cs,1));font-size:min(9px*var(--cs,1),max(9px,5vw));letter-spacing:.42em;opacity:.78}
   #clock.off{opacity:0;display:none}
+  #clock.no-date .cd{display:none}
   #media{position:fixed;left:50%;bottom:max(2.4vh,62px);transform:translateX(-50%);text-align:center;pointer-events:none;
          color:var(--c);text-shadow:0 0 10px var(--c);opacity:.62;transition:opacity .4s,color .6s;white-space:nowrap;
          font-size:10px;letter-spacing:.26em;text-transform:uppercase;max-width:86vw;overflow:hidden;text-overflow:ellipsis}
@@ -289,14 +309,14 @@
   @media (min-width:601px) and (max-width:1010px) and (min-height:361px){#hud.pair.v-t{top:max(var(--hud-top),54px)}}
   #hud.h-r.v-t{top:max(4.2vh,54px)}
   #hud.v-b{top:auto;bottom:max(5.6vh,86px)}
-  #hud.v-b.stack{bottom:calc(max(5.6vh,86px) + 66px)}
+  #hud.v-b.stack{bottom:calc(max(5.6vh,86px) + 29px + var(--clock-h,37px))}
   #clock.v-t{bottom:auto;top:max(4.2vh,54px)}
-  #clock.v-t.stack{top:calc(max(4.2vh,54px) + 78px)}
-  #media.v-t{bottom:auto;top:calc(max(4.2vh,54px) + 52px)}
-  #media.v-t.stack{top:calc(max(4.2vh,54px) + 130px)}
+  #clock.v-t.stack{top:calc(max(4.2vh,54px) + 24px + var(--hud-h,54px))}
+  #media.v-t{bottom:auto;top:calc(max(4.2vh,54px) + 15px + var(--clock-h,37px))}
+  #media.v-t.stack{top:calc(max(4.2vh,54px) + 39px + var(--hud-h,54px) + var(--clock-h,37px))}
   /* OLED care: dimmer title, clock and track line (the picture also moves a few pixels over time) */
   html.oled #hud:not(.off){opacity:.42}
-  html.oled #clock:not(.off){opacity:.42}
+  html.oled :is(#clock:not(.off),.kanji){opacity:.42}
   html.oled #media:not(.off){opacity:.4}
   /* Downloads, the file export and the microphone don't work inside Lively and Wallpaper Engine */
   html.in-host :is(.host-hide,#fs-btn){display:none}        /* #fs-btn: its own display rule is stronger than a class */
@@ -309,7 +329,8 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hud"><div class="t" id="ht">SHARINGAN</div><div class="s" id="hs">ONE TOMOE</div><div class="d" id="hd"></div></div>
+<div id="kj-l" class="kanji l" lang="ja"></div><div id="kj-r" class="kanji" lang="ja"></div>
+<div id="hud"><div class="k" id="hk" lang="ja"></div><div class="t" id="ht">SHARINGAN</div><div class="s" id="hs">ONE TOMOE</div><div class="d" id="hd"></div></div>
 <div id="clock" class="off"><div class="ct" id="clk-t">00:00:00</div><div class="cd" id="clk-d">MON &middot; 01 JAN</div></div>
 <div id="media" class="off"></div>
 <div id="err">This page draws with WebGL2, which is not available here. A newer browser version or its setting for hardware acceleration may help.</div>
@@ -415,6 +436,7 @@
       <label class="ctrl"><span>Use custom RGB colors</span><input type="checkbox" id="chk-customcol"></label>
       <div class="ctrl own-color"><span>Custom main / highlight color</span><span class="swatches"><input type="color" id="col-main" value="#ff242e" aria-label="Custom main eye color"><input type="color" id="col-hot" value="#ffb88c" aria-label="Custom highlight color"></span></div>
       <label class="ctrl"><span>Manga high-contrast filter</span><input type="checkbox" id="chk-manga"></label>
+      <label class="ctrl" title="A short disturbance of the picture: by itself every few seconds, when the eye changes, after four quick clicks and with G"><span>Glitch effect</span><input type="checkbox" id="chk-glitch"></label>
       <div class="sec-title"><span>EYE</span></div>
       <label class="ctrl"><span>Eye personality</span><select id="sel-behavior">
         <option value="normal">Normal (Default)</option>
@@ -430,10 +452,19 @@
       <div class="sec-title"><span>CHARACTERS AND BACKGROUND</span></div>
       <label class="ctrl"><span>Character set</span><select id="sel-charset">
         <option value="ascii">ASCII (Default)</option>
-        <option value="katakana">Katakana / Seals</option>
+        <option value="katakana">Katakana</option>
         <option value="braille">Braille Dots</option>
         <option value="binary">Binary (01)</option>
+        <option value="seals">Hand seals (zodiac kanji)</option>
+        <option value="hiragana">Hiragana</option>
+        <option value="runes">Runes</option>
+        <option value="blocks">Blocks</option>
+        <option value="dots">Manga dots</option>
+        <option value="own">Own text / name of the eye</option>
       </select></label>
+      <div class="sub" id="chars-opts">
+      <label class="ctrl own-text we-hide" title="The picture is written with this text, for example your name. Empty: each eye is written with its Japanese name."><span>Own characters</span><input class="search-in" id="txt-chars" type="text" maxlength="24" placeholder="Name of the eye"></label>
+      </div>
       <label class="ctrl"><span>Character size <b id="v-dens">12</b></span><input type="range" id="rng-dens" min="8" max="20" step="1"></label>
       <label class="ctrl"><span>Background rain &amp; dust</span><input type="checkbox" id="chk-bg"></label>
       <div class="sub" data-on="bg">
@@ -531,6 +562,22 @@
         <option value="bottom-left">Bottom left</option>
         <option value="bottom-right">Bottom right</option>
       </select></label>
+      <label class="ctrl"><span>Title: name</span><input type="checkbox" id="chk-tname"></label>
+      <label class="ctrl"><span>Title: second line</span><input type="checkbox" id="chk-tsub"></label>
+      <label class="ctrl"><span>Title: counter</span><input type="checkbox" id="chk-tcount"></label>
+      <label class="ctrl own-text we-hide"><span>Own title</span><input class="search-in" id="txt-title" type="text" maxlength="40" placeholder="Name of the eye"></label>
+      <label class="ctrl own-text we-hide"><span>Own second line</span><input class="search-in" id="txt-sub" type="text" maxlength="60" placeholder="Text of the eye"></label>
+      <label class="ctrl"><span>Title size <b id="v-tsize">100%</b></span><input type="range" id="rng-tsize" min="50" max="180" step="5"></label>
+      </div>
+      <label class="ctrl" title="The name of the eye in Japanese, for example &#20889;&#36650;&#30524;. Above the title it needs Show title; at an edge it can stand alone. Two eyes use both edges."><span>Japanese name</span><select id="sel-kanji">
+        <option value="off">Off (Default)</option>
+        <option value="above">Above the title</option>
+        <option value="right">Upright, right edge</option>
+        <option value="left">Upright, left edge</option>
+      </select></label>
+      <div class="sub" id="kanji-opts">
+      <label class="ctrl own-text we-hide"><span>Own text here</span><input class="search-in" id="txt-kanji" type="text" maxlength="16" placeholder="Japanese name"></label>
+      <label class="ctrl"><span>Japanese name size <b id="v-ksize">100%</b></span><input type="range" id="rng-ksize" min="50" max="180" step="5"></label>
       </div>
       <label class="ctrl"><span>Show ASCII clock</span><input type="checkbox" id="chk-clock"></label>
       <div class="sub" data-on="showClock">
@@ -543,6 +590,9 @@
         <option value="bottom-right">Bottom right</option>
       </select></label>
       <label class="ctrl"><span>12-hour clock (AM/PM)</span><input type="checkbox" id="chk-clock12"></label>
+      <label class="ctrl"><span>Clock: seconds</span><input type="checkbox" id="chk-csec"></label>
+      <label class="ctrl"><span>Clock: date</span><input type="checkbox" id="chk-cdate"></label>
+      <label class="ctrl"><span>Clock size <b id="v-csize">100%</b></span><input type="range" id="rng-csize" min="50" max="400" step="10"></label>
       </div>
       <label class="ctrl lively-only" title="Lively only"><span>Now Playing track (Spotify / YouTube)</span><input type="checkbox" id="chk-media"></label>
       <label class="ctrl lively-only" title="Lively only"><span>Album art color sync</span><input type="checkbox" id="chk-mediatheme"></label>
@@ -585,7 +635,7 @@
       <label class="ctrl lively-only" title="Lively Reactive edition only"><span>System CPU/GPU stress reactive</span><input type="checkbox" id="chk-sys"></label>
       <label class="ctrl"><span>Synthesized chakra sound FX</span><input type="checkbox" id="chk-sfx"></label>
       <div class="sec-title app-hide"><span>KEYBOARD LIGHTS</span></div>
-      <label class="ctrl app-hide"><span>RGB keyboard / LED sync (Local Bridge)<span class="beta-tag" title="Works, and is still being improved">BETA</span></span><input type="checkbox" id="chk-rgb"></label>
+      <label class="ctrl app-hide"><span>RGB keyboard / LED sync (Local Bridge)</span><input type="checkbox" id="chk-rgb"></label>
       <div class="sub app-hide" data-on="rgbSync">
       <div class="ctrl status-row" id="rgb-row" hidden><span>RGB status</span><b id="v-rgb">looking for the bridge</b></div>
       <div class="hint" id="rgb-hint" hidden></div>
@@ -2249,6 +2299,14 @@ uniform sampler2D uScene, uSceneA, uAtlas;
 uniform vec2 uRes, uCell, uGrid, uIrisPos, uEyePos;
 uniform vec2 uPix; // screen pixels per drawn pixel: 1 at full resolution (see viewScale)
 uniform float uN, uTime, uGlitch, uGlow, uIrisRad, uJutsu, uManga;
+uniform vec2 uWord; // letters of an own text (1 = a normal character set) and how far it moves from row to row
+// The atlas holds the characters side by side from dark to bright, idx picks one. With an own text it has one row per
+// letter, each from dark to bright, and the place on the screen picks the letter, so the text can be read
+float atlasAt(float idx, vec2 lp){
+  float row = 0.0;
+  if(uWord.x > 1.5){ vec2 at = floor(vec2(gl_FragCoord.x * uPix.x, uRes.y - gl_FragCoord.y * uPix.y) / uCell); row = float((int(at.x) + int(at.y) * int(uWord.y)) % int(uWord.x)); }   // whole numbers: mod() can round to one letter too far
+  return textureLod(uAtlas, vec2((idx + lp.x) / uN, (row + lp.y) / uWord.x), 0.0).r;
+}
 // Each eye changes on its own in dual-eye mode. Cells from column uSplit.x or row uSplit.y on belong to the right eye
 // (single eye: both are past the grid). uMorph = progress of the left and right eye; uMorphL / uMorphR = iris center
 // (px), iris radius (px) and how far the change spreads (iris radii)
@@ -2301,7 +2359,7 @@ float glyph(vec4 s, vec2 cell, vec2 lp, float jit){
   float d = pow(min(s.a * 1.6, 1.0), 0.72);
   d = clamp(d + (h12(cell + floor(uTime * 9.0) * 1.37) - 0.5) * jit, 0.0, 1.0);
   float idx = floor(d * (uN - 1.0) + 0.5);
-  return textureLod(uAtlas, vec2((idx + lp.x) / uN, lp.y), 0.0).r;
+  return atlasAt(idx, lp);
 }
 vec3 shade(vec4 s){
   float I = s.a * 1.6;
@@ -2521,7 +2579,7 @@ float amaInk(vec2 cell, vec2 lp, float d){
   float g = pow(min(clamp(d, 0.0, 1.0) * 1.6, 1.0), 0.72);
   g = clamp(g + (h12(cell + floor(uTime * 9.0) * 1.37) - 0.5) * 0.10, 0.0, 1.0);
   float idx = floor(g * (uN - 1.0) + 0.5);
-  return textureLod(uAtlas, vec2((idx + lp.x) / uN, lp.y), 0.0).r;
+  return atlasAt(idx, lp);
 }
 
 // Flame turbulence scrolled upward: returns (billow, sharp ridge, fine detail)
@@ -2963,7 +3021,7 @@ float voiInk(vec2 cell, vec2 lp, float d){
   float g = pow(min(clamp(d, 0.0, 1.0) * 1.6, 1.0), 0.72);
   g = clamp(g + (h12(cell + floor(uTime * 9.0) * 1.37) - 0.5) * 0.10, 0.0, 1.0);
   float idx = floor(g * (uN - 1.0) + 0.5);
-  return textureLod(uAtlas, vec2((idx + lp.x) / uN, lp.y), 0.0).r;
+  return atlasAt(idx, lp);
 }
 
 vec2 voiHash2(vec2 p){
@@ -3639,7 +3697,7 @@ float cerInk(vec2 cell, vec2 lp, float d){
   float g = pow(min(clamp(d, 0.0, 1.0) * 1.6, 1.0), 0.72);
   g = clamp(g + (h12(cell + floor(uTime * 9.0) * 1.37) - 0.5) * 0.10, 0.0, 1.0);
   float idx = floor(g * (uN - 1.0) + 0.5);
-  return textureLod(uAtlas, vec2((idx + lp.x) / uN, lp.y), 0.0).r;
+  return atlasAt(idx, lp);
 }
 
 float cerSide(){ return jHash(1.0) > 0.5 ? 1.0 : -1.0; }
@@ -4067,7 +4125,7 @@ vec3 jutsuOverlay(vec3 col, vec2 px, vec2 cell, vec2 lp, vec4 s){
 float tsuInk(vec2 cell, vec2 lp, float d){
   float dd = pow(min(clamp(d, 0.0, 1.0) * 1.6, 1.0), 0.72);
   float idx = floor(dd * (uN - 1.0) + 0.5);
-  return textureLod(uAtlas, vec2((idx + lp.x) / uN, lp.y), 0.0).r;
+  return atlasAt(idx, lp);
 }
 
 // Radius of the realm in h units: grows from the eye past the screen corners, then shrinks back into the eye
@@ -5471,7 +5529,7 @@ float almGlyph(vec2 lp, float d){
   float g = pow(min(clamp(d, 0.0, 1.0) * 1.6, 1.0), 0.72);
   g = clamp(g + almJit, 0.0, 1.0);
   float idx = floor(g * (uN - 1.0) + 0.5);
-  return textureLod(uAtlas, vec2((idx + lp.x) / uN, lp.y), 0.0).r;
+  return atlasAt(idx, lp);
 }
 
 // Eye size in px (in dual-eye mode taken from the iris radius of the smaller eyes) and the distance of each eye from
@@ -5689,7 +5747,7 @@ vec4 bykH4(float n){
 // cell flicker that jInk adds.
 float bykInk(vec2 lp, float d, float jit){
   float g = clamp(pow(clamp(d * 1.6, 0.0, 1.0), 0.72) + jit, 0.0, 1.0);
-  return textureLod(uAtlas, vec2((floor(g * (uN - 1.0) + 0.5) + lp.x) / uN, lp.y), 0.0).r;
+  return atlasAt(floor(g * (uN - 1.0) + 0.5), lp);
 }
 
 // Radius of the sphere of sight (px): grows fast and slows down, stays, then shrinks back into the eye
@@ -5998,7 +6056,7 @@ vec4 kaiH4(float n){
 // cell flicker that jInk adds.
 float kaiInk(vec2 lp, float d, float jit){
   float g = clamp(pow(clamp(d * 1.6, 0.0, 1.0), 0.72) + jit, 0.0, 1.0);
-  return textureLod(uAtlas, vec2((floor(g * (uN - 1.0) + 0.5) + lp.x) / uN, lp.y), 0.0).r;
+  return atlasAt(floor(g * (uN - 1.0) + 0.5), lp);
 }
 
 // Spin angle of the dome (radians): it speeds up from 2.2 to 5.45 rad/s until the burst and keeps turning after it
@@ -8085,7 +8143,7 @@ float sagGlyph(vec2 lp, float d){
   float g = pow(min(clamp(d, 0.0, 1.0) * 1.6, 1.0), 0.72);
   g = clamp(g + sagJit, 0.0, 1.0);
   float idx = floor(g * (uN - 1.0) + 0.5);
-  return textureLod(uAtlas, vec2((idx + lp.x) / uN, lp.y), 0.0).r;
+  return atlasAt(idx, lp);
 }
 
 // Eye centre (px), size (px) and the side of the outer corner (+1 / -1) for this pixel.
@@ -8402,7 +8460,7 @@ float genGlyph(vec4 s, vec2 cell, vec2 lp, float jit){
   float d = pow(min(s.a * 1.6, 1.0), 0.72);
   d = clamp(d + (h12(cell + floor(uTime * 9.0) * 1.37) - 0.5) * jit, 0.0, 1.0);
   float idx = floor(d * (uN - 1.0) + 0.5);
-  return textureLod(uAtlas, vec2((idx + lp.x) / uN, lp.y), 0.0).r;
+  return atlasAt(idx, lp);
 }
 float genInk(vec2 cell, vec2 lp, float d){ return genGlyph(vec4(1.0, 1.0, 1.0, clamp(d, 0.0, 1.0)), cell, lp, 0.10); }
 
@@ -8616,7 +8674,7 @@ const float KOT_ENDP  = 3.55;     // pinwheel mandala begins dissolving into emb
 // Explicit-LOD atlas lookups so ANGLE on D3D11 keeps conditional branches active
 // Distance of each eye from the middle in dual-eye mode (h units)
 float kotSide(){ return abs(uIrisPos.x - uJutsuTarget.x) / uRes.y; }
-float kotInkIdx(float idx, vec2 lp){ return textureLod(uAtlas, vec2((idx + lp.x) / uN, lp.y), 0.0).r; }
+float kotInkIdx(float idx, vec2 lp){ return atlasAt(idx, lp); }
 float kotInk(vec2 cell, vec2 lp, float d){
   float dd = pow(min(clamp(d, 0.0, 1.0) * 1.6, 1.0), 0.72);
   dd = clamp(dd + (h12(cell + floor(uTime * 9.0) * 1.37) - 0.5) * 0.10, 0.0, 1.0);
@@ -8886,12 +8944,12 @@ const float IZM_RW   = 0.19;   // rewind snap at the end of each cycle
 float izmInk(vec2 cell, vec2 lp, float d){
   float dd = pow(min(clamp(d, 0.0, 1.0) * 1.6, 1.0), 0.72);
   dd = clamp(dd + (h12(cell + floor(uTime * 9.0) * 1.37) - 0.5) * 0.10, 0.0, 1.0);
-  return textureLod(uAtlas, vec2((floor(dd * (uN - 1.0) + 0.5) + lp.x) / uN, lp.y), 0.0).r;
+  return atlasAt(floor(dd * (uN - 1.0) + 0.5), lp);
 }
 float izmGlyph(vec4 g, vec2 cell, vec2 lp){
   float dd = pow(min(g.a * 1.6, 1.0), 0.72);
   dd = clamp(dd + (h12(cell + floor(uTime * 9.0) * 1.37) - 0.5) * 0.05, 0.0, 1.0);
-  return textureLod(uAtlas, vec2((floor(dd * (uN - 1.0) + 0.5) + lp.x) / uN, lp.y), 0.0).r;
+  return atlasAt(floor(dd * (uN - 1.0) + 0.5), lp);
 }
 
 // Loop state at time t:
@@ -12288,6 +12346,10 @@ const EYES = [
 // Tables looked up with names from config files, URLs, saved settings and hosts have no prototype, so a name like
 // "constructor" or "__proto__" is never mistaken for an eye, preset, charset or scene (and can't break the page).
 const dict = (src) => Object.assign(Object.create(null), src);
+// Texts of the user instead of the names: Studio field, setting, longest length. Only ever shown as plain text
+const OWN_TEXTS = [['txt-title', 'ownTitle', 40], ['txt-sub', 'ownSub', 60], ['txt-kanji', 'ownKanji', 16], ['txt-chars', 'ownChars', 24]];
+const cleanText = (v, max) => [...String(v).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '')].slice(0, max).join('').trim();
+const KANJI_MODES = ['off', 'above', 'right', 'left'];   // the host panels store the place in this list
 const EYE_MAP = dict(Object.fromEntries(EYES.map(e => [e.id, e])));
 // Dual-eye combos: [left eye, right eye]. The hosts store the position in this list: add new combos at the end, with a
 // button in #dual-presets and a label in build.py
@@ -12353,12 +12415,26 @@ const DEFAULT_CONFIG = {
   audioSens: 100,
   charset: 'ascii',
   mangaFilter: false,
+  glitchOn: true,
+  titleName: true,
+  titleSub: true,
+  titleCount: true,
+  titleSize: 100,
+  titleKanji: 'off',
+  kanjiSize: 100,
+  ownTitle: '',
+  ownSub: '',
+  ownKanji: '',
+  ownChars: '',
   showClock: false,
   clockPos: 'bottom-center',
   hudPos: 'top-center',
   cfgOpacity: 38,
   oledCare: false,
   clock12h: false,
+  clockSeconds: true,
+  clockDate: true,
+  clockSize: 100,
   showMedia: false,
   mediaTheme: false,
   dayNightMode: false,
@@ -12387,6 +12463,13 @@ const CHARSETS = dict({
   katakana: {chars: " ･､ｰｦｧｨｩｪｫｬｭｮｯｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ写輪眼輪廻白眼忍火雷水風土", font: '"MS Gothic", "Yu Gothic", Meiryo, Consolas, monospace', n: 34},
   braille:  {chars: " ⠁⠂⠃⠄⠅⠆⠇⠈⠉⠊⠋⠌⠍⠎⠏⠐⠑⠒⠓⠔⠕⠖⠗⠘⠙⠚⠛⠜⠝⠞⠟⠠⠡⠢⠣⠤⠥⠦⠧⠨⠩⠪⠫⠬⠭⠮⠯⠰⠱⠲⠳⠴⠵⠶⠷⠸⠹⠺⠻⠼⠽⠾⠿⣿⣾⣽⣻⣷⣯⣟⡿", font: '"Segoe UI Symbol", Consolas, monospace', n: 30},
   binary:   {chars: " .:-01", font: 'Consolas, "Cascadia Mono", monospace', n: 6},
+  // word: written letter after letter, here the twelve signs of the zodiac, the hand seals of a jutsu
+  seals:    {chars: '', word: '子丑寅卯辰巳午未申酉戌亥', font: 'Consolas, "Yu Gothic", "MS Gothic", "Hiragino Sans", "Noto Sans CJK JP", monospace', n: 16},
+  hiragana: {chars: ' いろはにほへとちりぬるをわかよたれそつねならむうのおくやまけふこえてあさきゆめみしひもせす', font: '"Yu Gothic", "MS Gothic", "Hiragino Sans", "Noto Sans CJK JP", Meiryo, monospace', n: 30},
+  runes:    {chars: ' ᛁᚲᚢᛚᚨᚾᛏᛊᚹᚷᚠᚦᚱᛃᛇᛈᛉᛒᛖᛗᛜᛞᛟᚺ᛫᛬', font: '"Segoe UI Historic", "Noto Sans Runic", "Segoe UI Symbol", "Apple Symbols", monospace', n: 26},
+  blocks:   {chars: ' ░▒▓█▁▂▃▄▅▆▇▪■', font: 'Consolas, "Cascadia Mono", "DejaVu Sans Mono", Menlo, monospace', n: 14},
+  dots:     {chars: ' ·∙•●⬤', dot: true, font: '"Segoe UI Symbol", monospace', n: 14},   // round dots of 13 sizes, like in a printed manga
+  own:      {chars: '', font: 'Consolas, "Cascadia Mono", "DejaVu Sans Mono", Menlo, "Yu Gothic", "MS Gothic", "Hiragino Sans", "Noto Sans CJK JP", monospace', n: 16},   // see ownWord()
 });
 
 /* ---------------- Config & Persistence ---------------- */
@@ -12520,12 +12603,26 @@ const CFG = {
   audioSens: 100,
   charset: 'ascii',
   mangaFilter: false,
+  glitchOn: true,
+  titleName: true,
+  titleSub: true,
+  titleCount: true,
+  titleSize: 100,
+  titleKanji: 'off',
+  kanjiSize: 100,
+  ownTitle: '',
+  ownSub: '',
+  ownKanji: '',
+  ownChars: '',
   showClock: false,
   clockPos: 'bottom-center',
   hudPos: 'top-center',
   cfgOpacity: 38,
   oledCare: false,
   clock12h: false,
+  clockSeconds: true,
+  clockDate: true,
+  clockSize: 100,
   showMedia: false,
   mediaTheme: false,
   dayNightMode: false,
@@ -12726,12 +12823,26 @@ function exportConfigObject(){
     audioSens: CFG.audioSens,
     charset: CFG.charset,
     mangaFilter: CFG.mangaFilter,
+    glitchOn: CFG.glitchOn,
+    titleName: CFG.titleName,
+    titleSub: CFG.titleSub,
+    titleCount: CFG.titleCount,
+    titleSize: CFG.titleSize,
+    titleKanji: CFG.titleKanji,
+    kanjiSize: CFG.kanjiSize,
+    ownTitle: CFG.ownTitle,
+    ownSub: CFG.ownSub,
+    ownKanji: CFG.ownKanji,
+    ownChars: CFG.ownChars,
     showClock: CFG.showClock,
     clockPos: CFG.clockPos,
     hudPos: CFG.hudPos,
     cfgOpacity: CFG.cfgOpacity,
     oledCare: CFG.oledCare,
     clock12h: CFG.clock12h,
+    clockSeconds: CFG.clockSeconds,
+    clockDate: CFG.clockDate,
+    clockSize: CFG.clockSize,
     showMedia: CFG.showMedia,
     mediaTheme: CFG.mediaTheme,
     dayNightMode: CFG.dayNightMode,
@@ -12838,6 +12949,13 @@ function applyConfig(raw, resetIdx){
   if(raw.audioSens !== undefined) CFG.audioSens = Math.round(safeNum(raw.audioSens, 100, 25, 200));
   if(raw.charset !== undefined && CHARSETS[raw.charset]) CFG.charset = raw.charset;
   if(raw.mangaFilter !== undefined) CFG.mangaFilter = toBool(raw.mangaFilter, CFG.mangaFilter);
+  if(raw.glitchOn !== undefined) CFG.glitchOn = toBool(raw.glitchOn, CFG.glitchOn);
+  if(KANJI_MODES.includes(raw.titleKanji)) CFG.titleKanji = raw.titleKanji;
+  for(const k of ['titleName', 'titleSub', 'titleCount']) if(raw[k] !== undefined) CFG[k] = toBool(raw[k], CFG[k]);
+  for(const k of ['titleSize', 'kanjiSize']) if(raw[k] !== undefined) CFG[k] = Math.round(safeNum(raw[k], 100, 50, 180));
+  for(const [, k, max] of OWN_TEXTS) if(typeof raw[k] === 'string') CFG[k] = cleanText(raw[k], max);
+  for(const k of ['clockSeconds', 'clockDate']) if(raw[k] !== undefined) CFG[k] = toBool(raw[k], CFG[k]);
+  if(raw.clockSize !== undefined) CFG.clockSize = Math.round(safeNum(raw.clockSize, 100, 50, 400));
   if(raw.showClock !== undefined) CFG.showClock = toBool(raw.showClock, CFG.showClock);
   const POS_RE = /^(top|bottom)-(left|center|right)$/;
   if(typeof raw.clockPos === 'string' && POS_RE.test(raw.clockPos)) CFG.clockPos = raw.clockPos;
@@ -13282,39 +13400,70 @@ function getFullComp(sync){
 let Wd = 0, Hd = 0, dpr = 1, cw = 8, ch = 14, cols = 2, rows = 2, glyphN = 2;
 let atlasKey = '', atlasBuilds = 0;
 // The atlas glyphs as the text export reads them: characters, their masks (one row of cells), font size and glyph width
+// Character set "own": the picture is written with one text, letter after letter. Without a text of the user each eye is
+// written with its Japanese name. null = a normal character set
+let wordLetters = null;
+const wordStep = () => wordLetters && wordLetters.length > 3 ? Math.round(wordLetters.length * 0.38) : 0;
+const wordAt = (i, j) => (i + j * wordStep()) % wordLetters.length;
+function ownWord(){
+  const fixed = (CHARSETS[CFG.charset] || CHARSETS.ascii).word;
+  if(fixed || CFG.charset !== 'own') return fixed || '';
+  const title = (S.curEntry || activeEntry()).eye.title, text = CFG.ownChars || KANJI[title] || title;
+  return /[^\u1100-\uffef]$/.test(text) ? text + ' ' : text;   // a gap between two words, none between kanji
+}
+let atlasWord = '';
 let atlasGlyphs = [], atlasMask = null, atlasFontPx = 12, atlasSampleW = 7;
 let atlasSmooth = false; // glyphs are read with smoothing below full resolution
 
 function buildAtlas(){
-  const cs = CHARSETS[CFG.charset] || CHARSETS.ascii;
-  const fontPx = Math.max(6, Math.round((CFG.density || 12) * charK * dpr));
-  const key = `${CFG.charset}|${fontPx}`;
+  const cs = CHARSETS[CFG.charset] || CHARSETS.ascii, word = ownWord();
+  const wide = !!word && !word.endsWith(' ');   // kanji need more room to be read
+  const fontPx = Math.max(6, Math.round((CFG.density || 12) * charK * dpr * (wide ? 1.3 : 1)));
+  const key = `${CFG.charset}|${fontPx}|${word}`;
   if(atlasTex && atlasKey === key) return;
-  atlasKey = key; atlasBuilds++;
+  atlasKey = key; atlasBuilds++; atlasWord = word;
+  wordLetters = word ? [...word] : null;
   const font = `bold ${fontPx}px ${cs.font}`;
   const cv = document.createElement('canvas'); const x = cv.getContext('2d', {willReadFrequently:true});
   x.font = font;
-  const sampleW = CFG.charset === 'katakana' ? x.measureText('眼').width : x.measureText('M').width;
+  const sampleW = word ? Math.max(...wordLetters.map(c => x.measureText(c).width)) : CFG.charset === 'katakana' ? x.measureText('眼').width : CFG.charset === 'hiragana' ? x.measureText('あ').width : x.measureText('M').width;
   cw = Math.max(4, Math.round(sampleW)); ch = Math.round(fontPx * 1.12);
-  const chars = [...cs.chars];
-  const draw = (list) => { cv.width = cw * list.length; cv.height = ch; x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.fillStyle = '#000'; x.fillRect(0, 0, cv.width, ch); x.fillStyle = '#fff';
-    list.forEach((s, i) => x.fillText(s, i * cw + cw / 2, ch / 2 + fontPx * 0.05)); return x.getImageData(0, 0, cv.width, ch).data; };
-  const d = draw(chars);
-  const cov = chars.map((s, i) => { let t = 0; for(let yy = 0; yy < ch; yy++) for(let xx = 0; xx < cw; xx++) t += d[(yy * cv.width + i * cw + xx) * 4]; return {s, c: t}; });
-  cov.sort((a, b) => a.c - b.c);
-  const maxc = Math.max(1, cov[cov.length - 1].c), N = Math.min(cs.n, cov.length), used = new Set(), ramp = [];
-  for(let k = 0; k < N; k++){ const target = maxc * k / Math.max(1, N - 1); let best = null, bd = 1e18;
-    for(const e of cov){ if(used.has(e.s)) continue; const dd = Math.abs(e.c - target); if(dd < bd){ bd = dd; best = e; } }
-    if(best){ used.add(best.s); ramp.push(best); } }
-  ramp.sort((a, b) => a.c - b.c); ramp[0] = {s:' ', c:0};
-  const fin = draw(ramp.map(e => e.s)); glyphN = ramp.length;
-  const r8 = new Uint8Array(cv.width * ch); for(let i = 0; i < r8.length; i++) r8[i] = fin[i * 4];
-  atlasGlyphs = ramp.map(e => e.s); atlasMask = r8; atlasFontPx = fontPx; atlasSampleW = sampleW;
+  if(cs.dot) cw = ch = Math.max(4, Math.round(fontPx * 0.84));
+  let r8 = null, aw = 0, ah = ch;
+  if(word){
+    // One row per letter; the same letter from dark to bright takes the place of sparse and dense characters
+    glyphN = cs.n; aw = cv.width = cw * glyphN; ah = cv.height = ch * wordLetters.length; x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillStyle = '#000'; x.fillRect(0, 0, aw, ah);
+    wordLetters.forEach((c, row) => { for(let k = 1; k < glyphN; k++){ const v = Math.round(255 * (0.30 + 0.70 * Math.pow(k / (glyphN - 1), 0.85))); x.fillStyle = `rgb(${v},${v},${v})`; x.fillText(c, k * cw + cw / 2, row * ch + ch / 2 + fontPx * 0.05); } });
+    const d = x.getImageData(0, 0, aw, ah).data; r8 = new Uint8Array(aw * ah); for(let i = 0; i < r8.length; i++) r8[i] = d[i * 4];
+    atlasGlyphs = Array.from({length: glyphN}, (_, k) => k ? wordLetters[0] : ' ');
+  } else if(cs.dot){
+    const list = [...cs.chars]; glyphN = cs.n; aw = cv.width = cw * glyphN; cv.height = ch; x.fillStyle = '#000'; x.fillRect(0, 0, aw, ch); x.fillStyle = '#fff';
+    for(let k = 1; k < glyphN; k++){ x.beginPath(); x.arc(k * cw + cw / 2, ch / 2, cw * 0.52 * Math.sqrt(k / (glyphN - 1)), 0, Math.PI * 2); x.save(); x.clip(); x.fillRect(k * cw, 0, cw, ch); x.restore(); }
+    const d = x.getImageData(0, 0, aw, ch).data; r8 = new Uint8Array(aw * ch); for(let i = 0; i < r8.length; i++) r8[i] = d[i * 4];
+    atlasGlyphs = Array.from({length: glyphN}, (_, k) => k ? list[1 + Math.floor((k - 1) * (list.length - 1) / (glyphN - 1))] : ' ');
+  } else {
+    const chars = [...cs.chars];
+    const draw = (list) => { cv.width = cw * list.length; cv.height = ch; x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillStyle = '#000'; x.fillRect(0, 0, cv.width, ch); x.fillStyle = '#fff';
+      list.forEach((s, i) => x.fillText(s, i * cw + cw / 2, ch / 2 + fontPx * 0.05)); return x.getImageData(0, 0, cv.width, ch).data; };
+    const d = draw(chars);
+    const cov = chars.map((s, i) => { let t = 0; for(let yy = 0; yy < ch; yy++) for(let xx = 0; xx < cw; xx++) t += d[(yy * cv.width + i * cw + xx) * 4]; return {s, c: t}; });
+    cov.sort((a, b) => a.c - b.c);
+    const maxc = Math.max(1, cov[cov.length - 1].c), N = Math.min(cs.n, cov.length), used = new Set(), ramp = [];
+    for(let k = 0; k < N; k++){ const target = maxc * k / Math.max(1, N - 1); let best = null, bd = 1e18;
+      for(const e of cov){ if(used.has(e.s)) continue; const dd = Math.abs(e.c - target); if(dd < bd){ bd = dd; best = e; } }
+      if(best){ used.add(best.s); ramp.push(best); } }
+    ramp.sort((a, b) => a.c - b.c); ramp[0] = {s:' ', c:0};
+    const fin = draw(ramp.map(e => e.s)); glyphN = ramp.length;
+    aw = cv.width; r8 = new Uint8Array(aw * ch); for(let i = 0; i < r8.length; i++) r8[i] = fin[i * 4];
+    atlasGlyphs = ramp.map(e => e.s);
+  }
+  atlasMask = r8; atlasFontPx = fontPx; atlasSampleW = sampleW;
   if(atlasTex) gl.deleteTexture(atlasTex); atlasTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
   atlasSmooth = false;
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, cv.width, ch, 0, gl.RED, gl.UNSIGNED_BYTE, r8);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, aw, ah, 0, gl.RED, gl.UNSIGNED_BYTE, r8);
   cv.width = 0; cv.height = 0; // Immediately release 2D canvas backing store memory
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -13570,12 +13719,16 @@ function updateCfgLabel(){
 }
 // Options under a switch are shown only while the switch is on (data-on names its setting). Values that another choice
 // sets at the moment are dimmed (see the styles).
+const TITLE_LINES = [['chk-tname', 'titleName'], ['chk-tsub', 'titleSub'], ['chk-tcount', 'titleCount'], ['chk-csec', 'clockSeconds'], ['chk-cdate', 'clockDate']];
+const TITLE_SIZES = [['tsize', 'titleSize'], ['ksize', 'kanjiSize'], ['csize', 'clockSize']];
 function syncPanelGroups(){
   for(const el of panel.querySelectorAll('[data-on]')) el.hidden = !CFG[el.dataset.on];
   panel.classList.toggle('eye-colors', CFG.useEyeTheme);
   panel.classList.toggle('own-colors', CFG.customColorEnabled);
   panel.classList.toggle('by-profile', CFG.perfProfile !== 'custom');
   panel.classList.toggle('no-clicks', !CFG.clickOn);
+  document.getElementById('kanji-opts').hidden = CFG.titleKanji === 'off';
+  document.getElementById('chars-opts').hidden = CFG.charset !== 'own';
 }
 function placeAt(el, pos, stack){
   const [v, h] = pos.split('-');
@@ -13598,7 +13751,7 @@ function updateOled(){
   if(oledOn === !!CFG.oledCare) return;
   oledOn = !!CFG.oledCare;
   document.documentElement.classList.toggle('oled', oledOn);
-  const els = ['c', 'hud', 'clock', 'media'].map(id => document.getElementById(id)).filter(Boolean);
+  const els = ['c', 'hud', 'kj-l', 'kj-r', 'clock', 'media'].map(id => document.getElementById(id)).filter(Boolean);
   clearInterval(oledTimer); oledTimer = 0;
   const apply = () => {
     const a = (Date.now() / 600000) * Math.PI * 2;
@@ -13613,6 +13766,33 @@ function setTitle(el, left, right){
   const a = document.createElement('span'), b = document.createElement('span');
   a.className = 'n'; a.textContent = left; b.className = 'n r'; b.textContent = right;
   el.replaceChildren(a, ' × ', b);
+}
+// Japanese names by title. Kogan has none: it does not appear in the anime
+const KANJI = dict({
+  'SHARINGAN': '写輪眼', 'MANGEKYO': '万華鏡写輪眼', 'ETERNAL MANGEKYO': '永遠の万華鏡写輪眼', 'RINNEGAN': '輪廻眼', 'RINNE-SHARINGAN': '輪廻写輪眼',
+  'BYAKUGAN': '白眼', 'TENSEIGAN': '転生眼', 'JOUGAN': '淨眼', 'KOKUGAN': '黒眼', 'SENRIGAN': '千里眼',
+  'SAGE MODE': '仙人モード', 'SNAKE SAGE': '仙人モード', 'SERPENT EYE': '大蛇丸', 'KURAMA': '九喇嘛', 'SHUKAKU': '守鶴', 'SIX PATHS': '六道仙人モード',
+  'KETSURYUGAN': '血龍眼', 'RANMARU': '蘭丸', 'PROPHECY EYE': '紫苑',
+  'SIX EYES': '六眼', 'KING OF CURSES': '両面宿儺', 'GEASS': 'ギアス', 'SCARLET EYES': '緋の眼', 'KAKUGAN': '赫眼', 'CONTROL DEVIL': '支配の悪魔',
+  'THE ALMIGHTY': '全知全能', 'FOUNDING TITAN': '始祖の巨人', 'HOLLOWFIED': '虚化', 'SOUL KING': '霊王', 'SEGUNDA ETAPA': '刀剣解放第二階層', 'HAKKA NO TOGAME': '白霞罸',
+  'UPPER MOON ONE': '上弦の壱', 'SHADOW MONARCH': '影の君主', 'MYSTIC EYES': '直死の魔眼',
+});
+const hk = document.getElementById('hk'), kjL = document.getElementById('kj-l'), kjR = document.getElementById('kj-r');
+// left: the eye, or the left one of two; right: the other eye ('' without one). Two names stand at the two edges
+function updateKanji(left, right){
+  const root = document.documentElement.classList, own = CFG.ownKanji, a = own || KANJI[left] || '', b = !own && right && KANJI[right] || '', two = !!right;
+  for(const m of KANJI_MODES) root.toggle('kj-' + m, CFG.titleKanji === m);
+  if(a && b) setTitle(hk, a, b); else hk.textContent = a || b;
+  // Room for the whole name: in the height of the screen, and for two eyes in the part below their corners
+  const k = CFG.kanjiSize / 100, tall = (two ? 23 * Math.min(k, 1.1) : Math.min(51 * k, 76));
+  const put = (el, text) => { el.textContent = text; el.style.fontSize = `min(${(two ? 44 : 66) * k}px,${((two ? 3.2 : 5.4) * Math.min(k, 1.3)).toFixed(2)}vw,${(tall / Math.max([...text].length, 1)).toFixed(1)}vh)`; };
+  const each = two && !own, atLeft = CFG.titleKanji === 'left';   // each: a name of its own for both eyes
+  put(kjL, each || atLeft ? a : ''); put(kjR, each ? b : atLeft ? '' : a);
+  const corner = (on, pos) => on && /^bottom-(left|right)$/.test(pos), high = corner(CFG.hud, CFG.hudPos) || corner(CFG.showClock, CFG.clockPos);
+  for(const el of [kjL, kjR]){ el.classList.toggle('two', two); el.classList.toggle('high', high); }
+  kjR.classList.toggle('r', each);
+  document.documentElement.style.setProperty('--ts', CFG.titleSize / 100); document.documentElement.style.setProperty('--ks', k);
+  hud.classList.toggle('no-t', !CFG.titleName); hud.classList.toggle('no-s', !CFG.titleSub); hud.classList.toggle('no-d', !CFG.titleCount);
 }
 function updateHud(){
   updateCfgLabel();
@@ -13632,6 +13812,10 @@ function updateHud(){
     ht.textContent = entry.eye.title;
     hs.textContent = entry.eye.sub;
   }
+  if(CFG.ownTitle) ht.textContent = CFG.ownTitle;
+  if(CFG.ownSub) hs.textContent = CFG.ownSub;
+  hud.classList.toggle('own', !!(CFG.ownTitle || CFG.ownSub));
+  updateKanji(entry.eye.title, right ? right.entry.eye.title : '');
   // Place in the playlist, or in the list of combos while a click changes both eyes
   const paired = pairClickOn(), n = paired ? dualPairs().length : CFG.playlist.length, at = paired ? shownPairIdx() : S.plIdx;
   if(at < 0 || n <= 1 || (!paired && CFG.singleLock)){
@@ -13642,6 +13826,7 @@ function updateHud(){
     hd.textContent = `◆ ${String(at + 1).padStart(2,'0')} / ${String(n).padStart(2,'0')} ◆`;
   }
   hud.classList.toggle('off', !CFG.hud);
+  document.documentElement.style.setProperty('--hud-h', hud.offsetHeight + 'px');
   updateClockVisibility();
   updateMediaVisibility();
 }
@@ -13667,7 +13852,7 @@ function updateHourLabels(){
 function tickClock(){
   if(document.hidden || hostPaused || isDisposed) return;
   const d = new Date();
-  clkT.textContent = fmtClockTime(d.getHours(), d.getMinutes(), d.getSeconds());
+  clkT.textContent = fmtClockTime(d.getHours(), d.getMinutes(), CFG.clockSeconds ? d.getSeconds() : undefined);
   const days = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
   const mons = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
   clkD.textContent = `${days[d.getDay()]} · ${String(d.getDate()).padStart(2,'0')} ${mons[d.getMonth()]}`;
@@ -13682,8 +13867,11 @@ function scheduleClockTick(){
 }
 function updateClockVisibility(){
   clockEl.classList.toggle('off', !CFG.showClock);
+  clockEl.classList.toggle('no-date', !CFG.clockDate);
+  document.documentElement.style.setProperty('--cs', CFG.clockSize / 100);
   if(CFG.showClock){
     tickClock();
+    document.documentElement.style.setProperty('--clock-h', clockEl.offsetHeight + 'px');
     if(!clockInterval) scheduleClockTick();
   } else if(clockInterval){
     clearTimeout(clockInterval); clockInterval = 0;
@@ -13844,14 +14032,16 @@ const ASCII_MIN_MATCH = 0.3;  // below this correlation no glyph fits (smooth gl
 function asciiGrid(){
   if(!gl || gl.isContextLost() || !atlasMask) return null;
   render();
-  const W = Wd, H = Hd, n = cw * ch, G = atlasGlyphs.length, stride = cw * G;
+  // With an own text the place decides the letter: there is one shape per letter, its brightest picture in the atlas
+  const word = wordLetters, W = Wd, H = Hd, n = cw * ch, G = word ? word.length + 1 : atlasGlyphs.length, stride = cw * glyphN;
+  const maskAt = (k, x, y) => word ? atlasMask[((k - 1) * ch + y) * stride + (glyphN - 1) * cw + x] : atlasMask[y * stride + k * cw + x];
   const pix = new Uint8Array(W * H * 4);
   gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, pix);
   // Glyph templates with their mean removed and scaled to unit length (glyph 0 is the space)
   const tpl = new Float32Array(G * n);
   for(let k = 1; k < G; k++){
     let m = 0, ss = 0;
-    for(let y = 0; y < ch; y++) for(let x = 0; x < cw; x++){ const v = atlasMask[y * stride + k * cw + x]; tpl[k * n + y * cw + x] = v; m += v; }
+    for(let y = 0; y < ch; y++) for(let x = 0; x < cw; x++){ const v = maskAt(k, x, y); tpl[k * n + y * cw + x] = v; m += v; }
     m /= n;
     for(let q = 0; q < n; q++){ const v = tpl[k * n + q] - m; tpl[k * n + q] = v; ss += v * v; }
     const inv = ss > 1e-9 ? 1 / Math.sqrt(ss) : 0;
@@ -13877,7 +14067,7 @@ function asciiGrid(){
         for(let q = 0; q < n; q++){ const v = lum[q] - mean; lum[q] = v; ss += v * v; }
         if(ss > 1e-6){
           let bestDot = 0;
-          for(let k = 1; k < G; k++){
+          for(let k = word ? 1 + wordAt(i, j) : 1, end = word ? k + 1 : G; k < end; k++){
             const b = k * n; let d = 0;
             for(let q = 0; q < n; q++) d += lum[q] * tpl[b + q];
             if(d > bestDot){ bestDot = d; best = k; }
@@ -13885,7 +14075,7 @@ function asciiGrid(){
           if(bestDot / Math.sqrt(ss) < ASCII_MIN_MATCH) best = 0;
         }
       }
-      rowChars[i] = atlasGlyphs[best];
+      rowChars[i] = !word ? atlasGlyphs[best] : best ? word[best - 1] : ' ';
       rowColors[i] = null;
       if(best > 0){
         // The glyph's color: the mean of the pixels its shape inks fully (its anti-aliased edge would dim it)
@@ -13895,7 +14085,7 @@ function asciiGrid(){
           for(let y = 0; y < ch; y++){
             const o0 = ((H - 1 - (j * ch + y)) * W + i * cw) * 4;
             for(let x = 0; x < cw; x++){
-              if(atlasMask[y * stride + best * cw + x] < cut) continue;
+              if(maskAt(best, x, y) < cut) continue;
               const o = o0 + x * 4; r += pix[o]; g += pix[o + 1]; bl += pix[o + 2]; c++;
             }
           }
@@ -13988,7 +14178,8 @@ function brightnessText(nc, nr, colors){
       const v = lumOf(c);
       const eq = eqSpan > 0 ? (cdf[v] - cdf[lo]) / eqSpan : 1;
       const lin = linSpan > 0 ? Math.min(1, (v - lo) / linSpan) : 1;
-      out += ramp[1 + Math.round((lin + (eq - lin) * ASCII_TXT_EQ) * (R - 2))];
+      const level = lin + (eq - lin) * ASCII_TXT_EQ;
+      out += wordLetters ? (level < 0.22 ? ' ' : wordLetters[wordAt(i, j)]) : ramp[1 + Math.round(level * (R - 2))];
     }
     lines.push(out.replace(/ +$/, ''));
   }
@@ -14152,7 +14343,7 @@ const BUILTIN_SCENES = dict({
 // Settings a scene saves and restores (in exportConfigObject units). Nothing else is applied from a scene, so a
 // scene from a shared config.json can't clear the playlist, favorites or other scenes.
 const SCENE_KEYS = ['atmosphere', 'behavior', 'charset', 'density', 'glow', 'spinSpeed', 'offsetX', 'offsetY', 'eyeScale',
-  'useEyeTheme', 'theme', 'customColorEnabled', 'customMainColor', 'customHotColor', 'background', 'showHud',
+  'useEyeTheme', 'theme', 'customColorEnabled', 'customMainColor', 'customHotColor', 'background', 'showHud', 'titleName', 'titleSub', 'titleCount', 'titleSize', 'titleKanji', 'kanjiSize', 'ownTitle', 'ownSub', 'ownKanji', 'ownChars', 'clockSeconds', 'clockDate', 'clockSize',
   'dualEye', 'secondEye', 'eyeGap', 'dualClickSplit', 'dualClickPairs', 'jutsuOn', 'jutsuHold', 'jutsuEnabled', 'jutsuOverride', 'jutsuAutoSeconds', 'showClock', 'clockPos', 'hudPos', 'oledCare', 'sleepMode',
   'dayNightMode', 'audioReactive', 'systemStress', 'mangaFilter'];
 function applySceneProfile(name, sc){
@@ -14824,10 +15015,11 @@ if(!isDeterministic && store.cfg){
 // Link to a look: the settings that change what is on screen, as [settings field, URL parameter]. A link names only the
 // ones that differ from the defaults; look=1 makes the page start from the defaults, not from the visitor's settings.
 // Theme and custom colors are handled in lookUrl().
-const LOOK_PARAMS = [['density', 'density'], ['glow', 'glow'], ['spinSpeed', 'spin'], ['showHud', 'hud'], ['hudPos', 'hudpos'],
+const LOOK_PARAMS = [['density', 'density'], ['glow', 'glow'], ['spinSpeed', 'spin'], ['showHud', 'hud'], ['hudPos', 'hudpos'], ['titleName', 'tname'], ['titleSub', 'tsub'], ['titleCount', 'tcount'], ['titleSize', 'tsize'],
+  ['titleKanji', 'kanji'], ['kanjiSize', 'ksize'],
   ['background', 'bg'], ['offsetX', 'offx'], ['offsetY', 'offy'], ['eyeScale', 'escale'], ['dualEye', 'dual'], ['secondEye', 'second'],
   ['eyeGap', 'gap'], ['atmosphere', 'atmo'], ['behavior', 'behavior'], ['charset', 'charset'], ['mangaFilter', 'manga'],
-  ['showClock', 'clock'], ['clockPos', 'clockpos'], ['clock12h', 'clock12'], ['jutsuOverride', 'jtype'],
+  ['showClock', 'clock'], ['clockPos', 'clockpos'], ['clock12h', 'clock12'], ['clockSeconds', 'clocksec'], ['clockDate', 'clockdate'], ['clockSize', 'clocksize'], ['jutsuOverride', 'jtype'],
   ['jutsuAutoSeconds', 'jauto']];
 const URL_LOOK = toBool(qs.get('look'), false);
 function lookUrl(){
@@ -14841,8 +15033,9 @@ function lookUrl(){
     if(v !== DEFAULT_CONFIG[field]) p.set(name, typeof v === 'boolean' ? (v ? '1' : '0') : v);
   }
   if(!cfg.dualEye){ p.delete('second'); p.delete('gap'); }
-  if(!cfg.showHud) p.delete('hudpos');
-  if(!cfg.showClock){ p.delete('clockpos'); p.delete('clock12'); }
+  if(!cfg.showHud) for(const name of ['hudpos', 'tname', 'tsub', 'tcount', 'tsize']) p.delete(name);
+  if(cfg.titleKanji === 'off') p.delete('ksize');
+  if(!cfg.showClock) for(const name of ['clockpos', 'clock12', 'clocksec', 'clockdate', 'clocksize']) p.delete(name);
   // A page opened from a file or a local server has no address others can open: link to the published one
   const local = !/^https?:$/.test(location.protocol) || /(^|\.)localhost$|^127\.|^\[::1\]/.test(location.hostname);
   const base = local ? document.querySelector('link[rel="canonical"]').href : location.origin + location.pathname;
@@ -14868,6 +15061,8 @@ const URL_OVERRIDES = (() => {
   if(qs.has('auto')) q.autoEvolve = qb('auto');
   if(qs.has('hud')) q.showHud = toBool(qs.get('hud'), true);
   if(qs.has('hudpos')) q.hudPos = qs.get('hudpos');
+  for(const [field, name] of [['titleKanji', 'kanji'], ['titleSize', 'tsize'], ['kanjiSize', 'ksize'], ['clockSize', 'clocksize']]) if(qs.has(name)) q[field] = qs.get(name);
+  for(const [field, name] of [['titleName', 'tname'], ['titleSub', 'tsub'], ['titleCount', 'tcount'], ['clockSeconds', 'clocksec'], ['clockDate', 'clockdate']]) if(qs.has(name)) q[field] = toBool(qs.get(name), true);
   if(qs.has('bg')) q.background = toBool(qs.get('bg'), true);
   if(qs.has('dual')) q.dualEye = qb('dual');
   if(qs.has('second')) q.secondEye = qs.get('second');
@@ -15313,6 +15508,10 @@ function renderPanel(){
   document.getElementById('chk-auto').checked = CFG.auto;
   document.getElementById('chk-hud').checked = CFG.hud;
   document.getElementById('sel-hudpos').value = CFG.hudPos;
+  document.getElementById('sel-kanji').value = CFG.titleKanji;
+  for(const [id, key] of TITLE_LINES) document.getElementById(id).checked = CFG[key];
+  for(const [id, key] of OWN_TEXTS){ const el = document.getElementById(id); if(el !== document.activeElement) el.value = CFG[key]; }
+  for(const [id, key] of TITLE_SIZES){ document.getElementById('rng-' + id).value = CFG[key]; document.getElementById('v-' + id).textContent = CFG[key] + '%'; }
   document.getElementById('rng-cfgop').value = CFG.cfgOpacity; document.getElementById('v-cfgop').textContent = CFG.cfgOpacity + '%';
   document.getElementById('sel-clockpos').value = CFG.clockPos;
   document.getElementById('chk-oled').checked = CFG.oledCare;
@@ -15342,6 +15541,7 @@ function renderPanel(){
   if(![...autoSel.options].some(o => +o.value === CFG.jutsuAuto)) autoSel.add(new Option(`Every ${CFG.jutsuAuto} seconds`, String(CFG.jutsuAuto)));
   autoSel.value = String(CFG.jutsuAuto);
   document.getElementById('chk-manga').checked = CFG.mangaFilter;
+  document.getElementById('chk-glitch').checked = CFG.glitchOn;
   document.getElementById('chk-audio').checked = CFG.audioReactive;
   document.getElementById('rng-asens').value = CFG.audioSens; document.getElementById('v-asens').textContent = CFG.audioSens + '%';
   document.getElementById('chk-clock').checked = CFG.showClock;
@@ -15627,12 +15827,16 @@ function setupUI(){
   document.getElementById('chk-auto').onchange = (e) => { CFG.auto = e.target.checked; saveLocal(); };
   document.getElementById('chk-hud').onchange = (e) => { CFG.hud = e.target.checked; updateHud(); saveLocal(); };
   document.getElementById('sel-hudpos').onchange = (e) => { CFG.hudPos = e.target.value; updateHud(); saveLocal(); };
+  document.getElementById('sel-kanji').onchange = (e) => { CFG.titleKanji = e.target.value; updateHud(); syncPanelGroups(); saveLocal(); };
+  for(const [id, key, max] of OWN_TEXTS) document.getElementById(id).oninput = (e) => { CFG[key] = cleanText(e.target.value, max); updateHud(); saveLocal(); };
+  for(const [id, key] of TITLE_LINES) document.getElementById(id).onchange = (e) => { CFG[key] = e.target.checked; updateHud(); saveLocal(); };
+  for(const [id, key] of TITLE_SIZES) document.getElementById('rng-' + id).oninput = (e) => { CFG[key] = clamp(+e.target.value || 100, 50, +e.target.max); document.getElementById('v-' + id).textContent = CFG[key] + '%'; updateHud(); saveLocal(); };
   document.getElementById('sel-clockpos').onchange = (e) => { CFG.clockPos = e.target.value; updateHud(); saveLocal(); };
   document.getElementById('rng-cfgop').oninput = (e) => { CFG.cfgOpacity = clamp(+e.target.value | 0, 0, 100); document.getElementById('v-cfgop').textContent = CFG.cfgOpacity + '%'; updateHud(); saveLocal(); };
   document.getElementById('chk-oled').onchange = (e) => { CFG.oledCare = e.target.checked; updateOled(); saveLocal(); };
   document.getElementById('chk-jutsu-on').onchange = (e) => { CFG.jutsuOn = e.target.checked; if(!CFG.jutsuOn) stopJutsu(); else schedulePrewarm(0.2); syncPanelGroups(); saveLocal(); };
   document.getElementById('chk-bg').onchange = (e) => { CFG.bg = e.target.checked; saveLocal(); };
-  document.getElementById('sel-charset').onchange = (e) => { CFG.charset = e.target.value; resize(); saveLocal(); toast('CHARSET: ' + CFG.charset.toUpperCase()); };
+  document.getElementById('sel-charset').onchange = (e) => { CFG.charset = e.target.value; resize(); syncPanelGroups(); saveLocal(); toast('CHARSET: ' + CFG.charset.toUpperCase()); };
   document.getElementById('chk-dual').onchange = (e) => { CFG.dualEye = e.target.checked; syncPanelGroups(); updateHud(); if(CFG.dualEye && CFG.secondEye !== 'mirror') getEyeProgram(findEye(CFG.secondEye).shader, false); saveLocal(); };
   document.getElementById('sel-second').onchange = (e) => { CFG.secondEye = e.target.value; if(CFG.secondEye !== 'mirror'){ CFG.dualEye = true; getEyeProgram(findEye(CFG.secondEye).shader, false); } updateHud(); renderPanel(); saveLocal(); };
   document.querySelectorAll('#dual-presets button').forEach(b => {
@@ -15667,6 +15871,7 @@ function setupUI(){
   document.getElementById('sel-jutsu-auto').onchange = (e) => { CFG.jutsuAuto = +e.target.value; S.castT = 0; if(CFG.jutsuAuto) schedulePrewarm(0.2); saveLocal(); };
   document.getElementById('btn-cast-jutsu').onclick = () => castJutsu(true); // casts once, like J
   document.getElementById('chk-manga').onchange = (e) => { CFG.mangaFilter = e.target.checked; saveLocal(); };
+  document.getElementById('chk-glitch').onchange = (e) => { CFG.glitchOn = e.target.checked; saveLocal(); };
   document.getElementById('chk-audio').onchange = (e) => {
     CFG.audioReactive = e.target.checked;
     if(CFG.audioReactive) reopenNote('audio'); else stopBrowserMic();
@@ -15675,7 +15880,7 @@ function setupUI(){
   };
   document.getElementById('rng-asens').oninput = (e) => { CFG.audioSens = clamp(+e.target.value || 100, 25, 200); document.getElementById('v-asens').textContent = CFG.audioSens + '%'; saveLocal(); };
   document.getElementById('btn-mic').onclick = () => enableBrowserMic();
-  document.getElementById('chk-clock').onchange = (e) => { CFG.showClock = e.target.checked; updateClockVisibility(); updatePositions(); saveLocal(); };
+  document.getElementById('chk-clock').onchange = (e) => { CFG.showClock = e.target.checked; updateHud(); saveLocal(); };
   document.getElementById('chk-clock12').onchange = (e) => { CFG.clock12h = e.target.checked; tickClock(); updateHourLabels(); saveLocal(); };
   document.getElementById('chk-media').onchange = (e) => { CFG.showMedia = e.target.checked; updateMediaVisibility(); saveLocal(); };
   document.getElementById('chk-mediatheme').onchange = (e) => { CFG.mediaTheme = e.target.checked; updateHud(); saveLocal(); };
@@ -16010,7 +16215,7 @@ addEventListener('keydown', (e) => {
   else if(k === 'j'){ castJutsu(true); }
   else if(k === 'p' && !isApp){ capture4K(true); }
   else if(k === 't'){ CFG.theme = (CFG.theme + 1) % THEMES.length; CFG.useEyeTheme = false; updateHud(); saveLocal(); toast('THEME: ' + THEMES[CFG.theme].name.toUpperCase()); }
-  else if(k === 'g'){ S.glitchUntil = S.t + 1.9; S.glitchPeak = 1; S.spinBoost = 8.5; }
+  else if(k === 'g'){ if(CFG.glitchOn){ S.glitchUntil = S.t + 1.9; S.glitchPeak = 1; S.spinBoost = 8.5; } else toast('GLITCH EFFECT IS OFF'); }
   else if(k === 'h'){ CFG.hud = !CFG.hud; updateHud(); saveLocal(); }
   else if(k === 'r' && !isApp){ loadExternalConfig(true); }
   else if(k === 'f' && !HOST_KIND){ toggleFullscreen(); }
@@ -16280,7 +16485,7 @@ function update(dt){
   tickPrewarm(dt);
   pushRgbSync(false);
 }
-function glitchLevel(){ const rem = S.glitchUntil - S.t; return rem > 0 ? S.glitchPeak * Math.min(1, rem / 0.5) : 0; }
+function glitchLevel(){ const rem = S.glitchUntil - S.t; return CFG.glitchOn && rem > 0 ? S.glitchPeak * Math.min(1, rem / 0.5) : 0; }
 
 /* ---------------- Render (one eye, or two different eyes in dual-eye mode) ---------------- */
 const shockBuf = new Float32Array(16);
@@ -16382,6 +16587,7 @@ const irisY = (st, cy, sc) => cy - 1.08 * Math.sin(st.pitch) * sc;
 
 function render(){
   if(gl.isContextLost()) return;
+  if(ownWord() !== atlasWord){ const was = [cw, ch].join(); buildAtlas(); if([cw, ch].join() !== was) resize(Wd, Hd, dpr, true); }
   fitCanvas();
   const T = S.t % 16384; // float32 keeps 2 ms steps at 16384 s; a shorter period made a visible jump every 33 min
   const shake = reduceMotion() ? S.shake * 0.25 : S.shake;
@@ -16422,7 +16628,7 @@ function render(){
     }
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, doMorph ? sceneTexA : sceneTexB); gl.uniform1i(v.uSceneA, 2);
     gl.uniform2f(v.uRes, Wd, Hd); gl.uniform2f(v.uPix, Wd / canvas.width, Hd / canvas.height); gl.uniform2f(v.uCell, cw, ch); gl.uniform2f(v.uGrid, cols, rows);
-    gl.uniform1f(v.uN, glyphN); gl.uniform1f(v.uTime, T); gl.uniform1f(v.uGlitch, g);
+    gl.uniform1f(v.uN, glyphN); gl.uniform2f(v.uWord, wordLetters ? wordLetters.length : 1, wordStep()); gl.uniform1f(v.uTime, T); gl.uniform1f(v.uGlitch, g);
     gl.uniform1f(v.uGlow, CFG.glow + S.audioBass * 0.45);
     gl.uniform2f(v.uSplit, dual ? PAIR.splitCol : cols, dual ? PAIR.splitRow : rows);
     gl.uniform2f(v.uMorph, passMix[0], passMix[1]);
@@ -16798,7 +17004,7 @@ const LIVELY_SECOND_EYES = [
   'snake-sage','orochimaru','kurama','six-paths','ranmaru','shion','kogan','kurapika','almighty','eren-founding',
   'ichigo-hollow','soul-king','ulquiorra','rukia-bankai','shukaku','kokushibo','jinwoo','shiki'
 ];
-const LIVELY_CHARSETS = ['ascii', 'katakana', 'braille', 'binary'];
+const LIVELY_CHARSETS = ['ascii', 'katakana', 'braille', 'binary', 'seals', 'hiragana', 'runes', 'blocks', 'dots', 'own'];
 const LIVELY_BEHAVIORS = ['normal', 'itachi', 'predator', 'hypnotic'];
 const LIVELY_POSITIONS = ['top-center', 'top-left', 'top-right', 'bottom-center', 'bottom-left', 'bottom-right'];
 const LIVELY_ATMOS = ['rain', 'amegakure', 'bloodmoon', 'embers', 'none'];
@@ -16973,7 +17179,7 @@ function applyProp(name, val){
       case 'eyeGap': CFG.eyeGap = Math.round(safeNum(val, 48, 25, 75)); break;
       case 'dualClickSplit': CFG.dualClickSplit = toBool(val, false); schedulePrewarm(0.2); break;
       case 'dualClickPairs': CFG.dualClickPairs = toBool(val, false); schedulePrewarm(0.2); break;
-      case 'charset': CFG.charset = LIVELY_CHARSETS[val | 0] || 'ascii'; resize(); break;
+      case 'charset': CFG.charset = LIVELY_CHARSETS[val | 0] || 'ascii'; resize(); syncPanelGroups(); break;
       case 'jutsuHold': CFG.jutsuHold = toBool(val, true); if(CFG.jutsuHold) schedulePrewarm(0.2); break;
       case 'jutsuEnabled': CFG.jutsuEnabled = toBool(val, false); if(!CFG.jutsuEnabled) stopJutsu(); break;
       case 'jutsuOverride': CFG.jutsuOverride = LIVELY_JUTSU_OVERRIDES[val | 0] || 0; break;
@@ -16981,6 +17187,12 @@ function applyProp(name, val){
       case 'audioReactive': CFG.audioReactive = toBool(val, false); if(!CFG.audioReactive) stopBrowserMic(); break;
       case 'audioSens': CFG.audioSens = Math.round(safeNum(val, 100, 25, 200)); break;
       case 'mangaFilter': CFG.mangaFilter = toBool(val, false); break;
+      case 'glitchOn': CFG.glitchOn = toBool(val, true); break;
+      case 'titleKanji': CFG.titleKanji = KANJI_MODES[val | 0] || 'off'; syncPanelGroups(); break;
+      case 'titleName': case 'titleSub': case 'titleCount': case 'clockSeconds': case 'clockDate': CFG[name] = toBool(val, true); break;
+      case 'clockSize': CFG.clockSize = Math.round(safeNum(val, 100, 50, 400)); break;
+      case 'ownTitle': case 'ownSub': case 'ownKanji': case 'ownChars': CFG[name] = cleanText(val, OWN_TEXTS.find(t => t[1] === name)[2]); break;
+      case 'titleSize': case 'kanjiSize': CFG[name] = Math.round(safeNum(val, 100, 50, 180)); break;
       case 'showClock': CFG.showClock = toBool(val, false); updateClockVisibility(); updatePositions(); break;
       case 'clockPos': CFG.clockPos = LIVELY_POSITIONS[val | 0] || 'bottom-center'; updatePositions(); break;
       case 'hudPos': CFG.hudPos = LIVELY_POSITIONS[val | 0] || 'top-center'; updatePositions(); break;
@@ -17080,6 +17292,8 @@ window.DOJUTSU = {
       rgbSent: rgbSentCount,
       hasAudioCtx: !!actx,
       hostFpsCap,
+      written: atlasWord, cell: [cw, ch],
+      glitch: +glitchLevel().toFixed(3),
       perf: {scale: +viewScale().toFixed(2), size: [canvas.width, canvas.height], calm, battery: battery === undefined ? 'not asked' : battery ? (onBattery() ? 'in use' : 'plugged in') : 'not reported', gpuMs: GPU.ms},
       configLoading: configLoadKind !== null,
       hasMic: !!(micStream || micSrcNode || micAnalyser),
@@ -17130,6 +17344,13 @@ if(CFG.freeze !== null){
   if(!document.hidden && !hostPaused) startLoop();
 }
 })();
+</script>
+<script>
+// Old browsers stop at the first line of the script above that they do not know and would only show a black page
+if(!window.DOJUTSU && !document.getElementById('err').style.display){
+  document.getElementById('err').textContent = 'This page needs a newer browser. On Android, update "Android System WebView" and Chrome.';
+  document.getElementById('err').style.display = 'flex';
+}
 </script>
 </body>
 </html>

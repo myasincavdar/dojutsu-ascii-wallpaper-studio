@@ -1,12 +1,13 @@
+# Twice a year: 1 January and 1 July. Security updates do not wait for this.
 version: 2
 updates:
   # Keep the GitHub Actions used by CI and release packaging up to date
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
+      interval: semiannually
   # Keep the hash-pinned CI Python packages (requirements-ci.txt) up to date
   - package-ecosystem: pip
     directory: /
     schedule:
-      interval: monthly
+      interval: semiannually

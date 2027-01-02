@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.14"
       - name: Install verification dependency (exact version, hash-checked)
         run: python -m pip install --require-hashes -r requirements-ci.txt
       - name: Build packages
@@ -52,7 +52,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.14"
       - name: Install test dependencies (exact versions, hash-checked)
         run: python -m pip install --require-hashes -r requirements-test.txt
       - name: Use the runner's Chrome, or install Playwright's Chromium
@@ -89,7 +89,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.14"
       - name: Install test dependencies (exact versions, hash-checked)
         run: python -m pip install --require-hashes -r requirements-test.txt
       - name: Install the browsers
