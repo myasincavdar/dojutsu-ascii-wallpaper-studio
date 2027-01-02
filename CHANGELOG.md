@@ -1,5 +1,13 @@
 # Changelog
 
+## v11.11
+
+### Fixed
+
+- Shisui: a thin red square showed in the middle of the black star, along the joints of its parts.
+- Izuna, Obito / Kakashi and Madara's Eternal Mangekyo: a faint red line showed between the arms and the black rim.
+- Sasuke's Rinnegan, Urashiki's blue Rinnegan and the Rinne Sharingan: a light line showed between a ring and the tails of the tomoe on it.
+
 ## v11.10
 
 ### New download

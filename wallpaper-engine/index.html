@@ -922,7 +922,7 @@ vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
     float ts = clamp((q.x - 0.22) / 0.72, 0.0, 1.0);
     float yc = -0.045 * (1.0 - ts);
     float hw = 0.26 * (1.0 - 0.50 * ts);
-    float spoke = ss(hw + 0.018, hw - 0.018, abs(q.y - yc)) * ss(0.18, 0.23, q.x) * ss(0.96, 0.92, q.x);
+    float spoke = ss(hw + 0.018, hw - 0.018, abs(q.y - yc)) * ss(0.18, 0.23, q.x);   // ends under the black rim
     float da = wrapAngle(a - phi);
     float uh = clamp((da - 0.04) / 1.58, 0.0, 1.0);
     float rHook = 0.715 - 0.065 * pow(uh, 1.35);
@@ -970,7 +970,7 @@ vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
   float barMask = 0.0;
   for(int i = 0; i < 3; i++){
     vec2 q = rot2(iq, -(rot + PI * 0.5 + float(i) * (TAU / 3.0)));
-    barMask = max(barMask, ss(0.185, 0.155, abs(q.y)) * ss(-0.05, 0.05, q.x) * ss(0.96, 0.91, q.x));
+    barMask = max(barMask, ss(0.185, 0.155, abs(q.y)) * ss(-0.05, 0.05, q.x));   // ends under the black rim
   }
   float pattern = clamp(max(max(barMask, ss(0.655, 0.625, ri)), ss(0.91, 0.945, ri)) * ss(0.140, 0.170, ri), 0.0, 1.0);
   c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
@@ -993,7 +993,7 @@ vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
     float dA = dot(q, vec2(-0.7721, 0.6355)) - 0.4917;
     float dB = dot(q, vec2(0.9998, -0.0221)) - 0.0979;
     float dC = dot(q, vec2(-0.5536, 0.8328)) - 0.3940;
-    dStar = min(dStar, max(max(dA, dB), -dC));
+    dStar = min(dStar, max(max(dA, dB), -dC - 0.05));   // reaches under the square, so no red shows along its sides
     dSq = max(dSq, dC);
   }
   float dBlack = min(min(dStar, dSq), 0.935 - ri);
@@ -1090,7 +1090,7 @@ vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
     lobes = max(lobes, ss(0.245, 0.210, d));
     holes = max(holes, ss(0.155, 0.125, d));
     vec2 qb = rot2(iq, -(rot + PI / 6.0 + float(i) * (TAU / 3.0)));
-    bars = max(bars, ss(0.180, 0.148, abs(qb.y)) * ss(0.66, 0.70, qb.x) * ss(0.97, 0.93, qb.x));
+    bars = max(bars, ss(0.180, 0.148, abs(qb.y)) * ss(0.66, 0.70, qb.x));   // ends under the black rim
   }
   float pattern = clamp(max(max(lobes, bars), max(linkRing, max(pupil, outerRim))) * (1.0 - holes), 0.0, 1.0);
   c += mix(uMain, uHot, 0.12) * 0.18 * clamp(pattern * (1.0 - pattern) * 4.0, 0.0, 1.0);
@@ -1129,7 +1129,7 @@ vec3 evalIris(vec2 iq, float ri, float phi, vec3 n){
     }
   }
   #endif
-  float darkMask = clamp(max(max(ripples, pupil), tm), 0.0, 1.0);
+  float darkMask = clamp(max(pupil, ripples + tm), 0.0, 1.0);   // added up: no light line between a ring and a tail on it
   c += uHot * 0.24 * clamp(darkMask * (1.0 - darkMask) * 4.0, 0.0, 1.0);
   c = mix(c, vec3(0.0), darkMask);
   c += uHot * 0.45 * ringf(ri, 0.17, 0.025) * (1.0 - pupil);
