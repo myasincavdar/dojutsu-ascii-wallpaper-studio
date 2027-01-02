@@ -43,7 +43,12 @@ jobs:
         run: lively-rename-fix\build.bat
 
   browser-tests:
-    # The full suite in headless Chrome. GitHub runners have no GPU, so ANGLE uses WARP (Windows software rendering).
+    # The tests in headless Chrome, in groups on machines of their own (RUNTIME_PARTS in verify_all.py; "verify" runs the
+    # other checks). GitHub runners have no GPU, so ANGLE uses WARP (Windows software rendering).
+    strategy:
+      fail-fast: false
+      matrix:
+        parts: ["jutsu", "page,hosts,eyes", "settings,phone", "studio,speed"]
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -61,12 +66,14 @@ jobs:
           if (-not (Test-Path "C:\Program Files\Google\Chrome\Application\chrome.exe")) { python -m playwright install chromium }
       - name: Build packages
         run: python scripts/build.py
-      - name: Full test suite
+      - name: Test the page in Chrome
         env:
           DOJUTSU_ANGLE: d3d11-warp
           DOJUTSU_TEST_SLOWDOWN: "4"   # the runners render WebGL in software
           DOJUTSU_TEST_SCALE: "0.5"    # a quarter of the pixels, so page loads and transitions are not held up
-        run: python scripts/verify_all.py
+          PARTS: ${{ matrix.parts }}
+        shell: bash
+        run: python scripts/verify_all.py --parts "$PARTS"
 
   other-systems:
     # Every eye and jutsu, and the phone layout, on Linux (Firefox, Chromium) and macOS (WebKit, the engine of Safari)

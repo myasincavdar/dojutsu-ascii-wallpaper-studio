@@ -34,8 +34,9 @@ Windows and Google Chrome (or Playwright's Chromium: `python -m playwright insta
 ```bash
 pip install -r requirements-test.txt
 python scripts/build.py                     # regenerate every generated file and the 3 ZIPs
-python scripts/verify_all.py                # full suite: static checks + real Chrome (WebGL2) runtime tests
-python scripts/verify_all.py --static-only  # quick checks without a browser (what CI runs)
+python scripts/verify_all.py                # full suite: static checks + real Chrome (WebGL2) runtime tests, 4 groups at once
+python scripts/verify_all.py --parts studio,phone   # only parts of the tests in Chrome (--help lists them)
+python scripts/verify_all.py --static-only  # quick checks without a browser
 python scripts/verify_all.py --engines firefox,webkit   # every eye and jutsu in other browsers, on any system
 ```
 

@@ -749,7 +749,10 @@ def run_security_checks() -> list[str]:
                 assert zf.read(arc) == (ROOT / src).read_bytes(), f"{rgb_zip.name}: {arc} is out of date"
     reqs = (ROOT / "requirements-ci.txt").read_text(encoding="utf-8")
     assert re.search(r"^pillow==\d", reqs, re.M) and "--hash=sha256:" in reqs
-    notes.append("SECURITY OK (CI): actions pinned to SHAs | no persisted token | hash-checked pip | release checksums + provenance")
+    groups = re.search(r"parts: (\[.*\])", (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    assert groups and sorted(",".join(json.loads(groups.group(1))).split(",")) == sorted(RUNTIME_PARTS) == sorted(",".join(SIDE_BY_SIDE + ALONE).split(",")), \
+        "ci.yml and verify_all.py must run every one of RUNTIME_PARTS exactly once"
+    notes.append("SECURITY OK (CI): actions pinned to SHAs | no persisted token | hash-checked pip | release checksums + provenance | every part of the tests runs")
     return notes
 
 
@@ -2149,12 +2152,21 @@ def check_host_pickers(browser, url: str) -> str:
     return f"STUDIO LISTS IN HOSTS OK: drawn by the page ({', '.join(done)} lists and color fields), drag, rail, color picker, sliders, keys; a browser keeps its own"
 
 
-def run_runtime_checks() -> list[str]:
+# The checks of the page in Chrome in parts that don't need each other: each one opens its own pages
+RUNTIME_PARTS = ("page", "hosts", "settings", "jutsu", "studio", "eyes", "phone", "speed")
+# What runs side by side on a computer with enough processors. "jutsu" compiles shaders on several processors the whole
+# time, "settings" and "studio" mostly wait. "speed" judges frame rates, so it runs when nothing else does.
+SIDE_BY_SIDE = ("jutsu", "page,hosts,eyes", "settings,phone", "studio")
+ALONE = ("speed",)
+
+
+def run_runtime_checks(parts: tuple[str, ...] = RUNTIME_PARTS) -> list[str]:
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
     notes: list[str] = []
     httpd, port = start_http_server(ROOT)
     base_url = f"http://127.0.0.1:{port}"
+    studio_url = f"{base_url}/dojutsu-studio/index.html"
     rgb_url, rgb_state, rgb_led_frames, rgb_frames_lock, rgb_cleanup = start_mock_openrgb_and_bridge()
     chrome_path = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 
@@ -2233,41 +2245,42 @@ def run_runtime_checks() -> list[str]:
                     wave: e.shock[3] ? [(e.eye[0] + e.shock[0] * e.scale) * k, (e.eye[1] - e.shock[1] * e.scale) * k] : null})); }; }""")
                 return c, p
 
-            # ---- Test A: Cold Load & Click Latency ----
-            ctx = browser.new_context(viewport={"width": 1280, "height": 720})
-            page = ctx.new_page()
-            errors: list[str] = []
-            page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
-            page.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+            if "page" in parts:
+                # ---- Test A: Cold Load & Click Latency ----
+                ctx = browser.new_context(viewport={"width": 1280, "height": 720})
+                page = ctx.new_page()
+                errors: list[str] = []
+                page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+                page.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
 
-            t0 = time.perf_counter()
-            page.goto(f"{base_url}/dojutsu-studio/index.html", wait_until="domcontentloaded")
-            page.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            # Wait for at least 1 rendered frame
-            page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
-            cold_ms = (time.perf_counter() - t0) * 1000.0
-            assert cold_ms < 2000.0 * SLOW, f"Cold load too slow: {cold_ms:.1f}ms"
+                t0 = time.perf_counter()
+                page.goto(f"{base_url}/dojutsu-studio/index.html", wait_until="domcontentloaded")
+                page.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                # Wait for at least 1 rendered frame
+                page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+                cold_ms = (time.perf_counter() - t0) * 1000.0
+                assert cold_ms < 2000.0 * SLOW, f"Cold load too slow: {cold_ms:.1f}ms"
 
-            # Check initial loop running
-            stats0 = page.evaluate("() => window.DOJUTSU._stats()")
-            assert stats0["running"] is True, f"Expected loop running=True, got {stats0}"
+                # Check initial loop running
+                stats0 = page.evaluate("() => window.DOJUTSU._stats()")
+                assert stats0["running"] is True, f"Expected loop running=True, got {stats0}"
 
-            # Measure 6 clicks (allowing brief 250ms spacing for background prewarm)
-            click_times: list[float] = []
-            for _ in range(6):
-                page.wait_for_timeout(180 * SLOW)
-                tc = time.perf_counter()
-                page.evaluate("() => window.DOJUTSU.click(640, 360)")
-                page.evaluate("() => new Promise(r => requestAnimationFrame(r))")
-                click_times.append((time.perf_counter() - tc) * 1000.0)
-            avg_click = sum(click_times) / len(click_times)
-            max_click = max(click_times)
-            # Pre-warm only what the next input can show (it used to compile every eye at every start: ~15 CPU-s)
-            page.wait_for_timeout(1500 * SLOW)
-            warm_count = page.evaluate("() => window.DOJUTSU._stats().cachedShaders")
-            assert warm_count <= 14, f"Background pre-warm compiled {warm_count} eye programs (expected only the reachable ones)"
-            # Random click order: the eye picked (and pre-warmed) in advance is the one the click shows
-            rnd_ok = page.evaluate("""async () => {
+                # Measure 6 clicks (allowing brief 250ms spacing for background prewarm)
+                click_times: list[float] = []
+                for _ in range(6):
+                    page.wait_for_timeout(180 * SLOW)
+                    tc = time.perf_counter()
+                    page.evaluate("() => window.DOJUTSU.click(640, 360)")
+                    page.evaluate("() => new Promise(r => requestAnimationFrame(r))")
+                    click_times.append((time.perf_counter() - tc) * 1000.0)
+                avg_click = sum(click_times) / len(click_times)
+                max_click = max(click_times)
+                # Pre-warm only what the next input can show (it used to compile every eye at every start: ~15 CPU-s)
+                page.wait_for_timeout(1500 * SLOW)
+                warm_count = page.evaluate("() => window.DOJUTSU._stats().cachedShaders")
+                assert warm_count <= 14, f"Background pre-warm compiled {warm_count} eye programs (expected only the reachable ones)"
+                # Random click order: the eye picked (and pre-warmed) in advance is the one the click shows
+                rnd_ok = page.evaluate("""async () => {
               const D = window.DOJUTSU;
               D.applyConfig({ clickMode: 'random' });
               D.setEye(D.cfg.playlist[5].eye.id, true);
@@ -2278,13 +2291,13 @@ def run_runtime_checks() -> list[str]:
               D.applyConfig({ clickMode: 'sequence' });
               return ok;
             }""")
-            assert rnd_ok, "Random click did not use the pre-picked, pre-warmed eye"
-            notes.append(f"PERF OK: cold load {cold_ms:.0f}ms | 6 clicks avg {avg_click:.1f}ms (max {max_click:.1f}ms) | {warm_count} programs pre-warmed (reachable eyes only)")
+                assert rnd_ok, "Random click did not use the pre-picked, pre-warmed eye"
+                notes.append(f"PERF OK: cold load {cold_ms:.0f}ms | 6 clicks avg {avg_click:.1f}ms (max {max_click:.1f}ms) | {warm_count} programs pre-warmed (reachable eyes only)")
 
-            # ---- Test B: Every Eye Compiles & Renders ----
-            all_ids = page.evaluate("() => window.DOJUTSU.eyes.map(e => e.id)")
-            assert len(all_ids) == EXPECTED_EYES
-            compiled_ok = page.evaluate("""() => {
+                # ---- Test B: Every Eye Compiles & Renders ----
+                all_ids = page.evaluate("() => window.DOJUTSU.eyes.map(e => e.id)")
+                assert len(all_ids) == EXPECTED_EYES
+                compiled_ok = page.evaluate("""() => {
               let ok = 0;
               for (const e of window.DOJUTSU.eyes) {
                 window.DOJUTSU.setEye(e.id, true);
@@ -2293,17 +2306,17 @@ def run_runtime_checks() -> list[str]:
               }
               return ok;
             }""")
-            assert compiled_ok == EXPECTED_EYES
-            # Verify final rendered eye has non-black pixels
-            shot_bytes = page.screenshot(type="png")
-            with Image.open(io.BytesIO(shot_bytes)) as im:
-                extrema = im.convert("RGB").getextrema()
-                assert any(hi > 20 for (_, hi) in extrema), f"Rendered canvas appears completely black: {extrema}"
-            notes.append(f"RENDER OK: {EXPECTED_EYES}/{EXPECTED_EYES} eyes compiled & rendered cleanly (non-black verified)")
+                assert compiled_ok == EXPECTED_EYES
+                # Verify final rendered eye has non-black pixels
+                shot_bytes = page.screenshot(type="png")
+                with Image.open(io.BytesIO(shot_bytes)) as im:
+                    extrema = im.convert("RGB").getextrema()
+                    assert any(hi > 20 for (_, hi) in extrema), f"Rendered canvas appears completely black: {extrema}"
+                notes.append(f"RENDER OK: {EXPECTED_EYES}/{EXPECTED_EYES} eyes compiled & rendered cleanly (non-black verified)")
 
-            # ---- Test C: corrupt input, caches and edge cases ----
-            # 1. Corrupt config resilience
-            res_cfg = page.evaluate("""() => {
+                # ---- Test C: corrupt input, caches and edge cases ----
+                # 1. Corrupt config resilience
+                res_cfg = page.evaluate("""() => {
               window.DOJUTSU.applyConfig({
                 density: NaN, fps: -5, glow: 'abc', spinSpeed: Infinity,
                 offsetX: 999, offsetY: -999, eyeScale: 5, eyeGap: 999,
@@ -2321,16 +2334,16 @@ def run_runtime_checks() -> list[str]:
                 rPlIdx: s.rPlIdx, nans
               };
             }""")
-            assert res_cfg["nans"] == [], f"NaN leaked into CFG: {res_cfg['nans']}"
-            assert res_cfg["density"] == 12 and res_cfg["fps"] == 10
-            assert res_cfg["offsetX"] == 40 and res_cfg["offsetY"] == -40
-            assert res_cfg["eyeScale"] == 50 and res_cfg["eyeGap"] == 75
-            assert res_cfg["dayStartHour"] == 7 and res_cfg["nightStartHour"] == 23
-            assert res_cfg["sleepSeconds"] == 15 and res_cfg["jutsuOverride"] == 0
-            assert res_cfg["plLen"] == 1 and res_cfg["rPlIdx"] == 0
+                assert res_cfg["nans"] == [], f"NaN leaked into CFG: {res_cfg['nans']}"
+                assert res_cfg["density"] == 12 and res_cfg["fps"] == 10
+                assert res_cfg["offsetX"] == 40 and res_cfg["offsetY"] == -40
+                assert res_cfg["eyeScale"] == 50 and res_cfg["eyeGap"] == 75
+                assert res_cfg["dayStartHour"] == 7 and res_cfg["nightStartHour"] == 23
+                assert res_cfg["sleepSeconds"] == 15 and res_cfg["jutsuOverride"] == 0
+                assert res_cfg["plLen"] == 1 and res_cfg["rPlIdx"] == 0
 
-            # 2. Atlas cache efficiency on redundant resize
-            atlas_res = page.evaluate("""() => {
+                # 2. Atlas cache efficiency on redundant resize
+                atlas_res = page.evaluate("""() => {
               window.DOJUTSU.resetDefaults();
               const b0 = window.DOJUTSU._stats().atlasBuilds;
               window.dispatchEvent(new Event('resize'));
@@ -2341,11 +2354,11 @@ def run_runtime_checks() -> list[str]:
               window.DOJUTSU.prop('charset', 0);
               return {b0, b1, b2};
             }""")
-            assert atlas_res["b1"] == atlas_res["b0"], f"Atlas rebuilt redundantly on resize: {atlas_res}"
-            assert atlas_res["b2"] == atlas_res["b0"] + 1, f"Atlas failed to rebuild on charset change: {atlas_res}"
+                assert atlas_res["b1"] == atlas_res["b0"], f"Atlas rebuilt redundantly on resize: {atlas_res}"
+                assert atlas_res["b2"] == atlas_res["b0"] + 1, f"Atlas failed to rebuild on charset change: {atlas_res}"
 
-            # 3. Strict Izanagi eye-scoping
-            iz_res = page.evaluate("""() => {
+                # 3. Strict Izanagi eye-scoping
+                iz_res = page.evaluate("""() => {
               window.DOJUTSU.resetDefaults();
               window.DOJUTSU.prop('jutsuEnabled', true);
               window.DOJUTSU.setEye('itachi-ms', true);
@@ -2356,13 +2369,13 @@ def run_runtime_checks() -> list[str]:
               const isIz = window.DOJUTSU.state.izanagiT;
               return {nonIz, isIz};
             }""")
-            assert iz_res["nonIz"] == 0 and iz_res["isIz"] > 0, f"Izanagi scoping failed: {iz_res}"
+                assert iz_res["nonIz"] == 0 and iz_res["isIz"] > 0, f"Izanagi scoping failed: {iz_res}"
 
-            # 4. Visibility event stability
-            page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+                # 4. Visibility event stability
+                page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
 
-            # 5. Two-click reset, empty search with Clear Filter, postMessage allowlist
-            ux_sec = page.evaluate("""() => {
+                # 5. Two-click reset, empty search with Clear Filter, postMessage allowlist
+                ux_sec = page.evaluate("""() => {
               window.DOJUTSU.resetDefaults();
               window.DOJUTSU.openConfig(true);
               window.DOJUTSU.prop('glow', 90);
@@ -2402,15 +2415,15 @@ def run_runtime_checks() -> list[str]:
               window.DOJUTSU.resetDefaults();
               return { armedAfter1, resetAfter2, hadEmpty, restoredCards, bonusFresh, fpsUnchanged, forgedIgnored };
             }""")
-            assert all([ux_sec["armedAfter1"], ux_sec["resetAfter2"], ux_sec["hadEmpty"], ux_sec["restoredCards"] == EXPECTED_EYES, ux_sec["bonusFresh"], ux_sec["fpsUnchanged"], ux_sec["forgedIgnored"]]), (
-                f"Usability/security runtime check failed: {ux_sec}"
-            )
-            notes.append(
-                f"HARDENING OK: corrupt config sanitized (0 NaN) | atlas cache hit ({atlas_res['b0']}->{atlas_res['b1']} on 2x resize) | Izanagi eye-scoped | 2-click reset + postMessage allowlist verified"
-            )
+                assert all([ux_sec["armedAfter1"], ux_sec["resetAfter2"], ux_sec["hadEmpty"], ux_sec["restoredCards"] == EXPECTED_EYES, ux_sec["bonusFresh"], ux_sec["fpsUnchanged"], ux_sec["forgedIgnored"]]), (
+                    f"Usability/security runtime check failed: {ux_sec}"
+                )
+                notes.append(
+                    f"HARDENING OK: corrupt config sanitized (0 NaN) | atlas cache hit ({atlas_res['b0']}->{atlas_res['b1']} on 2x resize) | Izanagi eye-scoped | 2-click reset + postMessage allowlist verified"
+                )
 
-            # ---- Test D: event bus and RGB sync through the bridge to a mock OpenRGB server ----
-            rgb_check = page.evaluate("""async (rgbUrl) => {
+                # ---- Test D: event bus and RGB sync through the bridge to a mock OpenRGB server ----
+                rgb_check = page.evaluate("""async (rgbUrl) => {
               // Loopback guard must reject non-localhost URLs
               window.DOJUTSU.applyConfig({ rgbBridgeUrl: 'https://evil.example/steal' });
               const rejectedNonLoopback = window.DOJUTSU.cfg.rgbBridgeUrl === 'http://127.0.0.1:17420/rgb';
@@ -2431,24 +2444,24 @@ def run_runtime_checks() -> list[str]:
               u1(); u2(); u3();
               return { rejectedNonLoopback, evEye, evJutsu, evRgb };
             }""", rgb_url)
-            assert rgb_check["rejectedNonLoopback"], "Non-loopback rgbBridgeUrl was not rejected!"
-            assert rgb_check["evEye"] >= 1 and rgb_check["evJutsu"] >= 1 and rgb_check["evRgb"] >= 1, f"Event bus failed: {rgb_check}"
-            # Dual-eye split on a 4-LED keyboard: the left LEDs are mostly red, the right LEDs mostly blue / lavender. The
-            # second eye comes once the lids have closed, and the bridge connects to OpenRGB on the first packet, so on a
-            # slow machine this takes a while. The page keeps sending until then.
-            has_split, frames_deadline = False, time.monotonic() + 8 * SLOW
-            while not has_split and time.monotonic() < frames_deadline:
-                page.wait_for_timeout(50)
-                with rgb_frames_lock:
-                    frames_snap = list(rgb_led_frames)
-                has_split = any(len(f) == 4 and f[0][0] > f[0][2] and f[3][2] > f[3][0] for f in frames_snap)
-            page.evaluate("() => window.DOJUTSU.resetDefaults()")
-            assert rgb_state.packets >= 1 and frames_snap, f"OpenRGB bridge: {rgb_state.packets} packet(s), {len(frames_snap)} LED frame(s)"
-            assert has_split, f"Expected Dual-Eye left/right RGB keyboard split in OpenRGB frames: {frames_snap[-3:]}"
+                assert rgb_check["rejectedNonLoopback"], "Non-loopback rgbBridgeUrl was not rejected!"
+                assert rgb_check["evEye"] >= 1 and rgb_check["evJutsu"] >= 1 and rgb_check["evRgb"] >= 1, f"Event bus failed: {rgb_check}"
+                # Dual-eye split on a 4-LED keyboard: the left LEDs are mostly red, the right LEDs mostly blue / lavender. The
+                # second eye comes once the lids have closed, and the bridge connects to OpenRGB on the first packet, so on a
+                # slow machine this takes a while. The page keeps sending until then.
+                has_split, frames_deadline = False, time.monotonic() + 8 * SLOW
+                while not has_split and time.monotonic() < frames_deadline:
+                    page.wait_for_timeout(50)
+                    with rgb_frames_lock:
+                        frames_snap = list(rgb_led_frames)
+                    has_split = any(len(f) == 4 and f[0][0] > f[0][2] and f[3][2] > f[3][0] for f in frames_snap)
+                page.evaluate("() => window.DOJUTSU.resetDefaults()")
+                assert rgb_state.packets >= 1 and frames_snap, f"OpenRGB bridge: {rgb_state.packets} packet(s), {len(frames_snap)} LED frame(s)"
+                assert has_split, f"Expected Dual-Eye left/right RGB keyboard split in OpenRGB frames: {frames_snap[-3:]}"
 
-            # ---- Test D2: concurrency and race conditions ----
-            # 1) JS resetDefaults vs pending saveLocal debounce timer + stale album-art Image.onload race
-            js_race = page.evaluate("""async () => {
+                # ---- Test D2: concurrency and race conditions ----
+                # 1) JS resetDefaults vs pending saveLocal debounce timer + stale album-art Image.onload race
+                js_race = page.evaluate("""async () => {
               // Trigger debounced saveLocal, then immediately resetDefaults() and wait >400ms
               window.DOJUTSU.setEye('itachi-ms', true);
               window.DOJUTSU.resetDefaults();
@@ -2463,61 +2476,61 @@ def run_runtime_checks() -> list[str]:
               const staleAlbumDropped = window.DOJUTSU.state.mediaRgb === null;
               return { storageCleanAfterReset, staleAlbumDropped };
             }""")
-            assert js_race["storageCleanAfterReset"], f"Pending saveLocal raced with resetDefaults: {js_race}"
-            assert js_race["staleAlbumDropped"], f"Stale album art onload overwrote cleared track: {js_race}"
+                assert js_race["storageCleanAfterReset"], f"Pending saveLocal raced with resetDefaults: {js_race}"
+                assert js_race["staleAlbumDropped"], f"Stale album art onload overwrote cleared track: {js_race}"
 
-            # 2) 20 concurrent requests to the bridge; out-of-order (older) frames are dropped
-            base_pkts = rgb_state.packets
-            base_stale = rgb_state.dropped_stale
+                # 2) 20 concurrent requests to the bridge; out-of-order (older) frames are dropped
+                base_pkts = rgb_state.packets
+                base_stale = rgb_state.dropped_stale
 
-            def post_rgb(payload: dict) -> dict:
-                req = urllib.request.Request(
-                    rgb_url,
-                    data=json.dumps(payload).encode("utf-8"),
-                    headers={"Content-Type": "text/plain"},
-                    method="POST",
+                def post_rgb(payload: dict) -> dict:
+                    req = urllib.request.Request(
+                        rgb_url,
+                        data=json.dumps(payload).encode("utf-8"),
+                        headers={"Content-Type": "text/plain"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
+                        return json.loads(res.read().decode("utf-8"))
+
+                # The reset above handed the lights back; until then the page is the one that sets the colors
+                released = time.monotonic() + 5 * SLOW
+                while rgb_state._source_seen is not None and time.monotonic() < released:
+                    time.sleep(0.05)
+                assert rgb_state._source_seen is None, "The page did not hand the lights back after a settings reset"
+                # First send a high-ts packet, then burst 20 concurrent threads (10 newer + 10 stale older ts)
+                high_ts = int(time.time() * 1000) + 50000
+                r_hi = post_rgb({"eye": "gojo-six-eyes", "main": [56, 242, 255], "ts": high_ts})
+                assert r_hi["ok"] and not r_hi["stale"]
+                burst_payloads = [
+                    {"eye": "stale-eye", "main": [255, 0, 0], "ts": high_ts - 1000 - i}
+                    for i in range(10)
+                ] + [
+                    {"eye": f"fresh-{i}", "main": [120, 200, 255], "ts": high_ts + 10 + i}
+                    for i in range(10)
+                ]
+                with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+                    burst_results = list(pool.map(post_rgb, burst_payloads))
+                assert all(r.get("ok") for r in burst_results)
+                delta_ok = rgb_state.packets - base_pkts
+                delta_stale = rgb_state.dropped_stale - base_stale
+                assert delta_ok + delta_stale == 21, f"Lost packet under concurrency: ok={delta_ok}, stale={delta_stale}, " \
+                    f"states {[r.get('state') for r in [r_hi, *burst_results]]}"
+                assert delta_stale >= 10, f"Expected >=10 stale packets dropped, got {delta_stale}"
+                assert rgb_state.last_eye != "stale-eye", "Stale packet overwrote newer RGB state!"
+
+                notes.append(
+                    f"RGB SYNC OK: loopback guard | Event Bus | OpenRGB binary ORGB ({len(frames_snap)} frames, Dual-Eye L/R split verified)"
                 )
-                with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
-                    return json.loads(res.read().decode("utf-8"))
+                notes.append(
+                    f"CONCURRENCY OK: reset/saveLocal race | stale album-art race | 20-thread RGB burst (ok={delta_ok}, stale_dropped={delta_stale}, 0 lost)"
+                )
 
-            # The reset above handed the lights back; until then the page is the one that sets the colors
-            released = time.monotonic() + 5 * SLOW
-            while rgb_state._source_seen is not None and time.monotonic() < released:
-                time.sleep(0.05)
-            assert rgb_state._source_seen is None, "The page did not hand the lights back after a settings reset"
-            # First send a high-ts packet, then burst 20 concurrent threads (10 newer + 10 stale older ts)
-            high_ts = int(time.time() * 1000) + 50000
-            r_hi = post_rgb({"eye": "gojo-six-eyes", "main": [56, 242, 255], "ts": high_ts})
-            assert r_hi["ok"] and not r_hi["stale"]
-            burst_payloads = [
-                {"eye": "stale-eye", "main": [255, 0, 0], "ts": high_ts - 1000 - i}
-                for i in range(10)
-            ] + [
-                {"eye": f"fresh-{i}", "main": [120, 200, 255], "ts": high_ts + 10 + i}
-                for i in range(10)
-            ]
-            with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
-                burst_results = list(pool.map(post_rgb, burst_payloads))
-            assert all(r.get("ok") for r in burst_results)
-            delta_ok = rgb_state.packets - base_pkts
-            delta_stale = rgb_state.dropped_stale - base_stale
-            assert delta_ok + delta_stale == 21, f"Lost packet under concurrency: ok={delta_ok}, stale={delta_stale}, " \
-                f"states {[r.get('state') for r in [r_hi, *burst_results]]}"
-            assert delta_stale >= 10, f"Expected >=10 stale packets dropped, got {delta_stale}"
-            assert rgb_state.last_eye != "stale-eye", "Stale packet overwrote newer RGB state!"
-
-            notes.append(
-                f"RGB SYNC OK: loopback guard | Event Bus | OpenRGB binary ORGB ({len(frames_snap)} frames, Dual-Eye L/R split verified)"
-            )
-            notes.append(
-                f"CONCURRENCY OK: reset/saveLocal race | stale album-art race | 20-thread RGB burst (ok={delta_ok}, stale_dropped={delta_stale}, 0 lost)"
-            )
-
-            # ---- Test E: every Lively property (Reactive edition), every WE property, the Lively hooks, Reset ----
-            with zipfile.ZipFile(ROOT / "DOJUTSU-STUDIO-Lively-Reactive.zip") as rz:
-                lprops = json.loads(rz.read("LivelyProperties.json"))
-            we_props = json.loads((WE_DIR / "project.json").read_text(encoding="utf-8"))["general"]["properties"]
-            sweep_res = page.evaluate("""([lprops, weProps, rgbUrl]) => {
+                # ---- Test E: every Lively property (Reactive edition), every WE property, the Lively hooks, Reset ----
+                with zipfile.ZipFile(ROOT / "DOJUTSU-STUDIO-Lively-Reactive.zip") as rz:
+                    lprops = json.loads(rz.read("LivelyProperties.json"))
+                we_props = json.loads((WE_DIR / "project.json").read_text(encoding="utf-8"))["general"]["properties"]
+                sweep_res = page.evaluate("""([lprops, weProps, rgbUrl]) => {
               window.DOJUTSU.applyConfig({ rgbBridgeUrl: rgbUrl });
               for (const [k, spec] of Object.entries(lprops)) {
                 if (k === 'resetDefaults') continue;
@@ -2562,14 +2575,14 @@ def run_runtime_checks() -> list[str]:
                 capNoteAbove: (window.DOJUTSU.prop('fps', 60), document.getElementById('v-fps-cap').textContent)
               };
             }""", [lprops, we_props, rgb_url])
-            assert sweep_res["dualEye"] is True and sweep_res["customColorEnabled"] is True and sweep_res["jutsuHold"] is False, sweep_res  # the sweep flips every checkbox
-            n_naruto = len(json.loads((STUDIO_DIR / "config.json").read_text(encoding="utf-8"))["presets"]["naruto"])
-            assert sweep_res["favorites"] == 0 and sweep_res["plLen"] == n_naruto, sweep_res  # WE preset combo value 2 = Naruto
-            assert sweep_res["fps"] == 15 and sweep_res["fpsCap"] == 30, f"WE general FPS must cap, not overwrite, the FPS property: {sweep_res}"
-            assert sweep_res["capNoteProfile"] == "WE CAP 30" and sweep_res["capNoteBelow"] is True and sweep_res["capNoteAbove"] == "WE CAP 30", f"Studio note for the Wallpaper Engine FPS cap: {sweep_res}"
+                assert sweep_res["dualEye"] is True and sweep_res["customColorEnabled"] is True and sweep_res["jutsuHold"] is False, sweep_res  # the sweep flips every checkbox
+                n_naruto = len(json.loads((STUDIO_DIR / "config.json").read_text(encoding="utf-8"))["presets"]["naruto"])
+                assert sweep_res["favorites"] == 0 and sweep_res["plLen"] == n_naruto, sweep_res  # WE preset combo value 2 = Naruto
+                assert sweep_res["fps"] == 15 and sweep_res["fpsCap"] == 30, f"WE general FPS must cap, not overwrite, the FPS property: {sweep_res}"
+                assert sweep_res["capNoteProfile"] == "WE CAP 30" and sweep_res["capNoteBelow"] is True and sweep_res["capNoteAbove"] == "WE CAP 30", f"Studio note for the Wallpaper Engine FPS cap: {sweep_res}"
 
-            # ---- Test E2: host integration (property order, pause / resume, stereo audio) ----
-            host_res = page.evaluate("""async () => {
+                # ---- Test E2: host integration (property order, pause / resume, stereo audio) ----
+                host_res = page.evaluate("""async () => {
               window.DOJUTSU.resetDefaults();
               // 1) WE sends all properties at once: dualPreset=1 (Sasuke EMS + Rinnegan) must survive secondEye=0, singleEye=0 and preset=0 (async config.json)
               window.wallpaperPropertyListener.applyUserProperties({
@@ -2612,11 +2625,11 @@ def run_runtime_checks() -> list[str]:
               window.DOJUTSU.resetDefaults();
               return { batchDualOk, batchGlowOk, batchJutsuOk, wePaused, weResumed, livelyPaused, livelyResumed, stereoOk };
             }""")
-            assert all(host_res.values()), f"Lively/WE deep integration check failed: {host_res}"
-            notes.append("HOOKS OK: 51 Lively + 48 WE props | batch precedence | WE & Lively pause/resume stops the loop | WE stereo audio")
+                assert all(host_res.values()), f"Lively/WE deep integration check failed: {host_res}"
+                notes.append("HOOKS OK: 51 Lively + 48 WE props | batch precedence | WE & Lively pause/resume stops the loop | WE stereo audio")
 
-            # ---- Test E3: 4K desktop and mobile PNG export, canvas restored afterwards ----
-            export_res = page.evaluate("""() => {
+                # ---- Test E3: 4K desktop and mobile PNG export, canvas restored afterwards ----
+                export_res = page.evaluate("""() => {
               const cv = document.getElementById('c');
               const origW = cv.width, origH = cv.height;
               window.DOJUTSU.setEye('almighty', true);
@@ -2625,23 +2638,23 @@ def run_runtime_checks() -> list[str]:
               const mobUrl = window.DOJUTSU.capture4K(false, true);
               return { origW, origH, afterW: cv.width, afterH: cv.height, deskUrl, mobUrl };
             }""")
-            assert export_res["origW"] == export_res["afterW"] and export_res["origH"] == export_res["afterH"], (
-                f"Canvas size not restored after 4K capture: {export_res['origW']}x{export_res['origH']} -> {export_res['afterW']}x{export_res['afterH']}"
-            )
-            for label, url, expected_sz in [
-                ("Desktop 4K", export_res["deskUrl"], (3840, 2160)),
-                ("Mobile 4K", export_res["mobUrl"], (2160, 3840)),
-            ]:
-                assert isinstance(url, str) and url.startswith("data:image/png;base64,"), f"{label} invalid data URL"
-                raw = base64.b64decode(url.split(",", 1)[1])
-                with Image.open(io.BytesIO(raw)) as im:
-                    assert im.size == expected_sz, f"{label} size mismatch: {im.size} != {expected_sz}"
-                    extrema = im.convert("RGB").getextrema()
-                    assert any(hi > 20 for (_, hi) in extrema), f"{label} image is black"
-            notes.append("4K EXPORT OK: Desktop 3840x2160 & Mobile 2160x3840 decoded + canvas restored")
+                assert export_res["origW"] == export_res["afterW"] and export_res["origH"] == export_res["afterH"], (
+                    f"Canvas size not restored after 4K capture: {export_res['origW']}x{export_res['origH']} -> {export_res['afterW']}x{export_res['afterH']}"
+                )
+                for label, url, expected_sz in [
+                    ("Desktop 4K", export_res["deskUrl"], (3840, 2160)),
+                    ("Mobile 4K", export_res["mobUrl"], (2160, 3840)),
+                ]:
+                    assert isinstance(url, str) and url.startswith("data:image/png;base64,"), f"{label} invalid data URL"
+                    raw = base64.b64decode(url.split(",", 1)[1])
+                    with Image.open(io.BytesIO(raw)) as im:
+                        assert im.size == expected_sz, f"{label} size mismatch: {im.size} != {expected_sz}"
+                        extrema = im.convert("RGB").getextrema()
+                        assert any(hi > 20 for (_, hi) in extrema), f"{label} image is black"
+                notes.append("4K EXPORT OK: Desktop 3840x2160 & Mobile 2160x3840 decoded + canvas restored")
 
-            # ---- Test E4: ASCII text export (plain, colored HTML, ANSI) of the frame on screen ----
-            ascii_res = page.evaluate("""() => {
+                # ---- Test E4: ASCII text export (plain, colored HTML, ANSI) of the frame on screen ----
+                ascii_res = page.evaluate("""() => {
               // A known layout: earlier tests leave two eyes moved to a corner, and sleep mode closes them on a slow runner
               window.DOJUTSU.applyConfig({charset: 'ascii', sleepMode: false, dualEye: false, eyeGap: 48, offsetX: 0, offsetY: 0, eyeScale: 100});
               window.DOJUTSU.setEye('itachi-ms', true);
@@ -2662,43 +2675,43 @@ def run_runtime_checks() -> list[str]:
               const dualBanner = window.DOJUTSU.exportAscii('txt', false, {cols: 60, shape: '3:1'});
               return { txt, ms, html, ansi, banner, square, dualBanner, before, after: [cv.width, cv.height], blinkKept };
             }""")
-            txt, html_out, ansi = ascii_res["txt"], ascii_res["html"], ascii_res["ansi"]
-            assert isinstance(txt, str) and isinstance(html_out, str) and isinstance(ansi, str), "ASCII export returned nothing"
-            lines = txt.rstrip("\n").split("\n")
-            ascii_set = set(" .'`,:;-~^\"_!*+=<>?/\\|()[]{}1ilrcvunxzjftLJCYTFUOZXQ0aeosmwqpdbkhgyAEHKMNPRSVWBDG#%&$@8")
-            assert 8 <= len(lines) <= 400, f"ASCII export has {len(lines)} lines"
-            # Plain text has no color: its characters come from a short ramp picked by brightness
-            assert set(txt) - {"\n"} <= set(" .:-=+*#%@"), f"ASCII txt export uses characters outside its ramp: {set(txt) - set(' .:-=+*#%@') - {chr(10)}}"
-            assert len(set(txt) - {"\n", " "}) >= 6, "ASCII txt export uses too few brightness levels"
-            inked = sum(1 for ch_ in txt if ch_ not in " \n")
-            assert inked > 500, f"ASCII export is almost empty ({inked} characters)"
-            mid = lines[len(lines) // 2]
-            assert len(mid.strip()) > 40, "ASCII export: the eye row in the middle is empty"
-            assert html_out.startswith("<!DOCTYPE html>") and "<pre>" in html_out and "<script" not in html_out.lower(), "ASCII HTML export malformed"
-            pre = html_out.split("<pre>", 1)[1].split("</pre>", 1)[0]
-            plain = re.sub(r"<[^>]+>", "", pre)
-            assert "<" not in plain and ">" not in plain, "ASCII HTML export: characters are not escaped"
-            assert all(c in ascii_set or c == "\n" for c in re.sub(r"&(amp|lt|gt);", "x", plain)), "ASCII HTML text differs from the charset"
-            assert "\x1b[38;2;" in ansi and all(l.endswith("\x1b[0m") for l in ansi.rstrip("\n").split("\n") if "\x1b[" in l), "ASCII ANSI export malformed"
-            assert ascii_res["ms"] < 3000 * SLOW, f"ASCII export too slow: {ascii_res['ms']:.0f} ms"
-            # A smaller size draws the frame again at that size: the eye is in it, and the canvas gets its size back
-            sizes = []
-            for key, max_cols, min_ink in (("banner", 60, 120), ("square", 40, 80), ("dualBanner", 60, 90)):   # two eyes are drawn smaller
-                small = ascii_res[key]
-                assert isinstance(small, str), f"ASCII {key} export returned nothing"
-                rows_ = small.removesuffix("\n").split("\n")   # rows of spaces at the bottom are kept as empty lines
-                assert max(len(r) for r in rows_) <= max_cols, f"ASCII {key} export is wider than {max_cols} characters"
-                assert sum(1 for c in small if c not in " \n") > min_ink, f"ASCII {key} export is almost empty:\n{small}"
-                if key != "dualBanner":
-                    sizes.append(f"{max_cols}x{len(rows_)}")
-            assert 6 <= len(ascii_res["banner"].removesuffix("\n").split("\n")) <= 14, "ASCII 3:1 banner has the wrong height"
-            assert 16 <= len(ascii_res["square"].removesuffix("\n").split("\n")) <= 26, "ASCII 1:1 square has the wrong height"
-            assert ascii_res["after"] == ascii_res["before"], f"Canvas not restored after a sized text export: {ascii_res}"
-            assert ascii_res["blinkKept"], "The text export must give the blink state back"
-            notes.append(f"ASCII EXPORT OK: {len(lines)} lines txt | colored HTML escaped | ANSI 24-bit | banner and square {' / '.join(sizes)}, two eyes centered | {ascii_res['ms']:.0f} ms")
+                txt, html_out, ansi = ascii_res["txt"], ascii_res["html"], ascii_res["ansi"]
+                assert isinstance(txt, str) and isinstance(html_out, str) and isinstance(ansi, str), "ASCII export returned nothing"
+                lines = txt.rstrip("\n").split("\n")
+                ascii_set = set(" .'`,:;-~^\"_!*+=<>?/\\|()[]{}1ilrcvunxzjftLJCYTFUOZXQ0aeosmwqpdbkhgyAEHKMNPRSVWBDG#%&$@8")
+                assert 8 <= len(lines) <= 400, f"ASCII export has {len(lines)} lines"
+                # Plain text has no color: its characters come from a short ramp picked by brightness
+                assert set(txt) - {"\n"} <= set(" .:-=+*#%@"), f"ASCII txt export uses characters outside its ramp: {set(txt) - set(' .:-=+*#%@') - {chr(10)}}"
+                assert len(set(txt) - {"\n", " "}) >= 6, "ASCII txt export uses too few brightness levels"
+                inked = sum(1 for ch_ in txt if ch_ not in " \n")
+                assert inked > 500, f"ASCII export is almost empty ({inked} characters)"
+                mid = lines[len(lines) // 2]
+                assert len(mid.strip()) > 40, "ASCII export: the eye row in the middle is empty"
+                assert html_out.startswith("<!DOCTYPE html>") and "<pre>" in html_out and "<script" not in html_out.lower(), "ASCII HTML export malformed"
+                pre = html_out.split("<pre>", 1)[1].split("</pre>", 1)[0]
+                plain = re.sub(r"<[^>]+>", "", pre)
+                assert "<" not in plain and ">" not in plain, "ASCII HTML export: characters are not escaped"
+                assert all(c in ascii_set or c == "\n" for c in re.sub(r"&(amp|lt|gt);", "x", plain)), "ASCII HTML text differs from the charset"
+                assert "\x1b[38;2;" in ansi and all(l.endswith("\x1b[0m") for l in ansi.rstrip("\n").split("\n") if "\x1b[" in l), "ASCII ANSI export malformed"
+                assert ascii_res["ms"] < 3000 * SLOW, f"ASCII export too slow: {ascii_res['ms']:.0f} ms"
+                # A smaller size draws the frame again at that size: the eye is in it, and the canvas gets its size back
+                sizes = []
+                for key, max_cols, min_ink in (("banner", 60, 120), ("square", 40, 80), ("dualBanner", 60, 90)):   # two eyes are drawn smaller
+                    small = ascii_res[key]
+                    assert isinstance(small, str), f"ASCII {key} export returned nothing"
+                    rows_ = small.removesuffix("\n").split("\n")   # rows of spaces at the bottom are kept as empty lines
+                    assert max(len(r) for r in rows_) <= max_cols, f"ASCII {key} export is wider than {max_cols} characters"
+                    assert sum(1 for c in small if c not in " \n") > min_ink, f"ASCII {key} export is almost empty:\n{small}"
+                    if key != "dualBanner":
+                        sizes.append(f"{max_cols}x{len(rows_)}")
+                assert 6 <= len(ascii_res["banner"].removesuffix("\n").split("\n")) <= 14, "ASCII 3:1 banner has the wrong height"
+                assert 16 <= len(ascii_res["square"].removesuffix("\n").split("\n")) <= 26, "ASCII 1:1 square has the wrong height"
+                assert ascii_res["after"] == ascii_res["before"], f"Canvas not restored after a sized text export: {ascii_res}"
+                assert ascii_res["blinkKept"], "The text export must give the blink state back"
+                notes.append(f"ASCII EXPORT OK: {len(lines)} lines txt | colored HTML escaped | ANSI 24-bit | banner and square {' / '.join(sizes)}, two eyes centered | {ascii_res['ms']:.0f} ms")
 
-            # ---- Test F2: dispose() releases shaders, timers, audio and listeners ----
-            disp_res = page.evaluate("""() => {
+                # ---- Test F2: dispose() releases shaders, timers, audio and listeners ----
+                disp_res = page.evaluate("""() => {
               window.DOJUTSU.prop('jutsuOn', true);
               window.DOJUTSU.applyConfig({jutsuEnabled: true, jutsuOverride: 47}); window.DOJUTSU.castJutsu(true); // a jutsu with a picture
               window.DOJUTSU.prop('showClock', true);
@@ -2709,37 +2722,37 @@ def run_runtime_checks() -> list[str]:
               const after = window.DOJUTSU._stats();
               return { before, after };
             }""")
-            assert disp_res["before"]["activeTimers"] >= 2 and disp_res["before"]["cachedShaders"] >= 1 and disp_res["before"]["jutsu"]["pictures"] == 1, f"State before dispose(): {disp_res['before']}"
-            after = disp_res["after"]
-            assert (
-                after["disposed"] is True
-                and after["running"] is False
-                and after["cachedShaders"] == 0
-                and after["jutsu"]["pictures"] == 0
-                and after["activeTimers"] == 0
-                and after["hasAudioCtx"] is False
-                and after["hasMic"] is False
-                and after["eventListeners"] == 0
-            ), f"Resource leak detected after dispose(): {after}"
-            notes.append(
-                f"DISPOSE OK: 0 leaks ({disp_res['before']['cachedShaders']}->0 GPU shaders, {disp_res['before']['activeTimers']}->0 timers, AudioCtx/Mic/EventBus torn down)"
-            )
+                assert disp_res["before"]["activeTimers"] >= 2 and disp_res["before"]["cachedShaders"] >= 1 and disp_res["before"]["jutsu"]["pictures"] == 1, f"State before dispose(): {disp_res['before']}"
+                after = disp_res["after"]
+                assert (
+                    after["disposed"] is True
+                    and after["running"] is False
+                    and after["cachedShaders"] == 0
+                    and after["jutsu"]["pictures"] == 0
+                    and after["activeTimers"] == 0
+                    and after["hasAudioCtx"] is False
+                    and after["hasMic"] is False
+                    and after["eventListeners"] == 0
+                ), f"Resource leak detected after dispose(): {after}"
+                notes.append(
+                    f"DISPOSE OK: 0 leaks ({disp_res['before']['cachedShaders']}->0 GPU shaders, {disp_res['before']['activeTimers']}->0 timers, AudioCtx/Mic/EventBus torn down)"
+                )
 
-            assert not errors, f"Runtime errors detected in index.html:\n" + "\n".join(errors)
-            ctx.close()
+                assert not errors, f"Runtime errors detected in index.html:\n" + "\n".join(errors)
+                ctx.close()
 
-            # ---- Test G: host property order, last write wins across restarts, v11 regressions (fresh profile) ----
-            hctx = browser.new_context(viewport={"width": 1280, "height": 720})
-            hpage = hctx.new_page()
-            herrors: list[str] = []
-            hpage.on("pageerror", lambda e: herrors.append(f"pageerror: {e}"))
-            hpage.on("console", lambda m: herrors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
-            studio_url = f"{base_url}/dojutsu-studio/index.html"
-            hpage.goto(studio_url, wait_until="domcontentloaded")
-            hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            # 1) Lively startup order (file order: preset, singleEye, ..., dualEye, dualPreset, secondEye): the
-            #    "Right eye" default (0 = mirror) sent after the combo preset must not replace it.
-            hyd = hpage.evaluate("""async () => {
+            if "hosts" in parts:
+                # ---- Test G: host property order, last write wins across restarts, v11 regressions (fresh profile) ----
+                hctx = browser.new_context(viewport={"width": 1280, "height": 720})
+                hpage = hctx.new_page()
+                herrors: list[str] = []
+                hpage.on("pageerror", lambda e: herrors.append(f"pageerror: {e}"))
+                hpage.on("console", lambda m: herrors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+                hpage.goto(studio_url, wait_until="domcontentloaded")
+                hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                # 1) Lively startup order (file order: preset, singleEye, ..., dualEye, dualPreset, secondEye): the
+                #    "Right eye" default (0 = mirror) sent after the combo preset must not replace it.
+                hyd = hpage.evaluate("""async () => {
               const send = (k, v) => window.livelyPropertyListener(k, v);
               send('preset', 0); send('singleEye', 0); send('glow', 65);
               send('dualEye', true); send('dualPreset', 1); send('secondEye', 0);
@@ -2747,15 +2760,15 @@ def run_runtime_checks() -> list[str]:
               const st = window.DOJUTSU.state, c = window.DOJUTSU.cfg;
               return { dual: c.dualEye, second: c.secondEye, left: (st.curEntry || {eye:{}}).eye.id };
             }""")
-            assert hyd == {"dual": True, "second": "sasuke-rinnegan", "left": "sasuke-ems"}, f"Lively hydration order bug: {hyd}"
-            # 2) Studio edit (glow 30 via the panel slider) must survive a restart where Lively re-sends glow=65 unchanged
-            hpage.evaluate("""() => {
+                assert hyd == {"dual": True, "second": "sasuke-rinnegan", "left": "sasuke-ems"}, f"Lively hydration order bug: {hyd}"
+                # 2) Studio edit (glow 30 via the panel slider) must survive a restart where Lively re-sends glow=65 unchanged
+                hpage.evaluate("""() => {
               const r = document.getElementById('rng-glow'); r.value = '30'; r.dispatchEvent(new Event('input'));
             }""")
-            hpage.wait_for_timeout(450 * SLOW)
-            hpage.reload(wait_until="domcontentloaded")
-            hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            lww = hpage.evaluate("""async () => {
+                hpage.wait_for_timeout(450 * SLOW)
+                hpage.reload(wait_until="domcontentloaded")
+                hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                lww = hpage.evaluate("""async () => {
               const send = (k, v) => window.livelyPropertyListener(k, v);
               send('preset', 0); send('singleEye', 0); send('glow', 65);
               send('dualEye', true); send('dualPreset', 1); send('secondEye', 0);
@@ -2766,9 +2779,9 @@ def run_runtime_checks() -> list[str]:
               const hostChangeApplied = Math.round(window.DOJUTSU.cfg.glow * 100) === 72;
               return { keptStudioGlow, keptDual, hostChangeApplied };
             }""")
-            assert all(lww.values()), f"Host/Studio last-write-wins persistence failed: {lww}"
-            # 3) Regression fixes: keyboard focus, Now-Playing "null", WE audio > 1.0, playlist row removal, Day/Night, scenes
-            reg = hpage.evaluate("""async () => {
+                assert all(lww.values()), f"Host/Studio last-write-wins persistence failed: {lww}"
+                # 3) Regression fixes: keyboard focus, Now-Playing "null", WE audio > 1.0, playlist row removal, Day/Night, scenes
+                reg = hpage.evaluate("""async () => {
               const D = window.DOJUTSU, out = {};
               window.livelyCurrentTrack(JSON.stringify({ Title: 'Girei', Artist: 'Takanashi' }));
               const shown = D.state.mediaTitle === 'Girei';
@@ -2807,18 +2820,18 @@ def run_runtime_checks() -> list[str]:
               out.comboKeepsDualOff = D.cfg.dualEye === false && D.cfg.secondEye === 'rinnegan';
               return out;
             }""")
-            hpage.click("#lib-search")
-            hpage.keyboard.type("itachi")  # one 'c': before v11 it closed the panel mid-word
-            reg["typingKeepsPanel"] = hpage.evaluate("() => document.getElementById('panel').classList.contains('open') && document.getElementById('lib-search').value === 'itachi'")
-            hpage.keyboard.press("Escape")
-            reg["escapeClosesPanel"] = hpage.evaluate("() => !document.getElementById('panel').classList.contains('open')")
-            # A slider focused inside the panel must not swallow arrow keys after the panel is closed
-            hpage.evaluate("() => { window.DOJUTSU.setPlaylist(['one-tomoe','two-tomoe','three-tomoe']); window.DOJUTSU.openConfig(true); document.getElementById('rng-glow').focus(); }")
-            hpage.keyboard.press("Escape")
-            hpage.keyboard.press("ArrowRight")
-            reg["arrowsAfterClose"] = hpage.evaluate("() => window.DOJUTSU.state.curEntry.eye.id === 'two-tomoe' && !document.getElementById('panel').contains(document.activeElement)")
-            # Shortcuts work on every keyboard layout (key/code pairs as Chromium reports them for each layout)
-            layout = hpage.evaluate("""() => {
+                hpage.click("#lib-search")
+                hpage.keyboard.type("itachi")  # one 'c': before v11 it closed the panel mid-word
+                reg["typingKeepsPanel"] = hpage.evaluate("() => document.getElementById('panel').classList.contains('open') && document.getElementById('lib-search').value === 'itachi'")
+                hpage.keyboard.press("Escape")
+                reg["escapeClosesPanel"] = hpage.evaluate("() => !document.getElementById('panel').classList.contains('open')")
+                # A slider focused inside the panel must not swallow arrow keys after the panel is closed
+                hpage.evaluate("() => { window.DOJUTSU.setPlaylist(['one-tomoe','two-tomoe','three-tomoe']); window.DOJUTSU.openConfig(true); document.getElementById('rng-glow').focus(); }")
+                hpage.keyboard.press("Escape")
+                hpage.keyboard.press("ArrowRight")
+                reg["arrowsAfterClose"] = hpage.evaluate("() => window.DOJUTSU.state.curEntry.eye.id === 'two-tomoe' && !document.getElementById('panel').contains(document.activeElement)")
+                # Shortcuts work on every keyboard layout (key/code pairs as Chromium reports them for each layout)
+                layout = hpage.evaluate("""() => {
               const D = window.DOJUTSU, panel = document.getElementById('panel'), out = {};
               const press = (key, code) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }));
               press('&', 'Digit1'); out.azertyDigit = D.state.curEntry.eye.id === 'one-tomoe';     // French AZERTY, unshifted top row
@@ -2832,9 +2845,9 @@ def run_runtime_checks() -> list[str]:
               press('h', ''); out.noCodeStillWorks = D.cfg.hud === !hud; press('h', '');           // hosts that forward keys without a code
               return out;
             }""")
-            assert all(layout.values()), f"Keyboard layout shortcuts failed: {layout}"
-            # 12/24-hour clock: Studio, Lively host value, panel checkbox and the Day / Night hour labels
-            clock = hpage.evaluate("""async () => {
+                assert all(layout.values()), f"Keyboard layout shortcuts failed: {layout}"
+                # 12/24-hour clock: Studio, Lively host value, panel checkbox and the Day / Night hour labels
+                clock = hpage.evaluate("""async () => {
               const D = window.DOJUTSU, t = () => document.getElementById('clk-t').textContent, out = {};
               D.prop('showClock', true); D.prop('clock12h', false);
               out.h24 = /^([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d$/.test(t());
@@ -2854,67 +2867,67 @@ def run_runtime_checks() -> list[str]:
               D.openConfig(false); D.prop('showClock', false); D.prop('dayStartHour', 7); D.prop('nightStartHour', 20);
               return out;
             }""")
-            assert all(clock.values()), f"12/24-hour clock failed: {clock}"
-            assert all(reg.values()), f"v11 regression checks failed: {reg}"
-            # 4) RGB bridge refuses foreign web pages (CSRF) and non-loopback Host headers (DNS rebinding)
-            def rgb_status(headers: dict) -> int:
-                req = urllib.request.Request(rgb_url, data=b'{"main":[1,2,3]}', method="POST", headers={"Content-Type": "text/plain", **headers})
-                try:
-                    with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
-                        return res.status
-                except urllib.error.HTTPError as exc:
-                    return exc.code
-            before_pkts = rgb_state.packets
-            assert rgb_status({"Origin": "https://evil.example"}) == 403
-            assert rgb_status({"Host": "attacker.example:17420"}) == 421
-            assert rgb_state.packets == before_pkts, "RGB bridge acted on a refused request"
-            assert rgb_status({"Origin": "null"}) == 200 and rgb_status({"Origin": "https://0123456789abcdef.localhost"}) == 200
-            # Pages can never read bridge status / device names (no CORS on GET; minimal POST body for browsers)
-            req = urllib.request.Request(rgb_url.replace("/rgb", "/health"), headers={"Origin": "null"})
-            with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
-                assert res.headers.get("Access-Control-Allow-Origin") is None, "Bridge status must not be CORS-readable"
-            req = urllib.request.Request(rgb_url, data=b'{"main":[1,2,3]}', method="POST", headers={"Content-Type": "text/plain", "Origin": "null"})
-            with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
-                assert set(json.loads(res.read().decode("utf-8"))) == {"ok", "stale", "state"}, "Browser POST response leaks bridge details"
-            bridge_mod_check = importlib.util.module_from_spec(importlib.util.spec_from_file_location("b2", RGB_DIR / "dojutsu_rgb_bridge.py"))
-            importlib.util.spec_from_file_location("b2", RGB_DIR / "dojutsu_rgb_bridge.py").loader.exec_module(bridge_mod_check)
-            assert not bridge_mod_check.is_allowed_origin("null", frozenset(), allow_null=False), "--strict-origin must refuse null"
-            # 5) Day/Night after a restart: a stale saved eye/lock must not survive into the other phase,
-            #    and a click leaves the scheduled eye to resume the playlist
-            hpage.evaluate("""() => window.DOJUTSU.applyConfig({ playlist: ['gojo-six-eyes', 'sukuna', 'geass'], dayNightMode: true,
+                assert all(clock.values()), f"12/24-hour clock failed: {clock}"
+                assert all(reg.values()), f"v11 regression checks failed: {reg}"
+                # 4) RGB bridge refuses foreign web pages (CSRF) and non-loopback Host headers (DNS rebinding)
+                def rgb_status(headers: dict) -> int:
+                    req = urllib.request.Request(rgb_url, data=b'{"main":[1,2,3]}', method="POST", headers={"Content-Type": "text/plain", **headers})
+                    try:
+                        with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
+                            return res.status
+                    except urllib.error.HTTPError as exc:
+                        return exc.code
+                before_pkts = rgb_state.packets
+                assert rgb_status({"Origin": "https://evil.example"}) == 403
+                assert rgb_status({"Host": "attacker.example:17420"}) == 421
+                assert rgb_state.packets == before_pkts, "RGB bridge acted on a refused request"
+                assert rgb_status({"Origin": "null"}) == 200 and rgb_status({"Origin": "https://0123456789abcdef.localhost"}) == 200
+                # Pages can never read bridge status / device names (no CORS on GET; minimal POST body for browsers)
+                req = urllib.request.Request(rgb_url.replace("/rgb", "/health"), headers={"Origin": "null"})
+                with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
+                    assert res.headers.get("Access-Control-Allow-Origin") is None, "Bridge status must not be CORS-readable"
+                req = urllib.request.Request(rgb_url, data=b'{"main":[1,2,3]}', method="POST", headers={"Content-Type": "text/plain", "Origin": "null"})
+                with urllib.request.urlopen(req, timeout=2.0 * SLOW) as res:
+                    assert set(json.loads(res.read().decode("utf-8"))) == {"ok", "stale", "state"}, "Browser POST response leaks bridge details"
+                bridge_mod_check = importlib.util.module_from_spec(importlib.util.spec_from_file_location("b2", RGB_DIR / "dojutsu_rgb_bridge.py"))
+                importlib.util.spec_from_file_location("b2", RGB_DIR / "dojutsu_rgb_bridge.py").loader.exec_module(bridge_mod_check)
+                assert not bridge_mod_check.is_allowed_origin("null", frozenset(), allow_null=False), "--strict-origin must refuse null"
+                # 5) Day/Night after a restart: a stale saved eye/lock must not survive into the other phase,
+                #    and a click leaves the scheduled eye to resume the playlist
+                hpage.evaluate("""() => window.DOJUTSU.applyConfig({ playlist: ['gojo-six-eyes', 'sukuna', 'geass'], dayNightMode: true,
               dayStartHour: 0, nightStartHour: 0, dayEye: 'byakugan', nightEye: 'rinne-sharingan' })""")
-            hpage.wait_for_timeout(450 * SLOW)
-            hpage.evaluate("""() => { const st = JSON.parse(localStorage.getItem('dojutsu_studio_v1')); st.lock = 'rinne-sharingan';
+                hpage.wait_for_timeout(450 * SLOW)
+                hpage.evaluate("""() => { const st = JSON.parse(localStorage.getItem('dojutsu_studio_v1')); st.lock = 'rinne-sharingan';
               localStorage.setItem('dojutsu_studio_v1', JSON.stringify(st)); }""")
-            hpage.reload(wait_until="domcontentloaded")
-            hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            dn = hpage.evaluate("""() => { const D = window.DOJUTSU; const shown = D.state.curEntry.eye.id;
+                hpage.reload(wait_until="domcontentloaded")
+                hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                dn = hpage.evaluate("""() => { const D = window.DOJUTSU; const shown = D.state.curEntry.eye.id;
               D.click(640, 360); return { shown, afterClick: D.state.curEntry.eye.id, locked: D.cfg.singleLock }; }""")
-            assert dn["shown"] == "byakugan" and dn["afterClick"] in ("gojo-six-eyes", "sukuna", "geass") and dn["locked"] is None, f"Day/Night restart bug: {dn}"
-            hpage.evaluate("() => window.DOJUTSU.applyConfig({ dayNightMode: false })")
-            # 6) Screen saver mode: reads saved settings, never writes them, and signals the .scr through the title on input
-            hpage.goto(studio_url + "?screensaver=1", wait_until="domcontentloaded")
-            hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            before_store = hpage.evaluate("() => localStorage.getItem('dojutsu_studio_v1')")
-            hpage.evaluate("() => { window.DOJUTSU.setEye('kurama', true); window.DOJUTSU.prop('glow', 12); }")
-            hpage.wait_for_timeout(450 * SLOW)
-            title_before = hpage.title()
-            cursor_hidden = hpage.evaluate("() => getComputedStyle(document.body).cursor === 'none' && getComputedStyle(document.querySelector('canvas')).cursor === 'none'")
-            hpage.keyboard.press("a")
-            scr = {"titleBefore": title_before, "titleAfter": hpage.title(), "cursorHidden": cursor_hidden,
-                   "storeUnchanged": hpage.evaluate("() => localStorage.getItem('dojutsu_studio_v1')") == before_store}
-            assert scr["titleBefore"] != "DOJUTSU_SCR_EXIT" and scr["titleAfter"] == "DOJUTSU_SCR_EXIT" and scr["storeUnchanged"] and scr["cursorHidden"], f"Screen saver mode failed: {scr}"
-            # 7) Names that exist on every JS object ("constructor", "__proto__") from a link or a config file can't break
-            #    the page (it used to stop loading, and kept failing after a reload because the value was saved)
-            hpage.goto(studio_url + "?charset=constructor&dual=1&second=constructor&atmo=constructor&preset=__proto__&eye=constructor",
-                       wait_until="domcontentloaded")
-            hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            hpage.wait_for_timeout(450 * SLOW)
-            proto_url = hpage.evaluate("""() => { const c = window.DOJUTSU.cfg;
+                assert dn["shown"] == "byakugan" and dn["afterClick"] in ("gojo-six-eyes", "sukuna", "geass") and dn["locked"] is None, f"Day/Night restart bug: {dn}"
+                hpage.evaluate("() => window.DOJUTSU.applyConfig({ dayNightMode: false })")
+                # 6) Screen saver mode: reads saved settings, never writes them, and signals the .scr through the title on input
+                hpage.goto(studio_url + "?screensaver=1", wait_until="domcontentloaded")
+                hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                before_store = hpage.evaluate("() => localStorage.getItem('dojutsu_studio_v1')")
+                hpage.evaluate("() => { window.DOJUTSU.setEye('kurama', true); window.DOJUTSU.prop('glow', 12); }")
+                hpage.wait_for_timeout(450 * SLOW)
+                title_before = hpage.title()
+                cursor_hidden = hpage.evaluate("() => getComputedStyle(document.body).cursor === 'none' && getComputedStyle(document.querySelector('canvas')).cursor === 'none'")
+                hpage.keyboard.press("a")
+                scr = {"titleBefore": title_before, "titleAfter": hpage.title(), "cursorHidden": cursor_hidden,
+                       "storeUnchanged": hpage.evaluate("() => localStorage.getItem('dojutsu_studio_v1')") == before_store}
+                assert scr["titleBefore"] != "DOJUTSU_SCR_EXIT" and scr["titleAfter"] == "DOJUTSU_SCR_EXIT" and scr["storeUnchanged"] and scr["cursorHidden"], f"Screen saver mode failed: {scr}"
+                # 7) Names that exist on every JS object ("constructor", "__proto__") from a link or a config file can't break
+                #    the page (it used to stop loading, and kept failing after a reload because the value was saved)
+                hpage.goto(studio_url + "?charset=constructor&dual=1&second=constructor&atmo=constructor&preset=__proto__&eye=constructor",
+                           wait_until="domcontentloaded")
+                hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                hpage.wait_for_timeout(450 * SLOW)
+                proto_url = hpage.evaluate("""() => { const c = window.DOJUTSU.cfg;
               return { charset: c.charset, second: c.secondEye, atmo: c.atmosphere, playlist: c.playlist.length }; }""")
-            hpage.goto(studio_url, wait_until="domcontentloaded")
-            hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            proto_cfg = hpage.evaluate("""() => {
+                hpage.goto(studio_url, wait_until="domcontentloaded")
+                hpage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                proto_cfg = hpage.evaluate("""() => {
               const D = window.DOJUTSU;
               D.applyConfig(JSON.parse('{"__proto__": {"polluted": 1}, "charset": "toString", "favorites": ["constructor"],' +
                 ' "customScenes": {"__proto__": {"eye": "itachi-ms"}, "constructor": {"eye": "kurama"}},' +
@@ -2928,37 +2941,37 @@ def run_runtime_checks() -> list[str]:
               D.openConfig(false); D.resetDefaults();
               return out;
             }""")
-            assert (proto_url["charset"] == "ascii" and proto_url["second"] == "mirror" and proto_url["atmo"] == "rain"
-                    and proto_url["playlist"] >= 1 and not herrors), f"Prototype-name URL broke the page: {proto_url} {herrors}"
-            assert (not proto_cfg["polluted"] and proto_cfg["charset"] == "ascii" and proto_cfg["favorites"] == 0
-                    and proto_cfg["scenes"] == "__proto__,constructor" and proto_cfg["customPreset"] == 1
-                    and proto_cfg["sceneApplied"] and proto_cfg["savedProtoName"]), f"Prototype-name config handling failed: {proto_cfg}"
-            assert not herrors, "Runtime errors in host hydration tests:\n" + "\n".join(herrors)
-            notes.append("HOST OK: Lively file-order hydration | Studio<->host last-write-wins across restart | Now-Playing null | WE audio >1.0 | FPS cap")
-            notes.append("UX OK: shortcuts vs typing/focus & keyboard layouts | prototype-name URLs & configs | playlist row removal | Day/Night clicks & restart | inline scenes | percent units | dual-eye master switch | screen saver mode | RGB CSRF/rebinding/read refused")
-            hctx.close()
+                assert (proto_url["charset"] == "ascii" and proto_url["second"] == "mirror" and proto_url["atmo"] == "rain"
+                        and proto_url["playlist"] >= 1 and not herrors), f"Prototype-name URL broke the page: {proto_url} {herrors}"
+                assert (not proto_cfg["polluted"] and proto_cfg["charset"] == "ascii" and proto_cfg["favorites"] == 0
+                        and proto_cfg["scenes"] == "__proto__,constructor" and proto_cfg["customPreset"] == 1
+                        and proto_cfg["sceneApplied"] and proto_cfg["savedProtoName"]), f"Prototype-name config handling failed: {proto_cfg}"
+                assert not herrors, "Runtime errors in host hydration tests:\n" + "\n".join(herrors)
+                notes.append("HOST OK: Lively file-order hydration | Studio<->host last-write-wins across restart | Now-Playing null | WE audio >1.0 | FPS cap")
+                notes.append("UX OK: shortcuts vs typing/focus & keyboard layouts | prototype-name URLs & configs | playlist row removal | Day/Night clicks & restart | inline scenes | percent units | dual-eye master switch | screen saver mode | RGB CSRF/rebinding/read refused")
+                hctx.close()
 
-            # ---- Test H: host eye controls resolve the same live, after a restart with storage and without it ----
-            eye_js = "() => { const D = window.DOJUTSU; return { left: D.state.curEntry.eye.id, right: D.cfg.dualEye ? D.cfg.secondEye : null }; }"
-            # Same host values as at the end of the live session, in Lively's file order
-            replay_js = """async () => {
+                # ---- Test H: host eye controls resolve the same live, after a restart with storage and without it ----
+                eye_js = "() => { const D = window.DOJUTSU; return { left: D.state.curEntry.eye.id, right: D.cfg.dualEye ? D.cfg.secondEye : null }; }"
+                # Same host values as at the end of the live session, in Lively's file order
+                replay_js = """async () => {
               const send = (k, v) => window.livelyPropertyListener(k, v);
               send('preset', 2); send('singleEye', 5); send('dualEye', true); send('dualPreset', 1); send('secondEye', 3);
               await new Promise(r => setTimeout(r, 200));
             }"""
-            eerrors: list[str] = []
+                eerrors: list[str] = []
 
-            def fresh_page(ctx_):
-                def attach(p_):
-                    p_.on("pageerror", lambda e: eerrors.append(f"pageerror: {e}"))
-                    p_.on("console", lambda m: eerrors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
-                p = open_page(ctx_, studio_url, attach)
-                p.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-                return p
+                def fresh_page(ctx_):
+                    def attach(p_):
+                        p_.on("pageerror", lambda e: eerrors.append(f"pageerror: {e}"))
+                        p_.on("console", lambda m: eerrors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+                    p = open_page(ctx_, studio_url, attach)
+                    p.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                    return p
 
-            ectx = browser.new_context(viewport={"width": 1280, "height": 720})
-            epage = fresh_page(ectx)
-            live = epage.evaluate("""async () => {
+                ectx = browser.new_context(viewport={"width": 1280, "height": 720})
+                epage = fresh_page(ectx)
+                live = epage.evaluate("""async () => {
               const send = (k, v) => window.livelyPropertyListener(k, v);
               const D = window.DOJUTSU, out = {};
               // Lively file order with a locked eye and a combo: the combo sets both eyes (startup used to give Itachi + Rinnegan)
@@ -2977,49 +2990,50 @@ def run_runtime_checks() -> list[str]:
               out.comboBack = D.state.curEntry.eye.id === 'sasuke-ems' && D.cfg.secondEye === 'sasuke-rinnegan';
               return out;
             }""")
-            assert all(live.values()), f"Host eye precedence (live) failed: {live}"
-            live_eyes = epage.evaluate(eye_js)
-            epage.wait_for_timeout(450 * SLOW)
-            # Restart with storage (Lively "Disk cache" on, or Wallpaper Engine): unchanged values keep the same screen
-            epage.reload(wait_until="domcontentloaded")
-            epage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            epage.evaluate(replay_js)
-            kept_eyes = epage.evaluate(eye_js)
-            # Restart without storage (Lively's default "Disk cache" off = a new profile) must show the same eyes
-            nctx = browser.new_context(viewport={"width": 1280, "height": 720})
-            npage = fresh_page(nctx)
-            npage.evaluate(replay_js)
-            fresh_eyes = npage.evaluate(eye_js)
-            assert live_eyes == kept_eyes == fresh_eyes == {"left": "sasuke-ems", "right": "sasuke-rinnegan"}, \
-                f"Live vs restart mismatch: live={live_eyes} kept={kept_eyes} fresh={fresh_eyes}"
-            nctx.close()
-            ectx.close()
-            # Wallpaper Engine keeps its profile: never show the Lively note there
-            wctx = browser.new_context(viewport={"width": 1280, "height": 720})
-            wpage = fresh_page(wctx)
-            we_note_hidden = wpage.evaluate("""() => {
+                assert all(live.values()), f"Host eye precedence (live) failed: {live}"
+                live_eyes = epage.evaluate(eye_js)
+                epage.wait_for_timeout(450 * SLOW)
+                # Restart with storage (Lively "Disk cache" on, or Wallpaper Engine): unchanged values keep the same screen
+                epage.reload(wait_until="domcontentloaded")
+                epage.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                epage.evaluate(replay_js)
+                kept_eyes = epage.evaluate(eye_js)
+                # Restart without storage (Lively's default "Disk cache" off = a new profile) must show the same eyes
+                nctx = browser.new_context(viewport={"width": 1280, "height": 720})
+                npage = fresh_page(nctx)
+                npage.evaluate(replay_js)
+                fresh_eyes = npage.evaluate(eye_js)
+                assert live_eyes == kept_eyes == fresh_eyes == {"left": "sasuke-ems", "right": "sasuke-rinnegan"}, \
+                    f"Live vs restart mismatch: live={live_eyes} kept={kept_eyes} fresh={fresh_eyes}"
+                nctx.close()
+                ectx.close()
+                # Wallpaper Engine keeps its profile: never show the Lively note there
+                wctx = browser.new_context(viewport={"width": 1280, "height": 720})
+                wpage = fresh_page(wctx)
+                we_note_hidden = wpage.evaluate("""() => {
               window.wallpaperPropertyListener.applyUserProperties({ glow: { value: 60 } });
               window.DOJUTSU.openConfig(true);
               return document.getElementById('host-note').hidden;
             }""")
-            assert we_note_hidden, "Lively-only host note shown under Wallpaper Engine"
-            wctx.close()
-            assert not eerrors, "Runtime errors in host eye precedence tests:\n" + "\n".join(eerrors)
-            notes.append("HOST EYES OK: combo > lock > playlist identical live, after restart with storage and with a fresh profile")
-            notes.append(check_lively_notes(browser, studio_url))
+                assert we_note_hidden, "Lively-only host note shown under Wallpaper Engine"
+                wctx.close()
+                assert not eerrors, "Runtime errors in host eye precedence tests:\n" + "\n".join(eerrors)
+                notes.append("HOST EYES OK: combo > lock > playlist identical live, after restart with storage and with a fresh profile")
+                notes.append(check_lively_notes(browser, studio_url))
 
-            # ---- Test I: resilience and pacing (GPU reset, shared storage, links, panel, frame pacing, reduced motion) ----
-            ierrors: list[str] = []
+            if "settings" in parts:
+                # ---- Test I: resilience and pacing (GPU reset, shared storage, links, panel, frame pacing, reduced motion) ----
+                ierrors: list[str] = []
 
-            def i_page(ctx_, url):
-                p = open_page(ctx_, url, lambda p_: p_.on("pageerror", lambda e: ierrors.append(f"pageerror: {e}")))
-                p.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-                return p
+                def i_page(ctx_, url):
+                    p = open_page(ctx_, url, lambda p_: p_.on("pageerror", lambda e: ierrors.append(f"pageerror: {e}")))
+                    p.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                    return p
 
-            ictx = browser.new_context(viewport={"width": 960, "height": 540})
-            ip = i_page(ictx, studio_url)
-            # 1) A lost and restored WebGL context still switches eyes (the shader extension belongs to the old context)
-            gpu = ip.evaluate("""async () => {
+                ictx = browser.new_context(viewport={"width": 960, "height": 540})
+                ip = i_page(ictx, studio_url)
+                # 1) A lost and restored WebGL context still switches eyes (the shader extension belongs to the old context)
+                gpu = ip.evaluate("""async () => {
               const D = window.DOJUTSU, ext = document.getElementById('c').getContext('webgl2').getExtension('WEBGL_lose_context');
               if(!ext) return {skipped: true};
               ext.loseContext();
@@ -3032,100 +3046,100 @@ def run_runtime_checks() -> list[str]:
               while(D.state.morph < 0.999 && performance.now() - t0 < 6000) await new Promise(r => setTimeout(r, 100));
               return {morph: D.state.morph, eye: D.state.curEntry.eye.id, running: D._stats().running};
             }""")
-            assert gpu.get("skipped") or (gpu["morph"] >= 0.999 and gpu["eye"] == "rinnegan" and gpu["running"]), f"Eye switch after a GPU context restore failed: {gpu}"
-            # A context the browser never gives back: the page loads again every time, but not more often than the set gap,
-            # and a hidden page waits until it is shown (phones drop the context of hidden pages). Short times for the test.
-            def quick(route):
-                body = route.fetch().text()
-                for old, new in (("GL_RELOAD_GAP = 60000", "GL_RELOAD_GAP = 2500"), ("setTimeout(glRecover, 5000)", "setTimeout(glRecover, 300)"),
-                                 ("setTimeout(glRecover, 1500)", "setTimeout(glRecover, 300)")):
-                    assert body.count(old) == 1, f"Recovery code changed: {old}"
-                    body = body.replace(old, new)
-                route.fulfill(body=body, content_type="text/html; charset=utf-8")
-            lctx = browser.new_context(viewport={"width": 480, "height": 270})
-            lctx.route("**/index.html*", quick)
-            lost = i_page(lctx, studio_url)
-            lose = "() => { window.__old = true; const x = document.getElementById('c').getContext('webgl2').getExtension('WEBGL_lose_context'); if(x) x.loseContext(); return Boolean(x); }"
-            back = "() => !window.__old && Boolean(window.DOJUTSU && window.DOJUTSU._stats) && window.DOJUTSU._stats().running && !document.getElementById('c').getContext('webgl2').isContextLost()"
-            if lost.evaluate(lose):
-                starts = []
-                for n in range(2):
-                    if n: lost.evaluate(lose)
+                assert gpu.get("skipped") or (gpu["morph"] >= 0.999 and gpu["eye"] == "rinnegan" and gpu["running"]), f"Eye switch after a GPU context restore failed: {gpu}"
+                # A context the browser never gives back: the page loads again every time, but not more often than the set gap,
+                # and a hidden page waits until it is shown (phones drop the context of hidden pages). Short times for the test.
+                def quick(route):
+                    body = route.fetch().text()
+                    for old, new in (("GL_RELOAD_GAP = 60000", "GL_RELOAD_GAP = 2500"), ("setTimeout(glRecover, 5000)", "setTimeout(glRecover, 300)"),
+                                     ("setTimeout(glRecover, 1500)", "setTimeout(glRecover, 300)")):
+                        assert body.count(old) == 1, f"Recovery code changed: {old}"
+                        body = body.replace(old, new)
+                    route.fulfill(body=body, content_type="text/html; charset=utf-8")
+                lctx = browser.new_context(viewport={"width": 480, "height": 270})
+                lctx.route("**/index.html*", quick)
+                lost = i_page(lctx, studio_url)
+                lose = "() => { window.__old = true; const x = document.getElementById('c').getContext('webgl2').getExtension('WEBGL_lose_context'); if(x) x.loseContext(); return Boolean(x); }"
+                back = "() => !window.__old && Boolean(window.DOJUTSU && window.DOJUTSU._stats) && window.DOJUTSU._stats().running && !document.getElementById('c').getContext('webgl2').isContextLost()"
+                if lost.evaluate(lose):
+                    starts = []
+                    for n in range(2):
+                        if n: lost.evaluate(lose)
+                        lost.wait_for_function(back, timeout=15000 * SLOW)
+                        starts.append(lost.evaluate("() => performance.timeOrigin"))
+                    assert starts[1] - starts[0] > 2300, f"The page was loaded again too soon after a lost context: {starts}"
+                    hide = "(h) => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => h}); document.dispatchEvent(new Event('visibilitychange')); }"
+                    lost.wait_for_timeout(2600); lost.evaluate(hide, True); lost.evaluate(lose); lost.wait_for_timeout(900 * SLOW)
+                    assert lost.evaluate("() => window.__old === true"), "A hidden page was loaded again"
+                    lost.evaluate(hide, False)
                     lost.wait_for_function(back, timeout=15000 * SLOW)
-                    starts.append(lost.evaluate("() => performance.timeOrigin"))
-                assert starts[1] - starts[0] > 2300, f"The page was loaded again too soon after a lost context: {starts}"
-                hide = "(h) => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => h}); document.dispatchEvent(new Event('visibilitychange')); }"
-                lost.wait_for_timeout(2600); lost.evaluate(hide, True); lost.evaluate(lose); lost.wait_for_timeout(900 * SLOW)
-                assert lost.evaluate("() => window.__old === true"), "A hidden page was loaded again"
-                lost.evaluate(hide, False)
-                lost.wait_for_function(back, timeout=15000 * SLOW)
-                lost.wait_for_timeout(2600); lost.evaluate("() => window.DOJUTSU._setPaused(true)"); lost.evaluate(lose); lost.wait_for_timeout(900 * SLOW)
-                assert lost.evaluate("() => window.__old === true"), "A page the host has paused was loaded again"
-                lost.evaluate("() => window.DOJUTSU._setPaused(false)")
-                lost.wait_for_function(back, timeout=15000 * SLOW)
-            lctx.close()
-            # 2) Two instances sharing storage keep each other's changes
-            ip.evaluate("() => { localStorage.clear(); }")
-            ip.reload(wait_until="domcontentloaded"); ip.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            ip2 = i_page(ictx, studio_url)
-            # Both pages start with no saved data, so each runs its first-run config.json load; wait until both are idle
-            for page_ in (ip, ip2):
-                page_.wait_for_function("() => !window.DOJUTSU._stats().configLoading", timeout=10000 * SLOW)
-            ip.evaluate("() => { window.DOJUTSU.prop('glow', 20); window.DOJUTSU.applyConfig({customScenes: {'Desk A': {eye: 'kurama', glow: 30}}}); }")
-            stored_js = "() => { const s = JSON.parse(localStorage.getItem('dojutsu_studio_v1') || 'null'); return s && s.cfg; }"
-            ip.wait_for_function("() => { const s = JSON.parse(localStorage.getItem('dojutsu_studio_v1') || 'null'); return !!(s && s.cfg.glow === 20 && s.cfg.customScenes['Desk A']); }", timeout=10000 * SLOW)
-            idx_before = ip2.evaluate("() => window.DOJUTSU.state.plIdx")
-            ip2.evaluate("() => window.DOJUTSU.click(480, 270)")
-            ip2.wait_for_function(f"() => {{ const s = JSON.parse(localStorage.getItem('dojutsu_studio_v1') || 'null'); return !!(s && s.idx !== {idx_before}); }}", timeout=10000 * SLOW)
-            stored = ip.evaluate(stored_js)
-            assert stored["glow"] == 20 and "Desk A" in stored["customScenes"], f"A second instance overwrote saved changes: glow={stored['glow']} scenes={list(stored['customScenes'])}"
-            ip2.close()
-            # 3) A shared link shows its look but does not replace the saved settings
-            ip.goto(studio_url + "?eye=kurama&atmo=bloodmoon&hud=false", wait_until="domcontentloaded")
-            ip.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            linked = ip.evaluate("() => ({eye: window.DOJUTSU.state.curEntry.eye.id, atmo: window.DOJUTSU.cfg.atmosphere, hud: window.DOJUTSU.cfg.hud})")
-            ip.wait_for_timeout(500 * SLOW)
-            ip.goto(studio_url, wait_until="domcontentloaded")
-            ip.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            plain = ip.evaluate("() => ({atmo: window.DOJUTSU.cfg.atmosphere, hud: window.DOJUTSU.cfg.hud, glow: Math.round(window.DOJUTSU.cfg.glow * 100)})")
-            assert linked == {"eye": "kurama", "atmo": "bloodmoon", "hud": False}, f"URL parameters not applied: {linked}"
-            assert plain == {"atmo": "rain", "hud": True, "glow": 20}, f"A shared link changed the saved settings: {plain}"
-            # "Copy link to this look": the link opens the same look for a visitor with other settings and leaves those alone
-            look_js = """() => { const D = window.DOJUTSU, c = D.cfg, s = D.state; return [s.curEntry.eye.id, s.main.map(v => v.toFixed(3)).join(), s.hot.map(v => v.toFixed(3)).join(),
+                    lost.wait_for_timeout(2600); lost.evaluate("() => window.DOJUTSU._setPaused(true)"); lost.evaluate(lose); lost.wait_for_timeout(900 * SLOW)
+                    assert lost.evaluate("() => window.__old === true"), "A page the host has paused was loaded again"
+                    lost.evaluate("() => window.DOJUTSU._setPaused(false)")
+                    lost.wait_for_function(back, timeout=15000 * SLOW)
+                lctx.close()
+                # 2) Two instances sharing storage keep each other's changes
+                ip.evaluate("() => { localStorage.clear(); }")
+                ip.reload(wait_until="domcontentloaded"); ip.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                ip2 = i_page(ictx, studio_url)
+                # Both pages start with no saved data, so each runs its first-run config.json load; wait until both are idle
+                for page_ in (ip, ip2):
+                    page_.wait_for_function("() => !window.DOJUTSU._stats().configLoading", timeout=10000 * SLOW)
+                ip.evaluate("() => { window.DOJUTSU.prop('glow', 20); window.DOJUTSU.applyConfig({customScenes: {'Desk A': {eye: 'kurama', glow: 30}}}); }")
+                stored_js = "() => { const s = JSON.parse(localStorage.getItem('dojutsu_studio_v1') || 'null'); return s && s.cfg; }"
+                ip.wait_for_function("() => { const s = JSON.parse(localStorage.getItem('dojutsu_studio_v1') || 'null'); return !!(s && s.cfg.glow === 20 && s.cfg.customScenes['Desk A']); }", timeout=10000 * SLOW)
+                idx_before = ip2.evaluate("() => window.DOJUTSU.state.plIdx")
+                ip2.evaluate("() => window.DOJUTSU.click(480, 270)")
+                ip2.wait_for_function(f"() => {{ const s = JSON.parse(localStorage.getItem('dojutsu_studio_v1') || 'null'); return !!(s && s.idx !== {idx_before}); }}", timeout=10000 * SLOW)
+                stored = ip.evaluate(stored_js)
+                assert stored["glow"] == 20 and "Desk A" in stored["customScenes"], f"A second instance overwrote saved changes: glow={stored['glow']} scenes={list(stored['customScenes'])}"
+                ip2.close()
+                # 3) A shared link shows its look but does not replace the saved settings
+                ip.goto(studio_url + "?eye=kurama&atmo=bloodmoon&hud=false", wait_until="domcontentloaded")
+                ip.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                linked = ip.evaluate("() => ({eye: window.DOJUTSU.state.curEntry.eye.id, atmo: window.DOJUTSU.cfg.atmosphere, hud: window.DOJUTSU.cfg.hud})")
+                ip.wait_for_timeout(500 * SLOW)
+                ip.goto(studio_url, wait_until="domcontentloaded")
+                ip.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                plain = ip.evaluate("() => ({atmo: window.DOJUTSU.cfg.atmosphere, hud: window.DOJUTSU.cfg.hud, glow: Math.round(window.DOJUTSU.cfg.glow * 100)})")
+                assert linked == {"eye": "kurama", "atmo": "bloodmoon", "hud": False}, f"URL parameters not applied: {linked}"
+                assert plain == {"atmo": "rain", "hud": True, "glow": 20}, f"A shared link changed the saved settings: {plain}"
+                # "Copy link to this look": the link opens the same look for a visitor with other settings and leaves those alone
+                look_js = """() => { const D = window.DOJUTSU, c = D.cfg, s = D.state; return [s.curEntry.eye.id, s.main.map(v => v.toFixed(3)).join(), s.hot.map(v => v.toFixed(3)).join(),
               c.density, c.glow, c.spinSpeed, c.hud, c.hudPos, c.bg, c.offsetX, c.offsetY, c.eyeScale, c.dualEye, c.secondEye, c.eyeGap, c.atmosphere, c.behavior, c.charset,
               c.mangaFilter, c.showClock, c.clockPos, c.clock12h, c.jutsuOverride, c.dayNightMode, c.mediaTheme]; }"""
-            looks = [
-                {"atmosphere": "embers", "glow": 90, "density": 10, "dualEye": True, "secondEye": "mirror"},
-                {"dualEye": True, "secondEye": "rinnegan", "eyeGap": 60, "charset": "katakana", "eyeScale": 85, "offsetX": -12, "offsetY": 7, "useEyeTheme": False, "theme": "gold"},
-                {"customColorEnabled": True, "customMainColor": "#12ab9f", "customHotColor": "#fedcba", "showClock": True, "clockPos": "top-left", "clock12h": True, "hudPos": "bottom-right",
-                 "background": False, "mangaFilter": True, "behavior": "predator", "spinSpeed": 40, "jutsuOverride": 32},
-                {"showHud": False},
-            ]
-            ictx.grant_permissions(["clipboard-read", "clipboard-write"])
-            for eye_, look in zip(("shion", "kurama", "itachi-ms", "jougan"), looks):
-                ip.goto(studio_url + "?embed=1", wait_until="domcontentloaded")
-                ip.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-                ip.evaluate("([eye, look]) => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig(look); D.setEye(eye, true); D.openConfig(true); document.getElementById('btn-share').click(); }", [eye_, look])
-                sent = ip.evaluate(look_js)
-                link = ip.evaluate("() => document.getElementById('share-url').value")
-                ip.wait_for_function("(l) => navigator.clipboard.readText().then(t => t === l)", arg=link, timeout=5000 * SLOW)
-                assert link.startswith("https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/dojutsu-studio/index.html?eye=" + eye_ + "&look=1"), f"Link to the look: {link}"
-                assert len(link) < 420, f"Link to the look is too long: {link}"
-                # The visitor: every shared setting has another value, and this eye has its own color and speed in the playlist
-                visitor = {"playlist": [{"eye": eye_, "theme": "tenseigan", "spinSpeed": 250}, "byakugan"], "glow": 33, "density": 16, "dualEye": True, "secondEye": "kaneki", "eyeGap": 30, "eyeScale": 120,
-                           "atmosphere": "bloodmoon", "charset": "binary", "customColorEnabled": True, "customMainColor": "#00ff00", "showClock": True, "clockPos": "top-right", "hudPos": "bottom-left",
-                           "dayNightMode": True, "mangaFilter": True, "background": False, "offsetX": 20, "behavior": "hypnotic", "jutsuOverride": 5, "spinSpeed": 210, "schemaVersion": 3}
-                ip.goto(studio_url + "?manual=1", wait_until="domcontentloaded")
-                ip.evaluate("(cfg) => localStorage.setItem('dojutsu_studio_v1', JSON.stringify({schemaVersion: 3, idx: 1, cfg}))", visitor)
-                ip.goto(studio_url + link[link.index("?"):], wait_until="domcontentloaded")
-                ip.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-                got = ip.evaluate(look_js)
-                assert got == sent, f"The link shows another look: {link}\n  sent {sent}\n  got  {got}"
-                ip.wait_for_timeout(400 * SLOW)
-                kept = ip.evaluate(stored_js)
-                assert all(kept[k] == visitor[k] for k in ("glow", "density", "atmosphere", "secondEye", "customMainColor", "dayNightMode")), f"Opening a link changed the visitor's saved settings: {kept}"
-            # 4) The closed panel is out of the tab order; [C] CONFIG stays available with the title hidden
-            panel_state = ip.evaluate("""() => {
+                looks = [
+                    {"atmosphere": "embers", "glow": 90, "density": 10, "dualEye": True, "secondEye": "mirror"},
+                    {"dualEye": True, "secondEye": "rinnegan", "eyeGap": 60, "charset": "katakana", "eyeScale": 85, "offsetX": -12, "offsetY": 7, "useEyeTheme": False, "theme": "gold"},
+                    {"customColorEnabled": True, "customMainColor": "#12ab9f", "customHotColor": "#fedcba", "showClock": True, "clockPos": "top-left", "clock12h": True, "hudPos": "bottom-right",
+                     "background": False, "mangaFilter": True, "behavior": "predator", "spinSpeed": 40, "jutsuOverride": 32},
+                    {"showHud": False},
+                ]
+                ictx.grant_permissions(["clipboard-read", "clipboard-write"])
+                for eye_, look in zip(("shion", "kurama", "itachi-ms", "jougan"), looks):
+                    ip.goto(studio_url + "?embed=1", wait_until="domcontentloaded")
+                    ip.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                    ip.evaluate("([eye, look]) => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig(look); D.setEye(eye, true); D.openConfig(true); document.getElementById('btn-share').click(); }", [eye_, look])
+                    sent = ip.evaluate(look_js)
+                    link = ip.evaluate("() => document.getElementById('share-url').value")
+                    ip.wait_for_function("(l) => navigator.clipboard.readText().then(t => t === l)", arg=link, timeout=5000 * SLOW)
+                    assert link.startswith("https://myasincavdar.github.io/dojutsu-ascii-wallpaper-studio/dojutsu-studio/index.html?eye=" + eye_ + "&look=1"), f"Link to the look: {link}"
+                    assert len(link) < 420, f"Link to the look is too long: {link}"
+                    # The visitor: every shared setting has another value, and this eye has its own color and speed in the playlist
+                    visitor = {"playlist": [{"eye": eye_, "theme": "tenseigan", "spinSpeed": 250}, "byakugan"], "glow": 33, "density": 16, "dualEye": True, "secondEye": "kaneki", "eyeGap": 30, "eyeScale": 120,
+                               "atmosphere": "bloodmoon", "charset": "binary", "customColorEnabled": True, "customMainColor": "#00ff00", "showClock": True, "clockPos": "top-right", "hudPos": "bottom-left",
+                               "dayNightMode": True, "mangaFilter": True, "background": False, "offsetX": 20, "behavior": "hypnotic", "jutsuOverride": 5, "spinSpeed": 210, "schemaVersion": 3}
+                    ip.goto(studio_url + "?manual=1", wait_until="domcontentloaded")
+                    ip.evaluate("(cfg) => localStorage.setItem('dojutsu_studio_v1', JSON.stringify({schemaVersion: 3, idx: 1, cfg}))", visitor)
+                    ip.goto(studio_url + link[link.index("?"):], wait_until="domcontentloaded")
+                    ip.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                    got = ip.evaluate(look_js)
+                    assert got == sent, f"The link shows another look: {link}\n  sent {sent}\n  got  {got}"
+                    ip.wait_for_timeout(400 * SLOW)
+                    kept = ip.evaluate(stored_js)
+                    assert all(kept[k] == visitor[k] for k in ("glow", "density", "atmosphere", "secondEye", "customMainColor", "dayNightMode")), f"Opening a link changed the visitor's saved settings: {kept}"
+                # 4) The closed panel is out of the tab order; [C] CONFIG stays available with the title hidden
+                panel_state = ip.evaluate("""() => {
               const D = window.DOJUTSU, panel = document.getElementById('panel'), btn = document.getElementById('cfg-btn');
               const closedInert = panel.inert === true && getComputedStyle(panel).visibility === 'hidden';
               D.prop('showHud', false);
@@ -3135,15 +3149,15 @@ def run_runtime_checks() -> list[str]:
               D.openConfig(false); D.prop('showHud', true);
               return {closedInert, btnShown, openOk};
             }""")
-            assert all(panel_state.values()), f"Panel accessibility state wrong: {panel_state}"
-            ictx.close()
-            check_everyday_use(browser, studio_url)
-            check_android_pages(browser, studio_url)
-            # 5) Frame pacing on a simulated 144 Hz display (timers and animation frames on a virtual clock)
-            pctx = browser.new_context(viewport={"width": 320, "height": 180})
-            pctx.add_init_script(FAKE_CLOCK)
-            pp = i_page(pctx, studio_url + "?embed=1")
-            pacing = pp.evaluate("""() => {
+                assert all(panel_state.values()), f"Panel accessibility state wrong: {panel_state}"
+                ictx.close()
+                check_everyday_use(browser, studio_url)
+                check_android_pages(browser, studio_url)
+                # 5) Frame pacing on a simulated 144 Hz display (timers and animation frames on a virtual clock)
+                pctx = browser.new_context(viewport={"width": 320, "height": 180})
+                pctx.add_init_script(FAKE_CLOCK)
+                pp = i_page(pctx, studio_url + "?embed=1")
+                pacing = pp.evaluate("""() => {
               const D = window.DOJUTSU, out = {};
               // Only the number of rendered frames is measured. Hundreds of real frames drawn at once would queue up
               // in a software GPU for minutes and stall the next page, so the draw calls do nothing here.
@@ -3167,26 +3181,26 @@ def run_runtime_checks() -> list[str]:
               }
               return out;
             }""")
-            for key, (fps_seen, wakeups) in pacing.items():
-                limit = int(key.split("/")[1])
-                assert abs(fps_seen - limit) <= 1.0 and wakeups < int(key.split("Hz")[0]), f"Frame pacing {key}: {fps_seen} FPS, {wakeups} wake-ups/s"
-            pctx.close()
-            # 6) Reduce motion: no automatic or 4-click glitch, softer flashes and shake
-            rctx = browser.new_context(viewport={"width": 640, "height": 360}, reduced_motion="reduce")
-            rp = i_page(rctx, studio_url)
-            reduced = rp.evaluate("""() => {
+                for key, (fps_seen, wakeups) in pacing.items():
+                    limit = int(key.split("/")[1])
+                    assert abs(fps_seen - limit) <= 1.0 and wakeups < int(key.split("Hz")[0]), f"Frame pacing {key}: {fps_seen} FPS, {wakeups} wake-ups/s"
+                pctx.close()
+                # 6) Reduce motion: no automatic or 4-click glitch, softer flashes and shake
+                rctx = browser.new_context(viewport={"width": 640, "height": 360}, reduced_motion="reduce")
+                rp = i_page(rctx, studio_url)
+                reduced = rp.evaluate("""() => {
               const D = window.DOJUTSU;
               D.state.nextMicroGlitch = 0; D.step(0.05);
               const auto = D.state.glitchPeak;
               for(let i = 0; i < 5; i++) D.click(320, 180);
               return {auto, clicks: D.state.glitchPeak};
             }""")
-            assert reduced == {"auto": 0, "clicks": 0}, f"Reduced motion still glitches: {reduced}"
-            rctx.close()
-            # 7) "Glitch effect" off: none of the four ways starts one, and the picture is the same as before when it is on
-            gctx = browser.new_context(viewport={"width": 640, "height": 360})
-            gp = i_page(gctx, studio_url)
-            glitch = gp.evaluate("""async (slow) => {
+                assert reduced == {"auto": 0, "clicks": 0}, f"Reduced motion still glitches: {reduced}"
+                rctx.close()
+                # 7) "Glitch effect" off: none of the four ways starts one, and the picture is the same as before when it is on
+                gctx = browser.new_context(viewport={"width": 640, "height": 360})
+                gp = i_page(gctx, studio_url)
+                glitch = gp.evaluate("""async (slow) => {
               const D = window.DOJUTSU, S = D.state, out = {}, rest = () => { S.glitchUntil = -1; S.glitchPeak = 0; S.nextMicroGlitch = 1e9; S.clicks.length = 0; };
               // The eye changes once its shader is ready, so wait for the start of a glitch before its strength is read
               const level = async () => { for(let i = 0; i < 100 * slow && !(S.glitchUntil > S.t); i++){ D.step(0.02); await new Promise(r => setTimeout(r, 20)); } D.step(0.02); return D._stats().glitch > 0; };
@@ -3195,223 +3209,226 @@ def run_runtime_checks() -> list[str]:
               for(const on of [true, false]){ D.prop('glitchOn', on); out[on] = []; for(const [n, go] of Object.entries(ways)){ rest(); go(); if(await level()) out[on].push(n); } }
               out.box = document.getElementById('chk-glitch').checked; document.getElementById('chk-glitch').click(); out.cfg = D.cfg.glitchOn; return out;
             }""", SLOW)
-            assert glitch["true"] == ["auto", "eye", "clicks", "key"] and glitch["false"] == [], f"Glitch effect switch: {glitch}"
-            assert glitch["box"] is False and glitch["cfg"] is True, f"Glitch effect switch in the Studio: {glitch}"
-            gctx.close()
-            assert not ierrors, "Runtime errors in resilience tests:\n" + "\n".join(ierrors)
-            notes.append("RESILIENCE OK: GPU context restore and reload after every loss | shared storage merge | links don't persist | closed panel inert | "
-                         f"pacing {', '.join(f'{k}={v[0]:g}fps' for k, v in pacing.items())} | reduced motion")
+                assert glitch["true"] == ["auto", "eye", "clicks", "key"] and glitch["false"] == [], f"Glitch effect switch: {glitch}"
+                assert glitch["box"] is False and glitch["cfg"] is True, f"Glitch effect switch in the Studio: {glitch}"
+                gctx.close()
+                assert not ierrors, "Runtime errors in resilience tests:\n" + "\n".join(ierrors)
+                notes.append("RESILIENCE OK: GPU context restore and reload after every loss | shared storage merge | links don't persist | closed panel inert | "
+                             f"pacing {', '.join(f'{k}={v[0]:g}fps' for k, v in pacing.items())} | reduced motion")
 
-            # ---- Test J: every jutsu compiles, shows on screen while it runs and ends cleanly ----
-            jerrors: list[str] = []
-            jctx = browser.new_context(viewport={"width": 640, "height": 360})
-            jp = jctx.new_page()
-            jp.on("pageerror", lambda e: jerrors.append(f"pageerror: {e}"))
-            jp.on("console", lambda m: jerrors.append(m.text) if m.type in ("error", "warning") else None)
-            jp.goto(f"{studio_url}?manual=1&eye=itachi-ms", wait_until="domcontentloaded")
-            jp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            studio_html = (STUDIO_DIR / "index.html").read_text(encoding="utf-8")
-            jutsu_ids = [j for j in BUILD.parse_js_array(studio_html, "LIVELY_JUTSU_OVERRIDES", numeric=True) if j]
+            if "jutsu" in parts:
+                # ---- Test J: every jutsu compiles, shows on screen while it runs and ends cleanly ----
+                jerrors: list[str] = []
+                jctx = browser.new_context(viewport={"width": 640, "height": 360})
+                jp = jctx.new_page()
+                jp.on("pageerror", lambda e: jerrors.append(f"pageerror: {e}"))
+                jp.on("console", lambda m: jerrors.append(m.text) if m.type in ("error", "warning") else None)
+                jp.goto(f"{studio_url}?manual=1&eye=itachi-ms", wait_until="domcontentloaded")
+                jp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                studio_html = (STUDIO_DIR / "index.html").read_text(encoding="utf-8")
+                jutsu_ids = [j for j in BUILD.parse_js_array(studio_html, "LIVELY_JUTSU_OVERRIDES", numeric=True) if j]
 
-            def j_shot():
-                with Image.open(io.BytesIO(jp.screenshot(type="png"))) as im:
-                    return im.convert("L").resize((160, 90))
+                def j_shot():
+                    with Image.open(io.BytesIO(jp.screenshot(type="png"))) as im:
+                        return im.convert("L").resize((160, 90))
 
-            def j_diff(a, b):
-                # mean absolute difference per pixel (0-255)
-                return ImageStat.Stat(ImageChops.difference(a, b)).mean[0]
+                def j_diff(a, b):
+                    # mean absolute difference per pixel (0-255)
+                    return ImageStat.Stat(ImageChops.difference(a, b)).mean[0]
 
-            jfail = []
-            for jid in jutsu_ids:
-                jp.evaluate("""(jid) => { const D = window.DOJUTSU; D.resetDefaults();
+                jfail = []
+                for jid in jutsu_ids:
+                    jp.evaluate("""(jid) => { const D = window.DOJUTSU; D.resetDefaults();
                   D.applyConfig({jutsuEnabled: true, jutsuOverride: jid}); D.setEye('itachi-ms', true);
                   for(let i = 0; i < 10; i++) D.step(1 / 30); }""", jid)
-                base = j_shot()
-                started = jp.evaluate("""async () => { const D = window.DOJUTSU; D.castJutsu();
+                    base = j_shot()
+                    started = jp.evaluate("""async () => { const D = window.DOJUTSU; D.castJutsu();
                   // A jutsu with a picture waits until it is decoded, in real time
                   for(let i = 0; i < 2000 && D._stats().jutsu.waiting; i++){ D.step(1e-4); await new Promise(r => setTimeout(r, 5)); }
                   for(let i = 0; i < 30 && !D._stats().jutsu.running; i++) D.step(1 / 30);
                   return D._stats().jutsu; }""")
-                dur = jp.evaluate("() => window.DOJUTSU.state.jutsuDur")
-                jp.evaluate("(n) => { for(let i = 0; i < n; i++) window.DOJUTSU.step(1 / 30); }", round(dur * 0.55 * 30))
-                mid = j_shot()
-                jp.evaluate("(n) => { for(let i = 0; i < n; i++) window.DOJUTSU.step(1 / 30); }", round(dur * 0.45 * 30) + 30)
-                end = jp.evaluate("() => ({jutsu: window.DOJUTSU.state.jutsu, s: window.DOJUTSU._stats().jutsu})")
-                visible = j_diff(base, mid)
-                if not (started["running"] and started["type"] == jid and started["programs"].get(str(jid)) == "ready"):
-                    jfail.append(f"{jid}: did not start ({started})")
-                elif visible < 2.0:
-                    jfail.append(f"{jid}: barely visible (mean difference {visible:.2f})")
-                elif end["jutsu"] != 0 or end["s"]["running"]:
-                    jfail.append(f"{jid}: did not end ({end})")
-            # The Izanagi eyes cast Izanagi, the other eyes cycle through their own list
-            cycle = jp.evaluate("""() => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig({jutsuEnabled: true});
+                    dur = jp.evaluate("() => window.DOJUTSU.state.jutsuDur")
+                    jp.evaluate("(n) => { for(let i = 0; i < n; i++) window.DOJUTSU.step(1 / 30); }", round(dur * 0.55 * 30))
+                    mid = j_shot()
+                    jp.evaluate("(n) => { for(let i = 0; i < n; i++) window.DOJUTSU.step(1 / 30); }", round(dur * 0.45 * 30) + 30)
+                    end = jp.evaluate("() => ({jutsu: window.DOJUTSU.state.jutsu, s: window.DOJUTSU._stats().jutsu})")
+                    visible = j_diff(base, mid)
+                    if not (started["running"] and started["type"] == jid and started["programs"].get(str(jid)) == "ready"):
+                        jfail.append(f"{jid}: did not start ({started})")
+                    elif visible < 2.0:
+                        jfail.append(f"{jid}: barely visible (mean difference {visible:.2f})")
+                    elif end["jutsu"] != 0 or end["s"]["running"]:
+                        jfail.append(f"{jid}: did not end ({end})")
+                # The Izanagi eyes cast Izanagi, the other eyes cycle through their own list
+                cycle = jp.evaluate("""() => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig({jutsuEnabled: true});
               D.setEye('itachi-ms', true); const seen = [];
               for(let i = 0; i < 4; i++){ D.castJutsu(); seen.push(D.state.jutsuType); for(let k = 0; k < 200; k++) D.step(1 / 30); }
               return seen; }""")
-            # J always casts; right-click only when the option ("Jutsu on right-click") is on
-            jp.evaluate("() => { const D = window.DOJUTSU; D.resetDefaults(); D.setEye('itachi-ms', true); for(let k = 0; k < 200; k++) D.step(1 / 30); }")
-            jp.mouse.click(320, 180, button="right")
-            right_off = jp.evaluate("() => window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting")
-            jp.keyboard.press("j")
-            j_off = jp.evaluate("() => ({on: window.DOJUTSU.cfg.jutsuEnabled, type: window.DOJUTSU.state.jutsuType, run: window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting})")
-            # Wallpaper Engine passes no right-click or wheel: with the option on, holding the left button casts and a short
-            # click switches the eye on release; dragging the panel scrolls it
-            jp.evaluate("() => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig({jutsuEnabled: true}); D.setEye('itachi-ms', true); for(let k = 0; k < 200; k++) D.step(1 / 30); }")
-            jp.mouse.move(320, 180); jp.mouse.down(); jp.wait_for_timeout(700); jp.mouse.up()
-            hold = jp.evaluate("() => ({run: window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting, eye: window.DOJUTSU.state.curEntry.eye.id})")
-            jp.evaluate("() => { const D = window.DOJUTSU; D.stopJutsu ? D.stopJutsu() : 0; for(let k = 0; k < 300; k++) D.step(1 / 30); }")
-            jp.mouse.click(320, 180)
-            tap = jp.evaluate("() => ({run: window.DOJUTSU._stats().jutsu.waiting, eye: window.DOJUTSU.state.curEntry.eye.id})")
-            # Without clicks: no new eye, no shock wave and no jutsu by click, long press or right-click; the keys still work
-            jp.evaluate("() => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig({clickOn: false, jutsuEnabled: true}); D.setEye('itachi-ms', true); for(let k = 0; k < 400; k++) D.step(1 / 30); }")
-            state = "() => ({eye: window.DOJUTSU.state.curEntry.eye.id, shocks: window.DOJUTSU.state.shocks.length, run: window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting})"
-            shocks = jp.evaluate(state)["shocks"]
-            jp.mouse.click(320, 180); jp.mouse.click(320, 180, button="right")
-            jp.mouse.down(); jp.wait_for_timeout(700); jp.mouse.up()
-            no_clicks = [jp.evaluate(state)]
-            jp.keyboard.press("j"); no_clicks.append(jp.evaluate(state))
-            jp.keyboard.press("Space"); no_clicks.append(jp.evaluate(state))
-            # The Jutsu switch turns every way of casting off, J included
-            jp.evaluate("() => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig({jutsuOn: false}); for(let k = 0; k < 400; k++) D.step(1 / 30); }")
-            jp.keyboard.press("j")
-            off_all = jp.evaluate("() => window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting")
-            # Automatic jutsu: casts on its own at the chosen interval, also with clicks off, one cast after the other, and
-            # never with the Jutsu switch off. A cast by hand starts the count again.
-            timer = jp.evaluate("""() => { const D = window.DOJUTSU, S = D.state, out = {}; let at = [], t = 0; const step = (s) => { for(let k = 0; k < s * 10; k++){ t += 0.1; D.step(0.1); } };
+                # J always casts; right-click only when the option ("Jutsu on right-click") is on
+                jp.evaluate("() => { const D = window.DOJUTSU; D.resetDefaults(); D.setEye('itachi-ms', true); for(let k = 0; k < 200; k++) D.step(1 / 30); }")
+                jp.mouse.click(320, 180, button="right")
+                right_off = jp.evaluate("() => window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting")
+                jp.keyboard.press("j")
+                j_off = jp.evaluate("() => ({on: window.DOJUTSU.cfg.jutsuEnabled, type: window.DOJUTSU.state.jutsuType, run: window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting})")
+                # Wallpaper Engine passes no right-click or wheel: with the option on, holding the left button casts and a short
+                # click switches the eye on release; dragging the panel scrolls it
+                jp.evaluate("() => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig({jutsuEnabled: true}); D.setEye('itachi-ms', true); for(let k = 0; k < 200; k++) D.step(1 / 30); }")
+                jp.mouse.move(320, 180); jp.mouse.down(); jp.wait_for_timeout(700); jp.mouse.up()
+                hold = jp.evaluate("() => ({run: window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting, eye: window.DOJUTSU.state.curEntry.eye.id})")
+                jp.evaluate("() => { const D = window.DOJUTSU; D.stopJutsu ? D.stopJutsu() : 0; for(let k = 0; k < 300; k++) D.step(1 / 30); }")
+                jp.mouse.click(320, 180)
+                tap = jp.evaluate("() => ({run: window.DOJUTSU._stats().jutsu.waiting, eye: window.DOJUTSU.state.curEntry.eye.id})")
+                # Without clicks: no new eye, no shock wave and no jutsu by click, long press or right-click; the keys still work
+                jp.evaluate("() => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig({clickOn: false, jutsuEnabled: true}); D.setEye('itachi-ms', true); for(let k = 0; k < 400; k++) D.step(1 / 30); }")
+                state = "() => ({eye: window.DOJUTSU.state.curEntry.eye.id, shocks: window.DOJUTSU.state.shocks.length, run: window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting})"
+                shocks = jp.evaluate(state)["shocks"]
+                jp.mouse.click(320, 180); jp.mouse.click(320, 180, button="right")
+                jp.mouse.down(); jp.wait_for_timeout(700); jp.mouse.up()
+                no_clicks = [jp.evaluate(state)]
+                jp.keyboard.press("j"); no_clicks.append(jp.evaluate(state))
+                jp.keyboard.press("Space"); no_clicks.append(jp.evaluate(state))
+                # The Jutsu switch turns every way of casting off, J included
+                jp.evaluate("() => { const D = window.DOJUTSU; D.resetDefaults(); D.applyConfig({jutsuOn: false}); for(let k = 0; k < 400; k++) D.step(1 / 30); }")
+                jp.keyboard.press("j")
+                off_all = jp.evaluate("() => window.DOJUTSU._stats().jutsu.running || window.DOJUTSU._stats().jutsu.waiting")
+                # Automatic jutsu: casts on its own at the chosen interval, also with clicks off, one cast after the other, and
+                # never with the Jutsu switch off. A cast by hand starts the count again.
+                timer = jp.evaluate("""() => { const D = window.DOJUTSU, S = D.state, out = {}; let at = [], t = 0; const step = (s) => { for(let k = 0; k < s * 10; k++){ t += 0.1; D.step(0.1); } };
               D.resetDefaults(); const u = D.on('jutsuCast', () => at.push(+t.toFixed(1))); D.setEye('itachi-ms', true); step(30); out.off = at.length;
               D.applyConfig({jutsuAutoSeconds: 10, clickOn: false}); t = 0; step(33); out.at = at;
               D.prop('jutsuOn', false); D.prop('jutsuOn', true); at = []; t = 0; step(6); D.castJutsu(); step(8); out.byHand = at;
               at = []; D.prop('jutsuOn', false); step(25); out.jutsuOff = at.length; D.prop('jutsuOn', true);
               out.limits = [3, 99999, 0, 'x'].map(v => { D.applyConfig({jutsuAutoSeconds: v}); return D.cfg.jutsuAuto; });
               out.host = [1, 5, 0].map(v => { D.prop('jutsuAuto', v); return D.cfg.jutsuAuto; }); u(); return out; }""")
-            # Reading a pixel waits until the GPU has drawn the thousands of frames of this test; before that the browser shows no new ones
-            jp.evaluate("() => { window.DOJUTSU.applyConfig({jutsuOn: true}); const gl = document.querySelector('canvas').getContext('webgl2'); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }")
-            jp.keyboard.press("c")
-            # wait until the panel has slid fully in
-            jp.wait_for_function("() => { const r = document.getElementById('panel').getBoundingClientRect(); return Math.abs(r.right - innerWidth) < 1.5; }", timeout=4000 * SLOW)
-            spot = jp.evaluate("""() => { const b = document.querySelector('#panel .p-body');
+                # Reading a pixel waits until the GPU has drawn the thousands of frames of this test; before that the browser shows no new ones
+                jp.evaluate("() => { window.DOJUTSU.applyConfig({jutsuOn: true}); const gl = document.querySelector('canvas').getContext('webgl2'); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }")
+                jp.keyboard.press("c")
+                # wait until the panel has slid fully in
+                jp.wait_for_function("() => { const r = document.getElementById('panel').getBoundingClientRect(); return Math.abs(r.right - innerWidth) < 1.5; }", timeout=4000 * SLOW)
+                spot = jp.evaluate("""() => { const b = document.querySelector('#panel .p-body');
               const t = [...b.querySelectorAll('.sec-title, .cat-lbl')].map(e => e.getBoundingClientRect()).find(r => r.top > 200 && r.bottom < 340);
               return t ? {x: t.left + 20, y: t.top + t.height / 2} : null; }""")
-            dragged = None
-            if spot:
-                jp.mouse.move(spot["x"], spot["y"]); jp.mouse.down()
-                for k in range(1, 11): jp.mouse.move(spot["x"], spot["y"] - 15 * k)
-                jp.mouse.up()
-                dragged = jp.evaluate("() => document.querySelector('#panel .p-body').scrollTop")
-            # Section tabs and page buttons move the panel with clicks alone
-            jp.evaluate("() => { document.querySelector('#panel .p-body').scrollTop = 0; }")
-            jp.click("#p-down"); jp.wait_for_timeout(600)
-            paged = jp.evaluate("() => document.querySelector('#panel .p-body').scrollTop")
-            jp.click("#p-nav .p-tab:last-child")
-            try:
-                jp.wait_for_function("() => document.querySelector('#p-nav .p-tab.act').textContent === 'EXPORT'", timeout=4000 * SLOW)
-            except Exception:
-                pass
-            tabbed = jp.evaluate("() => document.querySelector('#p-nav .p-tab.act').textContent")
-            # The playlist's own rail: ▼ steps down, a click near the bottom of the track jumps to the end
-            jp.click("#p-nav .p-tab:nth-child(2)")
-            jp.evaluate("() => { document.getElementById('pl-list').scrollTop = 0; }")
-            jp.wait_for_timeout(200)
-            rail_ok = jp.evaluate("() => ({hidden: document.querySelector('#pl-list + .rail').hidden, items: document.getElementById('pl-list').children.length})")
-            if not rail_ok["hidden"]:
-                jp.click("#pl-list + .rail .rail-btn:last-child"); jp.wait_for_timeout(600)
-                rail_ok["stepped"] = jp.evaluate("() => document.getElementById('pl-list').scrollTop")
-                th = jp.evaluate("() => document.querySelector('#pl-list + .rail .rail-track').clientHeight")
-                jp.click("#pl-list + .rail .rail-track", position={"x": 7, "y": th - 1}); jp.wait_for_timeout(200)
-                rail_ok["end"] = jp.evaluate("() => { const b = document.getElementById('pl-list'); return b.scrollHeight - b.clientHeight - b.scrollTop; }")
-            jp.keyboard.press("Escape")
-            # The [C] hint shows only where keys reach the page: none from Wallpaper Engine until a key arrives
-            lp = jctx.new_page()
-            lp.goto(f"{studio_url}?manual=1", wait_until="domcontentloaded")
-            lp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            label = lambda: lp.evaluate("() => document.getElementById('cfg-btn').textContent")
-            labels = [label()]
-            lp.evaluate("() => document.querySelector('#p-nav .p-tab:last-child').click()")   # the capture buttons are in this tab
-            hidden = "() => ['btn-mic', 'btn-export', 'btn-snap4k', 'btn-ascii-txt'].map(id => getComputedStyle(document.getElementById(id).closest('.host-hide')).display === 'none')"
-            shown_in_browser = lp.evaluate(hidden)
-            lp.evaluate("() => window.wallpaperPropertyListener.applyUserProperties({showHud: {value: true}})")
-            labels.append(label())
-            hidden_in_host = lp.evaluate(hidden)
-            lp.keyboard.press("Shift")
-            labels.append(label())
-            jctx.close()
-            assert labels == ["[C] CONFIG", "CONFIG", "[C] CONFIG"], f"CONFIG button label per host / keyboard: {labels}"
-            assert shown_in_browser == [False] * 4 and hidden_in_host == [True] * 4, \
-                f"Mic, export and capture must show in a browser and hide in hosts: {shown_in_browser} / {hidden_in_host}"
-            assert off_all is False, "A jutsu was cast with the Jutsu switch off"
-            assert timer["off"] == 0 and timer["jutsuOff"] == 0 and len(timer["at"]) == 3 and all(9.8 <= b - a <= 10.4 for a, b in zip([0] + timer["at"], timer["at"])), \
-                f"Automatic jutsu: {timer}"
-            assert timer["byHand"] == [6.0], f"A cast by hand must start the count of the automatic jutsu again: {timer}"
-            assert timer["limits"] == [10, 3600, 0, 0] and timer["host"] == [30, 600, 0], f"Automatic jutsu settings: {timer}"
-            assert no_clicks[0] == {"eye": "itachi-ms", "shocks": shocks, "run": False}, f"The picture reacted to the mouse with clicks off: {no_clicks[0]}"
-            assert no_clicks[1]["run"] and no_clicks[2]["eye"] != "itachi-ms", f"J and Space must work with clicks off: {no_clicks}"
-            assert hold["run"] is True and hold["eye"] == "itachi-ms", f"Holding the left button did not cast (or switched the eye): {hold}"
-            assert tap["eye"] != "itachi-ms", f"A short click with the jutsu option on did not switch the eye: {tap}"
-            assert dragged and dragged > 60, f"Dragging the Studio panel did not scroll it: {dragged} (spot {spot})"
-            assert paged > 100 and tabbed == "EXPORT", f"Panel page button / section tab: {paged}, {tabbed}"
-            assert rail_ok.get("stepped", 0) > 20 and rail_ok.get("end", 99) < 3, f"Playlist rail did not scroll the list: {rail_ok}"
-            assert right_off is False, "Right-click cast a jutsu while the option is off"
-            assert j_off["on"] is False and j_off["run"] is True and j_off["type"] in (2, 3, 12), f"J did not cast with the option off: {j_off}"
-            assert not jfail, "Jutsu checks failed:\n" + "\n".join(jfail)
-            assert cycle == [2, 3, 12, 2], f"Itachi should cycle Tsukuyomi, Amaterasu, Susanoo: {cycle}"
-            assert not jerrors, "Errors or warnings while casting jutsu:\n" + "\n".join(jerrors[:10])
-            notes.append(f"JUTSU OK: {len(jutsu_ids)} jutsu compile, show on screen and end cleanly | per-eye cycling | J always, long press by default, right-click only with its option, short click switches the eye, nothing by mouse with clicks off, automatic jutsu | panel tabs, page buttons, playlist rail and drag scroll | [C] only with keys | Jutsu switch | downloads and mic hidden in hosts")
+                dragged = None
+                if spot:
+                    jp.mouse.move(spot["x"], spot["y"]); jp.mouse.down()
+                    for k in range(1, 11): jp.mouse.move(spot["x"], spot["y"] - 15 * k)
+                    jp.mouse.up()
+                    dragged = jp.evaluate("() => document.querySelector('#panel .p-body').scrollTop")
+                # Section tabs and page buttons move the panel with clicks alone
+                jp.evaluate("() => { document.querySelector('#panel .p-body').scrollTop = 0; }")
+                jp.click("#p-down"); jp.wait_for_timeout(600)
+                paged = jp.evaluate("() => document.querySelector('#panel .p-body').scrollTop")
+                jp.click("#p-nav .p-tab:last-child")
+                try:
+                    jp.wait_for_function("() => document.querySelector('#p-nav .p-tab.act').textContent === 'EXPORT'", timeout=4000 * SLOW)
+                except Exception:
+                    pass
+                tabbed = jp.evaluate("() => document.querySelector('#p-nav .p-tab.act').textContent")
+                # The playlist's own rail: ▼ steps down, a click near the bottom of the track jumps to the end
+                jp.click("#p-nav .p-tab:nth-child(2)")
+                jp.evaluate("() => { document.getElementById('pl-list').scrollTop = 0; }")
+                jp.wait_for_timeout(200)
+                rail_ok = jp.evaluate("() => ({hidden: document.querySelector('#pl-list + .rail').hidden, items: document.getElementById('pl-list').children.length})")
+                if not rail_ok["hidden"]:
+                    jp.click("#pl-list + .rail .rail-btn:last-child"); jp.wait_for_timeout(600)
+                    rail_ok["stepped"] = jp.evaluate("() => document.getElementById('pl-list').scrollTop")
+                    th = jp.evaluate("() => document.querySelector('#pl-list + .rail .rail-track').clientHeight")
+                    jp.click("#pl-list + .rail .rail-track", position={"x": 7, "y": th - 1}); jp.wait_for_timeout(200)
+                    rail_ok["end"] = jp.evaluate("() => { const b = document.getElementById('pl-list'); return b.scrollHeight - b.clientHeight - b.scrollTop; }")
+                jp.keyboard.press("Escape")
+                # The [C] hint shows only where keys reach the page: none from Wallpaper Engine until a key arrives
+                lp = jctx.new_page()
+                lp.goto(f"{studio_url}?manual=1", wait_until="domcontentloaded")
+                lp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                label = lambda: lp.evaluate("() => document.getElementById('cfg-btn').textContent")
+                labels = [label()]
+                lp.evaluate("() => document.querySelector('#p-nav .p-tab:last-child').click()")   # the capture buttons are in this tab
+                hidden = "() => ['btn-mic', 'btn-export', 'btn-snap4k', 'btn-ascii-txt'].map(id => getComputedStyle(document.getElementById(id).closest('.host-hide')).display === 'none')"
+                shown_in_browser = lp.evaluate(hidden)
+                lp.evaluate("() => window.wallpaperPropertyListener.applyUserProperties({showHud: {value: true}})")
+                labels.append(label())
+                hidden_in_host = lp.evaluate(hidden)
+                lp.keyboard.press("Shift")
+                labels.append(label())
+                jctx.close()
+                assert labels == ["[C] CONFIG", "CONFIG", "[C] CONFIG"], f"CONFIG button label per host / keyboard: {labels}"
+                assert shown_in_browser == [False] * 4 and hidden_in_host == [True] * 4, \
+                    f"Mic, export and capture must show in a browser and hide in hosts: {shown_in_browser} / {hidden_in_host}"
+                assert off_all is False, "A jutsu was cast with the Jutsu switch off"
+                assert timer["off"] == 0 and timer["jutsuOff"] == 0 and len(timer["at"]) == 3 and all(9.8 <= b - a <= 10.4 for a, b in zip([0] + timer["at"], timer["at"])), \
+                    f"Automatic jutsu: {timer}"
+                assert timer["byHand"] == [6.0], f"A cast by hand must start the count of the automatic jutsu again: {timer}"
+                assert timer["limits"] == [10, 3600, 0, 0] and timer["host"] == [30, 600, 0], f"Automatic jutsu settings: {timer}"
+                assert no_clicks[0] == {"eye": "itachi-ms", "shocks": shocks, "run": False}, f"The picture reacted to the mouse with clicks off: {no_clicks[0]}"
+                assert no_clicks[1]["run"] and no_clicks[2]["eye"] != "itachi-ms", f"J and Space must work with clicks off: {no_clicks}"
+                assert hold["run"] is True and hold["eye"] == "itachi-ms", f"Holding the left button did not cast (or switched the eye): {hold}"
+                assert tap["eye"] != "itachi-ms", f"A short click with the jutsu option on did not switch the eye: {tap}"
+                assert dragged and dragged > 60, f"Dragging the Studio panel did not scroll it: {dragged} (spot {spot})"
+                assert paged > 100 and tabbed == "EXPORT", f"Panel page button / section tab: {paged}, {tabbed}"
+                assert rail_ok.get("stepped", 0) > 20 and rail_ok.get("end", 99) < 3, f"Playlist rail did not scroll the list: {rail_ok}"
+                assert right_off is False, "Right-click cast a jutsu while the option is off"
+                assert j_off["on"] is False and j_off["run"] is True and j_off["type"] in (2, 3, 12), f"J did not cast with the option off: {j_off}"
+                assert not jfail, "Jutsu checks failed:\n" + "\n".join(jfail)
+                assert cycle == [2, 3, 12, 2], f"Itachi should cycle Tsukuyomi, Amaterasu, Susanoo: {cycle}"
+                assert not jerrors, "Errors or warnings while casting jutsu:\n" + "\n".join(jerrors[:10])
+                notes.append(f"JUTSU OK: {len(jutsu_ids)} jutsu compile, show on screen and end cleanly | per-eye cycling | J always, long press by default, right-click only with its option, short click switches the eye, nothing by mouse with clicks off, automatic jutsu | panel tabs, page buttons, playlist rail and drag scroll | [C] only with keys | Jutsu switch | downloads and mic hidden in hosts")
 
-            # ---- Test J1: lists and color fields of the Studio inside the hosts ----
-            notes.append(check_host_pickers(browser, studio_url))
-            notes.append(check_rename_fix_mark(browser, studio_url))
-            notes.append(check_screen_saver_exit(browser, studio_url))
-            notes.append(check_old_browser(browser, studio_url))
-            notes.append(check_kanji(browser, studio_url))
-            notes.append(check_own_texts(browser, studio_url))
+            if "studio" in parts:
+                # ---- Test J1: lists and color fields of the Studio inside the hosts ----
+                notes.append(check_host_pickers(browser, studio_url))
+                notes.append(check_rename_fix_mark(browser, studio_url))
+                notes.append(check_screen_saver_exit(browser, studio_url))
+                notes.append(check_old_browser(browser, studio_url))
+                notes.append(check_kanji(browser, studio_url))
+                notes.append(check_own_texts(browser, studio_url))
 
-            # ---- Test J2: the same picture with and without float textures (noise table and per-cell values of jutsu) ----
-            f_jobs = [["amaterasu", 3], ["byakugan", 5], ["kaiten", 15], ["tsukuyomi", 2], ["susanoo", 12], ["bloodmoon", 0]]
-            f_shots: list[list] = []
-            f_errors: list[str] = []
-            for no_float in (False, True):
-                fctx = browser.new_context(viewport={"width": 640, "height": 360})
-                fctx.add_init_script("{ let s = 7; Math.random = () => { s = (s * 48271) % 2147483647; return s / 2147483647; }; }")
-                if no_float:
-                    fctx.add_init_script("""{ const P = WebGL2RenderingContext.prototype, get = P.getExtension;
+                # ---- Test J2: the same picture with and without float textures (noise table and per-cell values of jutsu) ----
+                f_jobs = [["amaterasu", 3], ["byakugan", 5], ["kaiten", 15], ["tsukuyomi", 2], ["susanoo", 12], ["bloodmoon", 0]]
+                f_shots: list[list] = []
+                f_errors: list[str] = []
+                for no_float in (False, True):
+                    fctx = browser.new_context(viewport={"width": 640, "height": 360})
+                    fctx.add_init_script("{ let s = 7; Math.random = () => { s = (s * 48271) % 2147483647; return s / 2147483647; }; }")
+                    if no_float:
+                        fctx.add_init_script("""{ const P = WebGL2RenderingContext.prototype, get = P.getExtension;
                       P.getExtension = function(n){ return n === 'EXT_color_buffer_float' ? null : get.call(this, n); }; }""")
-                fp = open_page(fctx, f"{studio_url}?manual=1&eye=itachi-ms", lambda p_: (
-                    p_.on("pageerror", lambda e: f_errors.append(f"pageerror: {e}")),
-                    p_.on("console", lambda m: f_errors.append(m.text) if m.type in ("error", "warning") else None)))
-                fp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-                # Only the canvas is compared: messages come and go with the real clock
-                fp.evaluate("() => { for(const id of ['toast', 'hud', 'cfg-btn']) document.getElementById(id).style.display = 'none'; }")
-                shots = []
-                for f_name, f_id in f_jobs:
-                    fp.evaluate("""async ([name, id]) => { const D = DOJUTSU; D.resetDefaults(); D.setEye('itachi-ms', true);
+                    fp = open_page(fctx, f"{studio_url}?manual=1&eye=itachi-ms", lambda p_: (
+                        p_.on("pageerror", lambda e: f_errors.append(f"pageerror: {e}")),
+                        p_.on("console", lambda m: f_errors.append(m.text) if m.type in ("error", "warning") else None)))
+                    fp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                    # Only the canvas is compared: messages come and go with the real clock
+                    fp.evaluate("() => { for(const id of ['toast', 'hud', 'cfg-btn']) document.getElementById(id).style.display = 'none'; }")
+                    shots = []
+                    for f_name, f_id in f_jobs:
+                        fp.evaluate("""async ([name, id]) => { const D = DOJUTSU; D.resetDefaults(); D.setEye('itachi-ms', true);
                       D.applyConfig(id ? {jutsuEnabled: true, jutsuOverride: id} : {atmosphere: name}); for(let i = 0; i < 20; i++) D.step(0.1);
                       if(id) D.castJutsu();
                       for(let i = 0; i < 2000 && D._stats().jutsu.waiting; i++){ D.step(1e-4); await new Promise(r => setTimeout(r, 5)); } }""", [f_name, f_id])
-                    for _ in range(2 if f_id else 1):
-                        fp.evaluate("(id) => { const D = DOJUTSU, n = id ? Math.round(D.state.jutsuDur * 0.3 * 20) : 2; for(let i = 0; i < n; i++) D.step(1 / 20); }", f_id)
-                        with Image.open(io.BytesIO(fp.screenshot(type="png"))) as im:
-                            shots.append((f_name, im.convert("RGB")))
-                f_shots.append(shots)
-                fctx.close()
-            f_far = {}
-            for (f_name, a_), (_, b_) in zip(*f_shots):
-                hist = ImageChops.difference(a_, b_).convert("L").histogram()
-                f_far[f_name] = max(f_far.get(f_name, 0.0), sum(hist[24:]) / sum(hist))
-            assert max(f_far.values()) < 0.01, f"The picture differs without float textures (share of pixels): {f_far}"
-            assert not f_errors, "Errors with or without float textures:\n" + "\n".join(f_errors[:10])
-            notes.append(f"FLOAT TEXTURES OK: {', '.join(f_far)} look the same with and without them (at most {100 * max(f_far.values()):.2f} % of the pixels differ)")
+                        for _ in range(2 if f_id else 1):
+                            fp.evaluate("(id) => { const D = DOJUTSU, n = id ? Math.round(D.state.jutsuDur * 0.3 * 20) : 2; for(let i = 0; i < n; i++) D.step(1 / 20); }", f_id)
+                            with Image.open(io.BytesIO(fp.screenshot(type="png"))) as im:
+                                shots.append((f_name, im.convert("RGB")))
+                    f_shots.append(shots)
+                    fctx.close()
+                f_far = {}
+                for (f_name, a_), (_, b_) in zip(*f_shots):
+                    hist = ImageChops.difference(a_, b_).convert("L").histogram()
+                    f_far[f_name] = max(f_far.get(f_name, 0.0), sum(hist[24:]) / sum(hist))
+                assert max(f_far.values()) < 0.01, f"The picture differs without float textures (share of pixels): {f_far}"
+                assert not f_errors, "Errors with or without float textures:\n" + "\n".join(f_errors[:10])
+                notes.append(f"FLOAT TEXTURES OK: {', '.join(f_far)} look the same with and without them (at most {100 * max(f_far.values()):.2f} % of the pixels differ)")
 
-            # ---- Test K: dual-eye mode (click waves, morph and jutsu of each eye, portrait layout) ----
-            kctx, kp = k_page(1280, 720)
-            # 1) A click's wave starts under the pointer in both halves
-            waves = kp.evaluate("""() => [[333, 360], [947, 360], [640, 200], [1100, 500]].map(([x, y]) => {
+            if "eyes" in parts:
+                # ---- Test K: dual-eye mode (click waves, morph and jutsu of each eye, portrait layout) ----
+                kctx, kp = k_page(1280, 720)
+                # 1) A click's wave starts under the pointer in both halves
+                waves = kp.evaluate("""() => [[333, 360], [947, 360], [640, 200], [1100, 500]].map(([x, y]) => {
               dual('sasuke-ems', 'sasuke-rinnegan'); DOJUTSU.click(x, y); return {x, y, eyes: frame().map(e => e.wave)}; })""")
-            for w in waves:
-                assert len(w["eyes"]) == 2 and all(e and math.hypot(e[0] - w["x"], e[1] - w["y"]) < 2 for e in w["eyes"]), \
-                    f"Dual-eye mode: the wave of a click does not start at the click: {w}"
-            # 2) The right eye changes with its own morph; the left one is not touched; a mirrored eye morphs with the left one
-            morph = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, out = {};
+                for w in waves:
+                    assert len(w["eyes"]) == 2 and all(e and math.hypot(e[0] - w["x"], e[1] - w["y"]) < 2 for e in w["eyes"]), \
+                        f"Dual-eye mode: the wave of a click does not start at the click: {w}"
+                # 2) The right eye changes with its own morph; the left one is not touched; a mirrored eye morphs with the left one
+                morph = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, out = {};
               dual('sasuke-ems', 'sasuke-rinnegan', {clickMode: 'sequence', dualClickSplit: true});
               const ids = D.cfg.playlist.map(e => e.eye.id);
               D.click(947, 360); go(20);
@@ -3420,34 +3437,34 @@ def run_runtime_checks() -> list[str]:
               D.applyConfig({clickMode: 'single'}); const kept = D.cfg.secondEye; go(30); D.click(947, 360); out.single = D.cfg.secondEye === kept;
               dual('sasuke-ems', 'mirror', {clickMode: 'sequence'}); D.click(333, 360); go(20); out.mirror = [S.morph, S.right.morph];
               return out; }""")
-            assert 0.2 < morph["right"][0] < 0.6 and morph["right"][1] == 1 and morph["right"][2] == "sasuke-ems", f"Right eye morph: {morph}"
-            assert morph["done"] == 1 and morph["next"] and morph["single"], f"Right eye click order / single mode: {morph}"
-            assert 0.2 < morph["mirror"][0] < 0.6 and abs(morph["mirror"][0] - morph["mirror"][1]) < 1e-6, f"Mirrored eye morph: {morph}"
-            # 3) The eye that is pressed casts its own jutsu in its own color; J lets the eyes take turns
-            casts = kp.evaluate("""() => { const D = DOJUTSU, seen = []; const off = D.on('jutsuCast', e => seen.push([e.eye, e.side]));
+                assert 0.2 < morph["right"][0] < 0.6 and morph["right"][1] == 1 and morph["right"][2] == "sasuke-ems", f"Right eye morph: {morph}"
+                assert morph["done"] == 1 and morph["next"] and morph["single"], f"Right eye click order / single mode: {morph}"
+                assert 0.2 < morph["mirror"][0] < 0.6 and abs(morph["mirror"][0] - morph["mirror"][1]) < 1e-6, f"Mirrored eye morph: {morph}"
+                # 3) The eye that is pressed casts its own jutsu in its own color; J lets the eyes take turns
+                casts = kp.evaluate("""() => { const D = DOJUTSU, seen = []; const off = D.on('jutsuCast', e => seen.push([e.eye, e.side]));
               dual('gojo-six-eyes', 'sukuna');
               D.castJutsu('right'); D.castJutsu('left'); D.castJutsu(); D.castJutsu();
               off(); return seen; }""")
-            assert casts == [["sukuna", "right"], ["gojo-six-eyes", "left"], ["sukuna", "right"], ["gojo-six-eyes", "left"]], f"Dual-eye casting: {casts}"
-            held = []
-            for x in (947, 333):
-                kp.evaluate("""() => { dual('gojo-six-eyes', 'sukuna'); window.cast = null; DOJUTSU.on('jutsuCast', e => window.cast = [e.eye, e.side]); }""")
-                kp.mouse.move(x, 360); kp.mouse.down()
-                kp.wait_for_function("() => window.cast", timeout=5000 * SLOW)
-                held.append(kp.evaluate("() => window.cast")); kp.mouse.up()
-            assert held == [["sukuna", "right"], ["gojo-six-eyes", "left"]], f"Holding the button on an eye: {held}"
-            # Izanagi closes only the eye that casts it
-            izanagi = kp.evaluate("""() => { dual('gojo-six-eyes', 'naka-ms'); const D = DOJUTSU;
+                assert casts == [["sukuna", "right"], ["gojo-six-eyes", "left"], ["sukuna", "right"], ["gojo-six-eyes", "left"]], f"Dual-eye casting: {casts}"
+                held = []
+                for x in (947, 333):
+                    kp.evaluate("""() => { dual('gojo-six-eyes', 'sukuna'); window.cast = null; DOJUTSU.on('jutsuCast', e => window.cast = [e.eye, e.side]); }""")
+                    kp.mouse.move(x, 360); kp.mouse.down()
+                    kp.wait_for_function("() => window.cast", timeout=5000 * SLOW)
+                    held.append(kp.evaluate("() => window.cast")); kp.mouse.up()
+                assert held == [["sukuna", "right"], ["gojo-six-eyes", "left"]], f"Holding the button on an eye: {held}"
+                # Izanagi closes only the eye that casts it
+                izanagi = kp.evaluate("""() => { dual('gojo-six-eyes', 'naka-ms'); const D = DOJUTSU;
               for(let i = 0; i < 3 && !D.state.izanagiT; i++) D.castJutsu('right');
               go(6); const side = D.state.izanagiSide; D.setEye('sukuna'); go(6); return [side, D.state.izanagiT > 0]; }""")
-            assert izanagi == [1, True], f"Izanagi of the right eye (side, still running after the left eye changed): {izanagi}"
-            wide = kp.evaluate("() => { dual('sasuke-ems', 'sasuke-rinnegan'); return frame(); }")
-            # Combo click: a click changes both eyes to the next combo, also when the playlist does not have the left eye
-            kp.evaluate("""() => { const D = DOJUTSU;
+                assert izanagi == [1, True], f"Izanagi of the right eye (side, still running after the left eye changed): {izanagi}"
+                wide = kp.evaluate("() => { dual('sasuke-ems', 'sasuke-rinnegan'); return frame(); }")
+                # Combo click: a click changes both eyes to the next combo, also when the playlist does not have the left eye
+                kp.evaluate("""() => { const D = DOJUTSU;
               window.shown = () => [D.state.curEntry.eye.id, D.cfg.secondEye];
               window.press = (x = 333) => { go(30); D.click(x, 360); return shown(); };
               window.pairs = (left, right, extra) => dual(left, right, Object.assign({clickMode: 'sequence', dualClickPairs: true}, extra)); }""")
-            combo = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, out = {};
+                combo = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, out = {};
               pairs('sasuke-ems', 'sasuke-rinnegan'); out.first = press(); go(20); out.morph = [S.morph, S.right.morph];
               const seen = [shown().join()]; for(let i = 0; i < 40 && shown().join() !== 'sasuke-ems,sasuke-rinnegan'; i++) seen.push(press(947).join());
               out.seen = seen;
@@ -3458,28 +3475,28 @@ def run_runtime_checks() -> list[str]:
               pairs('sasuke-ems', 'sasuke-rinnegan', {dualClickSplit: true}); out.split = [press(947), press(333)];
               pairs('sasuke-ems', 'sasuke-rinnegan', {autoEvolve: true, autoEvolveSeconds: 3}); go(60 * 12); out.auto = shown();
               return out; }""")
-            builtin = builtin_combos()
-            assert combo["first"] == ["obito-ms", "rinnegan"] and all(0.2 < m < 0.6 for m in combo["morph"]), f"Combo click: {combo['first']}, morph {combo['morph']}"
-            assert combo["seen"] == builtin[1:] + builtin[:1], f"Combo click order: {combo['seen']}"
-            assert combo["outside"] == [["kaneki", "kurapika"], ["geass", "geass"], ["sasuke-ems", "sasuke-rinnegan"]], f"Combos outside the playlist: {combo['outside']}"
-            assert combo["resumed"] in ("gojo-six-eyes", "sukuna"), f"A click after combo click was turned off does not resume the playlist: {combo['resumed']}"
-            assert combo["single"] == ["sasuke-ems", "sasuke-rinnegan"], f"Combo click in single mode: {combo['single']}"
-            rnd = ["sasuke-ems,sasuke-rinnegan"] + combo["random"]
-            assert all(p in builtin for p in rnd) and all(a != b for a, b in zip(rnd, rnd[1:])), f"Combo click in random mode: {rnd}"
-            right, left = combo["split"]
-            assert right[0] == "sasuke-ems" and right[1] != "sasuke-rinnegan" and left[0] != "sasuke-ems" and left[1] == right[1], f"Independent click with combo click on: {combo['split']}"
-            assert combo["auto"] != ["sasuke-ems", "sasuke-rinnegan"] and ",".join(combo["auto"]) in builtin, f"Auto-evolve with combo click on: {combo['auto']}"
-            keys = [kp.evaluate("() => { pairs('sasuke-ems', 'sasuke-rinnegan'); return shown(); }")]
-            for key in ("ArrowRight", "ArrowRight", "ArrowLeft"):
-                kp.keyboard.press(key); keys.append(kp.evaluate("() => shown()"))
-            assert [",".join(k) for k in keys] == [builtin[0], builtin[1], builtin[2], builtin[1]], f"Arrow keys with combo click on: {keys}"
-            # The user's own combos: checked on import, used by the clicks after the built-in ones, added and deleted in the Studio
-            own = kp.evaluate("""() => { const D = DOJUTSU;
+                builtin = builtin_combos()
+                assert combo["first"] == ["obito-ms", "rinnegan"] and all(0.2 < m < 0.6 for m in combo["morph"]), f"Combo click: {combo['first']}, morph {combo['morph']}"
+                assert combo["seen"] == builtin[1:] + builtin[:1], f"Combo click order: {combo['seen']}"
+                assert combo["outside"] == [["kaneki", "kurapika"], ["geass", "geass"], ["sasuke-ems", "sasuke-rinnegan"]], f"Combos outside the playlist: {combo['outside']}"
+                assert combo["resumed"] in ("gojo-six-eyes", "sukuna"), f"A click after combo click was turned off does not resume the playlist: {combo['resumed']}"
+                assert combo["single"] == ["sasuke-ems", "sasuke-rinnegan"], f"Combo click in single mode: {combo['single']}"
+                rnd = ["sasuke-ems,sasuke-rinnegan"] + combo["random"]
+                assert all(p in builtin for p in rnd) and all(a != b for a, b in zip(rnd, rnd[1:])), f"Combo click in random mode: {rnd}"
+                right, left = combo["split"]
+                assert right[0] == "sasuke-ems" and right[1] != "sasuke-rinnegan" and left[0] != "sasuke-ems" and left[1] == right[1], f"Independent click with combo click on: {combo['split']}"
+                assert combo["auto"] != ["sasuke-ems", "sasuke-rinnegan"] and ",".join(combo["auto"]) in builtin, f"Auto-evolve with combo click on: {combo['auto']}"
+                keys = [kp.evaluate("() => { pairs('sasuke-ems', 'sasuke-rinnegan'); return shown(); }")]
+                for key in ("ArrowRight", "ArrowRight", "ArrowLeft"):
+                    kp.keyboard.press(key); keys.append(kp.evaluate("() => shown()"))
+                assert [",".join(k) for k in keys] == [builtin[0], builtin[1], builtin[2], builtin[1]], f"Arrow keys with combo click on: {keys}"
+                # The user's own combos: checked on import, used by the clicks after the built-in ones, added and deleted in the Studio
+                own = kp.evaluate("""() => { const D = DOJUTSU;
               pairs('geass', 'geass', {dualPairs: [['kaneki', 'makima'], ['geass', 'geass'], ['no-such-eye', 'rinnegan'], 'x', ['itachi-ms', 'mirror'], ['kaneki', 'makima']]});
               const kept = D.cfg.dualPairs.map(p => [...p]); return {kept, clicks: [press(), press(), press()]}; }""")
-            assert own["kept"] == [["kaneki", "makima"], ["itachi-ms", "mirror"]], f"Own combos after import: {own['kept']}"
-            assert own["clicks"] == [["kaneki", "makima"], ["itachi-ms", "mirror"], ["sasuke-ems", "sasuke-rinnegan"]], f"Clicks through own combos: {own['clicks']}"
-            studio = kp.evaluate("""() => { const D = DOJUTSU, q = (s) => document.querySelector(s), own = () => D.cfg.dualPairs.map(String), out = {};
+                assert own["kept"] == [["kaneki", "makima"], ["itachi-ms", "mirror"]], f"Own combos after import: {own['kept']}"
+                assert own["clicks"] == [["kaneki", "makima"], ["itachi-ms", "mirror"], ["sasuke-ems", "sasuke-rinnegan"]], f"Clicks through own combos: {own['clicks']}"
+                studio = kp.evaluate("""() => { const D = DOJUTSU, q = (s) => document.querySelector(s), own = () => D.cfg.dualPairs.map(String), out = {};
               pairs('itachi-ms', 'shisui-ms'); D.openConfig(true);
               q('#btn-pair-add').click(); q('#btn-pair-add').click(); out.added = own(); out.label = q('#dual-own .scene-chip .btn').textContent;
               D.applyConfig({secondEye: 'rinnegan'}); D.setEye('madara-ems', true); q('#btn-pair-add').click(); out.builtin = own();
@@ -3487,67 +3504,67 @@ def run_runtime_checks() -> list[str]:
               q('#chk-dualsplit').click(); out.split = [D.cfg.dualClickSplit, D.cfg.dualClickPairs]; q('#chk-dualpairs').click(); out.pairs = [D.cfg.dualClickSplit, D.cfg.dualClickPairs];
               q('#dual-own .scene-del').click(); out.armed = own(); q('#dual-own .scene-del').click(); out.deleted = own();
               D.openConfig(false); return out; }""")
-            assert studio == {"added": ["itachi-ms,shisui-ms"], "label": "Itachi + Shisui", "builtin": ["itachi-ms,shisui-ms"], "shown": ["itachi-ms", "shisui-ms"],
-                              "split": [True, False], "pairs": [False, True], "armed": ["itachi-ms,shisui-ms"], "deleted": []}, f"Own combos in the Studio: {studio}"
-            # Own combos and the combo on show are kept after a restart, also when the playlist does not have the left eye
-            kctx2 = browser.new_context(viewport={"width": 1280, "height": 720})
-            kp2 = open_page(kctx2, studio_url, lambda p_: p_.on("pageerror", lambda e: kerrors.append(f"pageerror: {e}")))
-            kp2.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            kp2.evaluate("""() => { const D = DOJUTSU; D.applyConfig({dualEye: true, dualClickPairs: true, playlist: ['gojo-six-eyes', 'sukuna'], secondEye: 'makima', dualPairs: [['geass', 'makima']]});
+                assert studio == {"added": ["itachi-ms,shisui-ms"], "label": "Itachi + Shisui", "builtin": ["itachi-ms,shisui-ms"], "shown": ["itachi-ms", "shisui-ms"],
+                                  "split": [True, False], "pairs": [False, True], "armed": ["itachi-ms,shisui-ms"], "deleted": []}, f"Own combos in the Studio: {studio}"
+                # Own combos and the combo on show are kept after a restart, also when the playlist does not have the left eye
+                kctx2 = browser.new_context(viewport={"width": 1280, "height": 720})
+                kp2 = open_page(kctx2, studio_url, lambda p_: p_.on("pageerror", lambda e: kerrors.append(f"pageerror: {e}")))
+                kp2.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                kp2.evaluate("""() => { const D = DOJUTSU; D.applyConfig({dualEye: true, dualClickPairs: true, playlist: ['gojo-six-eyes', 'sukuna'], secondEye: 'makima', dualPairs: [['geass', 'makima']]});
               D.openConfig(true); document.querySelector('#dual-own .scene-chip .btn').click(); }""")
-            kp2.wait_for_timeout(700)
-            kp2.reload(); kp2.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            saved = kp2.evaluate("() => [DOJUTSU.cfg.dualPairs.map(String), DOJUTSU.cfg.dualClickPairs, DOJUTSU.state.curEntry.eye.id, DOJUTSU.cfg.secondEye]")
-            assert saved == [["geass,makima"], True, "geass", "makima"], f"Combos after a restart: {saved}"
-            # Host panel: "Lock single eye" holds both eyes on a click, a combo preset is where the clicks start
-            host = kp2.evaluate("""async () => { const D = DOJUTSU, out = {}, show = () => [D.state.curEntry.eye.id, D.cfg.secondEye].join();
+                kp2.wait_for_timeout(700)
+                kp2.reload(); kp2.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                saved = kp2.evaluate("() => [DOJUTSU.cfg.dualPairs.map(String), DOJUTSU.cfg.dualClickPairs, DOJUTSU.state.curEntry.eye.id, DOJUTSU.cfg.secondEye]")
+                assert saved == [["geass,makima"], True, "geass", "makima"], f"Combos after a restart: {saved}"
+                # Host panel: "Lock single eye" holds both eyes on a click, a combo preset is where the clicks start
+                host = kp2.evaluate("""async () => { const D = DOJUTSU, out = {}, show = () => [D.state.curEntry.eye.id, D.cfg.secondEye].join();
               const press = async () => { const t = D.state.t; while(D.state.t < t + 0.5) await new Promise(r => setTimeout(r, 30)); D.click(333, 360); return show(); };
               D.openConfig(false);
               D._hostProp('singleEye', 0); D._hostProp('singleEye', 3); const locked = show(); out.lock = [await press() === locked, D.cfg.singleLock !== null];
               D._hostProp('singleEye', 0); out.free = await press() !== locked;
               D._hostProp('dualPreset', 0); D._hostProp('dualPreset', 7); out.preset = show(); out.next = await press();
               return out; }""")
-            assert host == {"lock": [True, True], "free": True, "preset": builtin[6], "next": builtin[7]}, f"Combo click with the host panel's eye options: {host}"
-            kctx2.close()
-            # The title names both eyes, once when they are the same
-            title_js = """() => { const D = DOJUTSU, t = () => ['ht', 'hs', 'hd'].map(id => document.getElementById(id).textContent), out = {};
+                assert host == {"lock": [True, True], "free": True, "preset": builtin[6], "next": builtin[7]}, f"Combo click with the host panel's eye options: {host}"
+                kctx2.close()
+                # The title names both eyes, once when they are the same
+                title_js = """() => { const D = DOJUTSU, t = () => ['ht', 'hs', 'hd'].map(id => document.getElementById(id).textContent), out = {};
               pairs('gojo-six-eyes', 'sukuna'); out.two = t(); press(); out.click = t().slice(0, 2);
               dual('itachi-ms', 'shisui-ms'); out.kind = t().slice(0, 2); dual('geass', 'geass'); out.same = t().slice(0, 2);
               dual('gojo-six-eyes', 'mirror'); out.mirror = t().slice(0, 2);
               dual('gojo-six-eyes', 'sukuna', {clickMode: 'sequence', dualClickSplit: true}); press(947); out.right = t()[1];
               dual('gojo-six-eyes', 'sukuna'); D.applyConfig({dualEye: false}); out.off = t().slice(0, 2); return out; }"""
-            title = kp.evaluate(title_js)
-            assert title == {"two": ["SIX EYES × KING OF CURSES", "GOJO SATORU × RYOMEN SUKUNA", "◇ ◇ ◇ ◇ ◇ ◇ ◆ ◇ ◇"], "click": ["KAKUGAN × SCARLET EYES", "KEN KANEKI × KURAPIKA"],
-                             "kind": ["MANGEKYO", "ITACHI × SHISUI"], "same": ["GEASS", "CODE GEASS · ABSOLUTE OBEDIENCE"],
-                             "mirror": ["SIX EYES", "JJK · LIMITLESS SIX EYES"], "right": "GOJO SATORU × LELOUCH GEASS",
-                             "off": ["SIX EYES", "JJK · LIMITLESS SIX EYES"]}, f"Title in dual-eye mode: {title}"
-            kctx.close()
-            # 4) Portrait screens: one eye above the other, larger, on the screen and apart at every spacing; clicks by half
-            kctx, kp = k_page(720, 1280)
-            tall = kp.evaluate("""() => { const D = DOJUTSU, out = {};
+                title = kp.evaluate(title_js)
+                assert title == {"two": ["SIX EYES × KING OF CURSES", "GOJO SATORU × RYOMEN SUKUNA", "◇ ◇ ◇ ◇ ◇ ◇ ◆ ◇ ◇"], "click": ["KAKUGAN × SCARLET EYES", "KEN KANEKI × KURAPIKA"],
+                                 "kind": ["MANGEKYO", "ITACHI × SHISUI"], "same": ["GEASS", "CODE GEASS · ABSOLUTE OBEDIENCE"],
+                                 "mirror": ["SIX EYES", "JJK · LIMITLESS SIX EYES"], "right": "GOJO SATORU × LELOUCH GEASS",
+                                 "off": ["SIX EYES", "JJK · LIMITLESS SIX EYES"]}, f"Title in dual-eye mode: {title}"
+                kctx.close()
+                # 4) Portrait screens: one eye above the other, larger, on the screen and apart at every spacing; clicks by half
+                kctx, kp = k_page(720, 1280)
+                tall = kp.evaluate("""() => { const D = DOJUTSU, out = {};
               dual('sasuke-ems', 'sasuke-rinnegan', {clickMode: 'sequence', dualClickSplit: true}); out.eyes = frame();
               D.click(360, 900); out.lower = [D.state.curEntry.eye.id, D.cfg.secondEye !== 'sasuke-rinnegan', frame().map(e => e.wave)];
               out.gaps = [25, 75].map(eyeGap => { D.applyConfig({eyeGap}); return frame(); });
               D.applyConfig({jutsuOverride: 5, eyeGap: 48}); D.castJutsu('right'); go(60); out.jutsu = [D.state.jutsuSide, D._stats().jutsu.running];
               return out; }""")
-            a, b = tall["eyes"]
-            assert abs(a["x"] - 360) < 1 and abs(b["x"] - 360) < 1 and a["y"] < 640 < b["y"] and a["scale"] > 1.5 * wide[0]["scale"] * 720 / 1280, \
-                f"Portrait dual-eye layout: {tall['eyes']}"
-            assert tall["lower"][0] == "sasuke-ems" and tall["lower"][1] and all(math.hypot(w[0] - 360, w[1] - 900) < 2 for w in tall["lower"][2]), \
-                f"Click on the lower eye: {tall['lower']}"
-            for a, b in tall["gaps"]:
-                half = 0.55 * a["scale"]
-                assert a["y"] - half > 0 and b["y"] + half < 1280 and b["y"] - a["y"] > 2 * half, f"Portrait spacing: {a} {b}"
-            assert tall["jutsu"] == [1, True], f"Jutsu of the lower eye: {tall['jutsu']}"
-            box = kp.evaluate("""() => { dual('madara-ems', 'rinne-sharingan'); const r = document.getElementById('hud').getBoundingClientRect(); return [r.left, r.right, innerWidth]; }""")
-            assert box[0] >= 0 and box[1] <= box[2], f"The title of two eyes does not fit on a portrait screen: {box}"
-            kctx.close()
-            assert not kerrors, "Errors in dual-eye mode:\n" + "\n".join(kerrors[:10])
-            notes.append("DUAL-EYE OK: click waves start at the pointer | right eye and mirrored eye morph | each eye casts its own jutsu (press, turns) | Izanagi per eye | portrait layout, spacing and clicks | combo click, own combos and a title for both eyes")
+                a, b = tall["eyes"]
+                assert abs(a["x"] - 360) < 1 and abs(b["x"] - 360) < 1 and a["y"] < 640 < b["y"] and a["scale"] > 1.5 * wide[0]["scale"] * 720 / 1280, \
+                    f"Portrait dual-eye layout: {tall['eyes']}"
+                assert tall["lower"][0] == "sasuke-ems" and tall["lower"][1] and all(math.hypot(w[0] - 360, w[1] - 900) < 2 for w in tall["lower"][2]), \
+                    f"Click on the lower eye: {tall['lower']}"
+                for a, b in tall["gaps"]:
+                    half = 0.55 * a["scale"]
+                    assert a["y"] - half > 0 and b["y"] + half < 1280 and b["y"] - a["y"] > 2 * half, f"Portrait spacing: {a} {b}"
+                assert tall["jutsu"] == [1, True], f"Jutsu of the lower eye: {tall['jutsu']}"
+                box = kp.evaluate("""() => { dual('madara-ems', 'rinne-sharingan'); const r = document.getElementById('hud').getBoundingClientRect(); return [r.left, r.right, innerWidth]; }""")
+                assert box[0] >= 0 and box[1] <= box[2], f"The title of two eyes does not fit on a portrait screen: {box}"
+                kctx.close()
+                assert not kerrors, "Errors in dual-eye mode:\n" + "\n".join(kerrors[:10])
+                notes.append("DUAL-EYE OK: click waves start at the pointer | right eye and mirrored eye morph | each eye casts its own jutsu (press, turns) | Izanagi per eye | portrait layout, spacing and clicks | combo click, own combos and a title for both eyes")
 
-            # ---- Test K2: dual-eye mode, gaze, spacing, transitions and edge cases ----
-            kctx, kp = k_page(1280, 720)
-            k2 = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, R = S.right, out = {};
+                # ---- Test K2: dual-eye mode, gaze, spacing, transitions and edge cases ----
+                kctx, kp = k_page(1280, 720)
+                k2 = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, R = S.right, out = {};
               // Pointer: between the eyes they turn in only a little; an eye looks straight at a pointer on it
               const gaze = (x, y) => { dual('itachi-ms', 'sasuke-rinnegan'); for(let i = 0; i < 90; i++){ D.look(x, y); go(1); } return [S.yaw, R.yaw, S.pitch, R.pitch]; };
               out.gaze = {middle: gaze(640, 360), left: gaze(333, 360), farLeft: gaze(10, 360), farRight: gaze(1270, 360)};
@@ -3570,18 +3587,18 @@ def run_runtime_checks() -> list[str]:
               // A jutsu beside the eye keeps its place when the size of the screen changes
               dual('sasuke-ems', 'sasuke-rinnegan', {jutsuOverride: 3}); D.castJutsu('left'); go(40); out.target = __uniforms.uJutsuTarget.map((v, i) => v / [innerWidth, innerHeight][i] / devicePixelRatio);
               return out; }""")
-            kp.set_viewport_size({"width": 640, "height": 360}); kp.wait_for_function("() => innerWidth === 640 && document.querySelector('canvas').width === Math.round(640 * devicePixelRatio)")
-            moved = kp.evaluate("() => { go(1); return __uniforms.uJutsuTarget.map((v, i) => v / [innerWidth, innerHeight][i] / devicePixelRatio); }")
-            in_png = kp.evaluate("""() => { const seen = [__uniforms.uJutsuTarget]; Object.defineProperty(__uniforms, 'uJutsuTarget', {set: v => seen.push(v), get: () => seen[seen.length - 1]});
+                kp.set_viewport_size({"width": 640, "height": 360}); kp.wait_for_function("() => innerWidth === 640 && document.querySelector('canvas').width === Math.round(640 * devicePixelRatio)")
+                moved = kp.evaluate("() => { go(1); return __uniforms.uJutsuTarget.map((v, i) => v / [innerWidth, innerHeight][i] / devicePixelRatio); }")
+                in_png = kp.evaluate("""() => { const seen = [__uniforms.uJutsuTarget]; Object.defineProperty(__uniforms, 'uJutsuTarget', {set: v => seen.push(v), get: () => seen[seen.length - 1]});
               DOJUTSU.capture4K(false); const v = seen.reduce((a, b) => b[0] > a[0] ? b : a); return [v[0] / 3840, v[1] / 2160]; }""")
-            kctx.close()
-            kctx, kp = k_page(720, 1280)
-            tall = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, gaze = (x, y) => { dual('itachi-ms', 'sasuke-rinnegan'); for(let i = 0; i < 90; i++){ D.look(x, y); go(1); } return [S.pitch, S.right.pitch]; };
+                kctx.close()
+                kctx, kp = k_page(720, 1280)
+                tall = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, gaze = (x, y) => { dual('itachi-ms', 'sasuke-rinnegan'); for(let i = 0; i < 90; i++){ D.look(x, y); go(1); } return [S.pitch, S.right.pitch]; };
               return {middle: gaze(360, 640), upper: gaze(360, 333)}; }""")
-            kctx.close()
-            # Live: turning the mode on and off changes the layout behind closed lids; no change waits for a shader on screen
-            kctx, kp = k_page(1280, 720, "")
-            live = kp.evaluate("""async () => { const D = DOJUTSU, S = D.state, P = WebGL2RenderingContext.prototype, out = {}, wait = (ms) => new Promise(r => setTimeout(r, ms));
+                kctx.close()
+                # Live: turning the mode on and off changes the layout behind closed lids; no change waits for a shader on screen
+                kctx, kp = k_page(1280, 720, "")
+                live = kp.evaluate("""async () => { const D = DOJUTSU, S = D.state, P = WebGL2RenderingContext.prototype, out = {}, wait = (ms) => new Promise(r => setTimeout(r, ms));
               const until = async (f, ms = 8000) => { const t = performance.now(); while(!f() && performance.now() - t < ms) await wait(5); return f(); };
               // While held, a shader that was not linked before reports "not ready"; blocked = the page waited for one anyway
               const real = P.getProgramParameter, known = new WeakSet(), pending = new Map(); let held = false, blocked = 0;
@@ -3608,42 +3625,42 @@ def run_runtime_checks() -> list[str]:
               P.getProgramParameter = function(p, n){ return n === 0x91B1 && p === slowProg ? false : real.call(this, p, n); };
               D.setEye('gojo-six-eyes'); const t0 = performance.now(); await until(() => S.morph > 0, 3000); out.leftAfter = Math.round(performance.now() - t0); out.rightHeld = S.right.morph === 0 || !ext || !slowProg;
               P.getProgramParameter = real; return out; }""")
-            kctx.close()
-            g, lay = k2["gaze"], {(x["eyeGap"], x["eyeScale"]): x["eyes"] for x in k2["layout"]}
-            half = {k: 0.98 * v[0]["scale"] for k, v in lay.items()}
-            k2_checks = {
-                "gaze between the eyes": 0.05 < g["middle"][0] < 0.25 and -0.25 < g["middle"][1] < -0.05,
-                "gaze at the left eye": abs(g["left"][0]) < 0.06 and g["left"][1] < -0.35,
-                "gaze to the sides": max(g["farLeft"][:2]) < -0.35 and min(g["farRight"][:2]) > 0.35,
-                "gaze on a portrait screen": -0.2 < tall["middle"][0] < -0.04 and 0.04 < tall["middle"][1] < 0.2 and abs(tall["upper"][0]) < 0.06,
-                "default layout": abs(lay[48, 100][0]["x"] - 332.8) < 1 and abs(lay[48, 100][0]["scale"] - 1280 * 0.212 / 0.98) < 1,
-                "whole eyes at every spacing": all(v[0]["x"] - half[k] >= 0 and v[1]["x"] + half[k] <= 1280 for k, v in lay.items() if k[1] <= 100),
-                "eyes never cross the middle": all(v[0]["x"] + half[k] <= 641 and v[1]["x"] - half[k] >= 639 for k, v in lay.items()),
-                "Izanagi": k2["izanagi"] == [True, False, True, 0],
-                "random click": k2["stuck"] == 0,
-                "place in the combos": k2["place"] == "gojo-six-eyes,sukuna",
-                "auto-evolve with independent click": k2["auto"] == [True, True],
-                "jutsu target after a resize": all(abs(a - b) < 0.02 for a, b in zip(k2["target"], moved)),
-                "jutsu target in the 4K PNG": all(abs(a - b) < 0.02 for a, b in zip(k2["target"], in_png)),
-                "mode switch without waiting": live["blockedOn"] == 0 and not live["early"],
-                "mode switch behind closed lids": min(live["off"][:2] + live["on"][:2]) >= 0.98 and max(live["off"][2], live["on"][2]) == 0,
-                "4K PNG right after a mode switch": live["png"] == [1, 0],
-                "fast clicks without waiting": live["blocked"] == 0 and live["kept"],
-                "both eyes start together": bool(live["together"]) and abs(live["together"][0] - live["together"][1]) < 1e-6,
-                "fast combo clicks end on the last one": live["pair"] == "ranmaru,shion",
-                "an eye does not wait long for the other": live["leftAfter"] < 1500 * SLOW and live["rightHeld"],
-            }
-            k2_failed = [name for name, ok in k2_checks.items() if not ok]
-            assert not k2_failed, f"Dual-eye mode: {k2_failed}\n{k2}\n{moved} {in_png} {tall} {live}"
-            assert not kerrors, "Errors in dual-eye mode:\n" + "\n".join(kerrors[:10])
-            notes.append(f"DUAL-EYE EDGE CASES OK: {len(k2_checks)} checks | " + " | ".join(k2_checks))
+                kctx.close()
+                g, lay = k2["gaze"], {(x["eyeGap"], x["eyeScale"]): x["eyes"] for x in k2["layout"]}
+                half = {k: 0.98 * v[0]["scale"] for k, v in lay.items()}
+                k2_checks = {
+                    "gaze between the eyes": 0.05 < g["middle"][0] < 0.25 and -0.25 < g["middle"][1] < -0.05,
+                    "gaze at the left eye": abs(g["left"][0]) < 0.06 and g["left"][1] < -0.35,
+                    "gaze to the sides": max(g["farLeft"][:2]) < -0.35 and min(g["farRight"][:2]) > 0.35,
+                    "gaze on a portrait screen": -0.2 < tall["middle"][0] < -0.04 and 0.04 < tall["middle"][1] < 0.2 and abs(tall["upper"][0]) < 0.06,
+                    "default layout": abs(lay[48, 100][0]["x"] - 332.8) < 1 and abs(lay[48, 100][0]["scale"] - 1280 * 0.212 / 0.98) < 1,
+                    "whole eyes at every spacing": all(v[0]["x"] - half[k] >= 0 and v[1]["x"] + half[k] <= 1280 for k, v in lay.items() if k[1] <= 100),
+                    "eyes never cross the middle": all(v[0]["x"] + half[k] <= 641 and v[1]["x"] - half[k] >= 639 for k, v in lay.items()),
+                    "Izanagi": k2["izanagi"] == [True, False, True, 0],
+                    "random click": k2["stuck"] == 0,
+                    "place in the combos": k2["place"] == "gojo-six-eyes,sukuna",
+                    "auto-evolve with independent click": k2["auto"] == [True, True],
+                    "jutsu target after a resize": all(abs(a - b) < 0.02 for a, b in zip(k2["target"], moved)),
+                    "jutsu target in the 4K PNG": all(abs(a - b) < 0.02 for a, b in zip(k2["target"], in_png)),
+                    "mode switch without waiting": live["blockedOn"] == 0 and not live["early"],
+                    "mode switch behind closed lids": min(live["off"][:2] + live["on"][:2]) >= 0.98 and max(live["off"][2], live["on"][2]) == 0,
+                    "4K PNG right after a mode switch": live["png"] == [1, 0],
+                    "fast clicks without waiting": live["blocked"] == 0 and live["kept"],
+                    "both eyes start together": bool(live["together"]) and abs(live["together"][0] - live["together"][1]) < 1e-6,
+                    "fast combo clicks end on the last one": live["pair"] == "ranmaru,shion",
+                    "an eye does not wait long for the other": live["leftAfter"] < 1500 * SLOW and live["rightHeld"],
+                }
+                k2_failed = [name for name, ok in k2_checks.items() if not ok]
+                assert not k2_failed, f"Dual-eye mode: {k2_failed}\n{k2}\n{moved} {in_png} {tall} {live}"
+                assert not kerrors, "Errors in dual-eye mode:\n" + "\n".join(kerrors[:10])
+                notes.append(f"DUAL-EYE EDGE CASES OK: {len(k2_checks)} checks | " + " | ".join(k2_checks))
 
-            # ---- Test L: audio and CPU / GPU reaction (any volume, steady sounds, silence, stalled feeds) ----
-            kctx, kp = k_page(640, 360)
-            # These checks read numbers only. Without this, the frames they step through queue up faster than software rendering
-            # draws them, and the next page waits minutes for its turn (it timed out on GitHub)
-            kp.evaluate("() => { for(const k of ['drawArrays', 'clear', 'generateMipmap']) WebGL2RenderingContext.prototype[k] = () => {}; }")
-            kp.evaluate("""() => { const D = DOJUTSU, S = D.state;
+                # ---- Test L: audio and CPU / GPU reaction (any volume, steady sounds, silence, stalled feeds) ----
+                kctx, kp = k_page(640, 360)
+                # These checks read numbers only. Without this, the frames they step through queue up faster than software rendering
+                # draws them, and the next page waits minutes for its turn (it timed out on GitHub)
+                kp.evaluate("() => { for(const k of ['drawArrays', 'clear', 'generateMipmap']) WebGL2RenderingContext.prototype[k] = () => {}; }")
+                kp.evaluate("""() => { const D = DOJUTSU, S = D.state;
               // The same random numbers in every run: a voice that happens to start with a silent reading gives one beat
               let seed = 7; Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
               // The levels a host sends, src: 'lively' (raw FFT amplitudes, 20 per second) or 'we' (levels per channel, 30 per second)
@@ -3663,7 +3680,7 @@ def run_runtime_checks() -> list[str]:
               window.fresh = (cfg) => { D.resetDefaults(); D.applyConfig(Object.assign({audioReactive: true, clickMode: 'single'}, cfg)); D.step(0.05); for(let i = 0; i < 60; i++) D.step(0.1); };
               window.max = (a) => Math.max(...a); window.tail = (a, n) => a.slice(-n);
             }""")
-            snd = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, out = {beats: {}, levels: {}}, song = (v) => (t) => [v * kick(t, 0.5), v * 0.07];
+                snd = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, out = {beats: {}, levels: {}}, song = (v) => (t) => [v * kick(t, 0.5), v * 0.07];
               for(const src of ['lively', 'we']) for(const v of [6, 1, 0.1, 0.03]){ fresh(); const r = play(src, 8, song(v)); out.beats[src + ' ' + v] = r.beats.length; out.levels[src + ' ' + v] = max(r.bass); }
               fresh(); out.bassUnderKick = play('lively', 8, t => [0.6 + 0.8 * kick(t, 0.5), 0.07]).beats.length;
               fresh(); out.fast = play('lively', 8, t => [0.2 + kick(t, 60 / 174), 0.07]).beats.length;
@@ -3690,24 +3707,24 @@ def run_runtime_checks() -> list[str]:
               // Nothing is left over from the time the wallpaper was paused
               fresh(); window.livelyWallpaperPlaybackChanged({IsPaused: true}); D._audio(bins('lively', 5, 5), 'lively'); window.livelyWallpaperPlaybackChanged({IsPaused: false}); D.step(1 / 60); out.paused = S.audioBass;
               return out; }""")
-            good = {
-                "every beat at every volume": all(14 <= n <= 17 for n in snd["beats"].values()),
-                "same strength at every volume": min(snd["levels"].values()) > 0.7 and max(snd["levels"].values()) - min(snd["levels"].values()) < 0.25,
-                "beats over a steady bass": 14 <= snd["bassUnderKick"] <= 17,
-                "fast music": 19 <= snd["fast"] <= 24,
-                "same beats at 15 FPS": 14 <= snd["fps15"] <= 17,
-                "steady bass is no beat": snd["steady"][0] <= 1 and snd["steady"][1] < 0.02 and 0.2 < snd["steady"][2] < 0.8,
-                "silence": max(snd["silence"]) < 1e-6 and snd["hiss"][0] == 0 and snd["hiss"][1] < 0.1,
-                "voices move the mid level only": snd["voice"][0] == 0 and snd["voice"][1] > 0.4 and snd["voice"][2] < 0.25 and snd["drums"] < 0.25 and snd["weTone"] < 0.55,
-                "a quieter song": snd["quieter"] >= 10,
-                "sound that stopped": snd["held"] < 0.02 and snd["stopped"] < 0.02,
-                "broken readings": snd["broken"] and snd["absurd"] >= 18,
-                "sensitivity": snd["sens"][0] < snd["sens"][1] * 0.8 and snd["sens"][2] > snd["sens"][1] * 1.2 and snd["sensRange"] == [200, 25],
-                "turning it off is smooth": snd["off"][0] > 0.4 and snd["off"][1] > snd["off"][0] * 0.7 and snd["off"][2] < 0.01,
-                "beat waves": snd["clickWave"] and snd["waves"] >= 6 and snd["waveGap"] >= 0.7,
-                "pause": snd["paused"] < 1e-6,
-            }
-            load = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, out = {};
+                good = {
+                    "every beat at every volume": all(14 <= n <= 17 for n in snd["beats"].values()),
+                    "same strength at every volume": min(snd["levels"].values()) > 0.7 and max(snd["levels"].values()) - min(snd["levels"].values()) < 0.25,
+                    "beats over a steady bass": 14 <= snd["bassUnderKick"] <= 17,
+                    "fast music": 19 <= snd["fast"] <= 24,
+                    "same beats at 15 FPS": 14 <= snd["fps15"] <= 17,
+                    "steady bass is no beat": snd["steady"][0] <= 1 and snd["steady"][1] < 0.02 and 0.2 < snd["steady"][2] < 0.8,
+                    "silence": max(snd["silence"]) < 1e-6 and snd["hiss"][0] == 0 and snd["hiss"][1] < 0.1,
+                    "voices move the mid level only": snd["voice"][0] == 0 and snd["voice"][1] > 0.4 and snd["voice"][2] < 0.25 and snd["drums"] < 0.25 and snd["weTone"] < 0.55,
+                    "a quieter song": snd["quieter"] >= 10,
+                    "sound that stopped": snd["held"] < 0.02 and snd["stopped"] < 0.02,
+                    "broken readings": snd["broken"] and snd["absurd"] >= 18,
+                    "sensitivity": snd["sens"][0] < snd["sens"][1] * 0.8 and snd["sens"][2] > snd["sens"][1] * 1.2 and snd["sensRange"] == [200, 25],
+                    "turning it off is smooth": snd["off"][0] > 0.4 and snd["off"][1] > snd["off"][0] * 0.7 and snd["off"][2] < 0.01,
+                    "beat waves": snd["clickWave"] and snd["waves"] >= 6 and snd["waveGap"] >= 0.7,
+                    "pause": snd["paused"] < 1e-6,
+                }
+                load = kp.evaluate("""() => { const D = DOJUTSU, S = D.state, out = {};
               // One reading every 2 s (Lively needs 4 to 6 s); returns the load as it is applied, 20 values per second
               const run = (list) => { const r = []; for(const v of list){ if(v !== null) window.livelySystemInformation(typeof v === 'number' ? {CurrentCpu: v, CurrentGpu3D: 0} : v); for(let i = 0; i < 40; i++){ D.step(0.05); r.push(S.sysLoad); } } return r; };
               const n = (v, k) => new Array(k).fill(v), start = () => { D.resetDefaults(); D.step(0.05); D.applyConfig({systemStress: true}); for(let i = 0; i < 80; i++) D.step(0.1); run(n(5, 3)); }, jump = (r) => Math.max(...r.slice(1).map((v, i) => Math.abs(v - r[i])));
@@ -3726,45 +3743,45 @@ def run_runtime_checks() -> list[str]:
               start(); r = run([{CurrentCpu: 'NaN', CurrentGpu3D: 'NaN'}, {CurrentCpu: null}, {}, 'no json', '', null, [], {CurrentCpu: -40}, {CurrentCpu: Infinity}]); out.broken = [S.sysLoad, S.spin, S.aura].every(Number.isFinite) && Math.max(...r) < 0.05;
               start(); r = run([...n(100, 8), ...n({CurrentCpu: 'NaN', CurrentGpu3D: 100}, 4)]); out.oneBroken = r[r.length - 1];
               D.resetDefaults(); D.step(0.05); return out; }""")
-            good.update({
-                "load rises and falls slowly": load["rise"][0] < 0.1 and load["rise"][1] > 0.85 and load["rise"][2] < 0.05 and load["fall"][0] > 0.8 and load["fall"][1] < 0.05 and load["fall"][2] < 0.05,
-                "one busy reading": load["spike"] < 0.05,
-                "constant load, such as the wallpaper itself": load["constant"] < 0.05 and load["onTop"] > 0.8,
-                "a graphics card that is always busy, a CPU busy for minutes": load["weakGpu"][1] < 0.05 and load["longCpu"][1] > 0.8,
-                "usual load: late first reading, after a pause of the readings, after sleep": max(load["usual"]) < 0.1,
-                "load feed that stopped": load["stopped"] < 0.05,
-                "turning load off and on": load["off"][0] > 0.8 and load["off"][1] < 0.01 and load["off"][2] < 0.05,
-                "GPU load as text, above 100": load["gpuText"] > 0.85,
-                "broken load readings": load["broken"] and load["oneBroken"] > 0.8,
-            })
-            kctx.close()
-            kctx, kp = k_page(640, 360)
-            kp.emulate_media(reduced_motion="reduce")
-            calm = kp.evaluate("""() => { const D = DOJUTSU, S = D.state; D.applyConfig({audioReactive: true, clickMode: 'single'}); D.step(0.05); for(let i = 0; i < 30; i++) D.step(0.1);
+                good.update({
+                    "load rises and falls slowly": load["rise"][0] < 0.1 and load["rise"][1] > 0.85 and load["rise"][2] < 0.05 and load["fall"][0] > 0.8 and load["fall"][1] < 0.05 and load["fall"][2] < 0.05,
+                    "one busy reading": load["spike"] < 0.05,
+                    "constant load, such as the wallpaper itself": load["constant"] < 0.05 and load["onTop"] > 0.8,
+                    "a graphics card that is always busy, a CPU busy for minutes": load["weakGpu"][1] < 0.05 and load["longCpu"][1] > 0.8,
+                    "usual load: late first reading, after a pause of the readings, after sleep": max(load["usual"]) < 0.1,
+                    "load feed that stopped": load["stopped"] < 0.05,
+                    "turning load off and on": load["off"][0] > 0.8 and load["off"][1] < 0.01 and load["off"][2] < 0.05,
+                    "GPU load as text, above 100": load["gpuText"] > 0.85,
+                    "broken load readings": load["broken"] and load["oneBroken"] > 0.8,
+                })
+                kctx.close()
+                kctx, kp = k_page(640, 360)
+                kp.emulate_media(reduced_motion="reduce")
+                calm = kp.evaluate("""() => { const D = DOJUTSU, S = D.state; D.applyConfig({audioReactive: true, clickMode: 'single'}); D.step(0.05); for(let i = 0; i < 30; i++) D.step(0.1);
               let waves = 0, boost = 0; for(let k = 0; k < 240; k++){ if(k % 3 === 0){ const a = new Array(128).fill(0); for(let i = 1; i < 9; i++) a[i] = Math.max(0, 1 - (k / 60 % 0.5) / 0.2) + Math.random() * 1e-3; D._audio(a, 'lively'); } D.step(1 / 60); waves += S.shocks.length; boost = Math.max(boost, S.spinBoost); }
               return [waves, boost]; }""")
-            hint = kp.evaluate("""() => { const D = DOJUTSU, box = document.getElementById('chk-audio'), text = () => document.getElementById('toast').textContent; D.openConfig(true);
+                hint = kp.evaluate("""() => { const D = DOJUTSU, box = document.getElementById('chk-audio'), text = () => document.getElementById('toast').textContent; D.openConfig(true);
               const set = (on) => { document.getElementById('toast').textContent = ''; box.checked = on; box.onchange({target: box}); return text(); };
               const r = [set(true), set(false)]; window.livelyAudioListener(new Array(128).fill(0)); r.push(set(true)); return r; }""")
-            meter = kp.evaluate("""() => { const D = DOJUTSU, row = document.getElementById('sound-row'), out = {}; if(!row) return null;
+                meter = kp.evaluate("""() => { const D = DOJUTSU, row = document.getElementById('sound-row'), out = {}; if(!row) return null;
               const read = () => [document.getElementById('v-sound').textContent, ...['m-bass', 'm-mid'].map(id => +(document.getElementById(id).style.transform.match(/[0-9.]+/) || [0])[0])];
               const play = (sec, f) => { for(let k = 0; k < sec * 60; k++){ if(k % 3 === 0 && f){ const [b, m] = f(k / 60), a = new Array(128).fill(0), j = () => 1 + Math.random() * 1e-3; for(let i = 1; i < 7; i++) a[i] = b * j(); for(let i = 10; i < 61; i++) a[i] = m * j(); D._audio(a, 'lively'); } D.step(1 / 60); } return read(); };
               D.resetDefaults(); D.openConfig(true); [...document.querySelectorAll('.p-tab')].find(t => t.textContent === 'MORE').click(); D.step(0.05); out.off = row.offsetHeight; D.applyConfig({audioReactive: true}); out.none = play(3, null); out.shown = row.offsetHeight;
               out.silent = play(2, () => [0, 0]); out.melody = play(3, () => [0, 0.3]); out.bass = play(6, () => [0.5, 0.005]); out.ended = play(3, null);
               D.openConfig(false); play(2, () => [0, 0.3]); out.closed = read(); return out; }""")
-            good["sound meter in the Studio"] = bool(meter) and meter["off"] == 0 and meter["shown"] > 0 and meter["none"] == ["no signal", 0, 0] \
-                and meter["silent"] == ["silent", 0, 0] and meter["melody"][0] == "playing" and meter["melody"][1] < 0.1 and meter["melody"][2] > 0.5 \
-                and meter["bass"][0] == "playing" and meter["bass"][1] > 0.3 and meter["bass"][2] < 0.1 and meter["ended"] == ["no signal", 0, 0] and meter["closed"] == meter["ended"]
-            good["hint in a browser without a microphone"] = "MIC" in hint[0] and hint[1:] == ["", ""]
-            good["reduced motion: no waves or spin kicks"] = calm[0] == 0 and calm[1] < 0.05
-            assert all(good.values()), f"Audio / load reaction: {[k for k, v in good.items() if not v]}\n{snd}\n{load}\n{calm}\n{meter}"
-            assert not kerrors, "Runtime errors in the audio / load test:\n" + "\n".join(kerrors)
-            notes.append(f"AUDIO OK: {len(good)} checks | same beats from x0.03 to x6 volume | steady bass, silence, hiss, stalled and broken feeds | load smoothed, constant load ignored")
-            kctx.close()
+                good["sound meter in the Studio"] = bool(meter) and meter["off"] == 0 and meter["shown"] > 0 and meter["none"] == ["no signal", 0, 0] \
+                    and meter["silent"] == ["silent", 0, 0] and meter["melody"][0] == "playing" and meter["melody"][1] < 0.1 and meter["melody"][2] > 0.5 \
+                    and meter["bass"][0] == "playing" and meter["bass"][1] > 0.3 and meter["bass"][2] < 0.1 and meter["ended"] == ["no signal", 0, 0] and meter["closed"] == meter["ended"]
+                good["hint in a browser without a microphone"] = "MIC" in hint[0] and hint[1:] == ["", ""]
+                good["reduced motion: no waves or spin kicks"] = calm[0] == 0 and calm[1] < 0.05
+                assert all(good.values()), f"Audio / load reaction: {[k for k, v in good.items() if not v]}\n{snd}\n{load}\n{calm}\n{meter}"
+                assert not kerrors, "Runtime errors in the audio / load test:\n" + "\n".join(kerrors)
+                notes.append(f"AUDIO OK: {len(good)} checks | same beats from x0.03 to x6 volume | steady bass, silence, hiss, stalled and broken feeds | load smoothed, constant load ignored")
+                kctx.close()
 
-            # ---- Test M: RGB sync in the page (packets, status line, handing the lights back, file:// pages) ----
-            kctx, kp = k_page(640, 360)
-            rgb = kp.evaluate("""async () => { const D = DOJUTSU, S = D.state, calls = [], out = {}, wait = (ms) => new Promise(r => setTimeout(r, ms));
+                # ---- Test M: RGB sync in the page (packets, status line, handing the lights back, file:// pages) ----
+                kctx, kp = k_page(640, 360)
+                rgb = kp.evaluate("""async () => { const D = DOJUTSU, S = D.state, calls = [], out = {}, wait = (ms) => new Promise(r => setTimeout(r, ms));
               let state = 'connected', down = false, late = 0; const real = window.fetch;
               window.fetch = (u, o) => { if(!o || !o.body) return real(u, o); calls.push(Object.assign({url: u, keep: !!o.keepalive}, JSON.parse(o.body)));
                 if(late) return new Promise((ok, no) => { setTimeout(() => ok({ok: true, json: () => Promise.resolve({ok: true, stale: false, state})}), late); o.signal.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))); });
@@ -3794,57 +3811,58 @@ def run_runtime_checks() -> list[str]:
               down = false; await skip(5200); await run(3); out.back = text(); performance.now = clock;
               // Closing the page hands the lights back too
               n = calls.length; dispatchEvent(new Event('pagehide')); await wait(5); out.closed = [calls.length - n, last().release, last().keep]; window.fetch = real; return out; }""")
-            kctx.close()
-            kctx, kp = k_page(640, 360)
-            kp.emulate_media(reduced_motion="reduce")
-            calm = kp.evaluate("() => { const D = DOJUTSU; let pkt; D.on('rgbFrame', p => { pkt = p; }); D.state.flash = 1; D.state.lightning = 1; D.pushRgbSync(); return [pkt.flash, pkt.lightning]; }")
-            kctx.close()
-            # Pages opened from disk through the real bridge: a browser compares the allowed Origin letter by letter, and the
-            # standalone window and the screen saver use a flag that changes this Origin
-            files = {}
-            for flag in ([], ["--allow-file-access-from-files"]):
-                own = p.chromium.launch(**{**launch_kwargs, "args": [*launch_kwargs.get("args", []), *flag]})
-                fp = own.new_page(viewport={"width": 640, "height": 360})
-                fp.goto((ROOT / "dojutsu-studio" / "index.html").as_uri())
-                fp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-                files["flag" if flag else "plain"] = fp.evaluate("""async ([url, limit]) => { const D = DOJUTSU; D.applyConfig({rgbSync: true, rgbBridgeUrl: url}); const t = performance.now();
+                kctx.close()
+                kctx, kp = k_page(640, 360)
+                kp.emulate_media(reduced_motion="reduce")
+                calm = kp.evaluate("() => { const D = DOJUTSU; let pkt; D.on('rgbFrame', p => { pkt = p; }); D.state.flash = 1; D.state.lightning = 1; D.pushRgbSync(); return [pkt.flash, pkt.lightning]; }")
+                kctx.close()
+                # Pages opened from disk through the real bridge: a browser compares the allowed Origin letter by letter, and the
+                # standalone window and the screen saver use a flag that changes this Origin
+                files = {}
+                for flag in ([], ["--allow-file-access-from-files"]):
+                    own = p.chromium.launch(**{**launch_kwargs, "args": [*launch_kwargs.get("args", []), *flag]})
+                    fp = own.new_page(viewport={"width": 640, "height": 360})
+                    fp.goto((ROOT / "dojutsu-studio" / "index.html").as_uri())
+                    fp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                    files["flag" if flag else "plain"] = fp.evaluate("""async ([url, limit]) => { const D = DOJUTSU; D.applyConfig({rgbSync: true, rgbBridgeUrl: url}); const t = performance.now();
                   while(D._stats().rgbSent < 3 && performance.now() - t < limit) await new Promise(r => setTimeout(r, 50)); D.openConfig(true); const label = document.getElementById('v-rgb'); while(label.textContent !== 'connected' && performance.now() - t < 2 * limit) await new Promise(r => setTimeout(r, 50)); return [D._stats().rgbSent >= 3, label.textContent]; }""", [rgb_url, 8000 * SLOW])
-                own.close()
-            pk = rgb["packet"]
-            good = {
-                "off: no request, no status": rgb["off"] == [0, None],
-                "packet": len(pk["id"]) >= 8 and pk["used"] > 1e12 and pk["level"] == 1 and pk["rightDeep"] != pk["deep"] and pk["dual"] is True,
-                "status texts": rgb["on"] == "connected" and rgb["hintOn"] == 0 and rgb["texts"] == [["no RGB program found", True], ["set by another wallpaper", False], ["console preview only", False], ["connected", False]],
-                "brightness": rgb["level"] == [0.4, 40, "40%"],
-                "a click marks this wallpaper as used": rgb["used"],
-                "flash": rgb["flash"] > 0.5 and 0 < calm[0] <= 0.3 and 0 < calm[1] <= 0.3,
-                "pause hands the lights back once": rgb["pause"] == [1, True, True, True, True] and rgb["pauseTwice"] == 0 and rgb["goesOn"],
-                "another address": rgb["moved"] and rgb["movedOn"] == "http://127.0.0.1:17998/rgb",
-                "off hands the lights back": rgb["turnedOff"] == [1, True, None],
-                "an answer that takes 3 s counts": rgb["late"] == "connected",
-                "off before the first answer hands the lights back": rgb["early"] == [1, 2, True],
-                "resetting the settings hands the lights back": rgb["reset"] == [1, True, False],
-                "closing hands the lights back": rgb["closed"] == [1, True, True],
-                "no bridge": rgb["down"] == ["bridge not running", True] and rgb["downOff"] == 0 and len(rgb["gaps"]) >= 6 and 3 < max(rgb["gaps"]) < 5.6 and rgb["back"] == "connected",
-                "pages from disk": files == {"plain": [True, "connected"], "flag": [True, "connected"]},
-            }
-            assert all(good.values()), f"RGB sync in the page: {[k for k, v in good.items() if not v]}\n{rgb}\n{calm}\n{files}"
-            assert not kerrors, f"Console errors during RGB sync: {kerrors}"
-            notes.append(f"RGB SYNC OK: {len(good)} checks | status line | brightness | lights handed back on pause, off and another address | found again within 5 s | file:// pages with and without the launcher's flag")
+                    own.close()
+                pk = rgb["packet"]
+                good = {
+                    "off: no request, no status": rgb["off"] == [0, None],
+                    "packet": len(pk["id"]) >= 8 and pk["used"] > 1e12 and pk["level"] == 1 and pk["rightDeep"] != pk["deep"] and pk["dual"] is True,
+                    "status texts": rgb["on"] == "connected" and rgb["hintOn"] == 0 and rgb["texts"] == [["no RGB program found", True], ["set by another wallpaper", False], ["console preview only", False], ["connected", False]],
+                    "brightness": rgb["level"] == [0.4, 40, "40%"],
+                    "a click marks this wallpaper as used": rgb["used"],
+                    "flash": rgb["flash"] > 0.5 and 0 < calm[0] <= 0.3 and 0 < calm[1] <= 0.3,
+                    "pause hands the lights back once": rgb["pause"] == [1, True, True, True, True] and rgb["pauseTwice"] == 0 and rgb["goesOn"],
+                    "another address": rgb["moved"] and rgb["movedOn"] == "http://127.0.0.1:17998/rgb",
+                    "off hands the lights back": rgb["turnedOff"] == [1, True, None],
+                    "an answer that takes 3 s counts": rgb["late"] == "connected",
+                    "off before the first answer hands the lights back": rgb["early"] == [1, 2, True],
+                    "resetting the settings hands the lights back": rgb["reset"] == [1, True, False],
+                    "closing hands the lights back": rgb["closed"] == [1, True, True],
+                    "no bridge": rgb["down"] == ["bridge not running", True] and rgb["downOff"] == 0 and len(rgb["gaps"]) >= 6 and 3 < max(rgb["gaps"]) < 5.6 and rgb["back"] == "connected",
+                    "pages from disk": files == {"plain": [True, "connected"], "flag": [True, "connected"]},
+                }
+                assert all(good.values()), f"RGB sync in the page: {[k for k, v in good.items() if not v]}\n{rgb}\n{calm}\n{files}"
+                assert not kerrors, f"Console errors during RGB sync: {kerrors}"
+                notes.append(f"RGB SYNC OK: {len(good)} checks | status line | brightness | lights handed back on pause, off and another address | found again within 5 s | file:// pages with and without the launcher's flag")
 
-            # ---- Test N: performance settings (resolution, profiles, automatic resolution, calm FPS, battery) ----
-            nerrors: list[str] = []
-            nctx = browser.new_context(viewport={"width": 640, "height": 360})
-            nctx.add_init_script(FAKE_CLOCK + """
+            if "speed" in parts:
+                # ---- Test N: performance settings (resolution, profiles, automatic resolution, calm FPS, battery) ----
+                nerrors: list[str] = []
+                nctx = browser.new_context(viewport={"width": 640, "height": 360})
+                nctx.add_init_script(FAKE_CLOCK + """
               const rGet = WebGL2RenderingContext.prototype.getExtension;   // no timer: the virtual clock decides alone
               WebGL2RenderingContext.prototype.getExtension = function(n){ return n === 'EXT_disjoint_timer_query_webgl2' ? null : rGet.call(this, n); };
               window.__battery = {charging: false, onchargingchange: null};
               if(!location.search.includes('nobattery')) navigator.getBattery = () => Promise.resolve(window.__battery); else navigator.getBattery = undefined;
             """)
-            np_ = open_page(nctx, studio_url + "?manual=1&eye=itachi-ms", lambda p_: p_.on("pageerror", lambda e: nerrors.append(f"pageerror: {e}")))
-            np_.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            # The layout is the same at every resolution, and exports keep the full one
-            scaled = np_.evaluate("""() => {
+                np_ = open_page(nctx, studio_url + "?manual=1&eye=itachi-ms", lambda p_: p_.on("pageerror", lambda e: nerrors.append(f"pageerror: {e}")))
+                np_.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                # The layout is the same at every resolution, and exports keep the full one
+                scaled = np_.evaluate("""() => {
               const D = window.DOJUTSU, S = D.state, cv = document.getElementById('c'), out = {};
               const small = document.createElement('canvas'); small.width = 64; small.height = 36; const x = small.getContext('2d', {willReadFrequently: true});
               const shot = () => { D.step(0); x.imageSmoothingQuality = 'high'; x.drawImage(cv, 0, 0, 64, 36); return [...x.getImageData(0, 0, 64, 36).data]; };
@@ -3858,12 +3876,12 @@ def run_runtime_checks() -> list[str]:
               D.applyConfig({renderScale: 1, calmFps: 900, perfProfile: 'bogus', autoScale: 'abc'}); const c = D.cfg; out.range = [c.renderScale, c.calmFps, c.perfProfile, c.autoScale]; D.applyConfig({calmFps: 2}); out.range.push(c.calmFps); D.prop('calmFps', 1); out.range.push(c.calmFps); D.prop('calmFps', 0); out.range.push(c.calmFps);
               return out;
             }""")
-            assert abs(scaled["half"][0] - 0.5) < 0.01 and abs(scaled["half"][1] - 0.5) < 0.01 and scaled["after"] == scaled["half"][0], f"Resolution 50 %: {scaled}"
-            assert scaled["diff"] < 0.12 * scaled["light"], f"The picture moves or changes with the resolution: {scaled}"
-            assert scaled["text"] and scaled["png"] == [3840, 2160], f"Exports must not depend on the resolution: {scaled}"
-            assert scaled["range"] == [50, 30, "custom", False, 5, 5, 0], f"Range of the performance settings: {scaled['range']}"
-            # A profile sets four values; changing one in the Studio keeps the others as the user's own
-            prof = np_.evaluate("""() => {
+                assert abs(scaled["half"][0] - 0.5) < 0.01 and abs(scaled["half"][1] - 0.5) < 0.01 and scaled["after"] == scaled["half"][0], f"Resolution 50 %: {scaled}"
+                assert scaled["diff"] < 0.12 * scaled["light"], f"The picture moves or changes with the resolution: {scaled}"
+                assert scaled["text"] and scaled["png"] == [3840, 2160], f"Exports must not depend on the resolution: {scaled}"
+                assert scaled["range"] == [50, 30, "custom", False, 5, 5, 0], f"Range of the performance settings: {scaled['range']}"
+                # A profile sets four values; changing one in the Studio keeps the others as the user's own
+                prof = np_.evaluate("""() => {
               const D = window.DOJUTSU, get = (id) => document.getElementById(id), out = {};
               D.applyConfig({fps: 50, renderScale: 90, autoScale: false, calmFps: 0, perfProfile: 'custom'}); D.openConfig(true);
               const shown = () => [get('sel-perf').value, +get('rng-fps').value, +get('rng-rscale').value, get('chk-autoscale').checked, +get('rng-calm').value, D._stats().perf.scale];
@@ -3871,23 +3889,23 @@ def run_runtime_checks() -> list[str]:
               get('sel-perf').value = 'saver'; get('sel-perf').onchange({target: get('sel-perf')});
               const r = get('rng-fps'); r.value = 45; r.oninput({target: r}); out.changed = shown(); D.openConfig(false); D.applyConfig({fps: 60, renderScale: 100, autoScale: false, calmFps: 0}); return out;
             }""")
-            assert prof == {"own": ["custom", 50, 90, False, 0, 0.9], "saver": ["saver", 30, 75, True, 15, 0.75], "quality": ["quality", 144, 100, False, 0, 1],
-                            "back": ["custom", 50, 90, False, 0, 0.9], "changed": ["custom", 45, 75, True, 15, 0.75]}, f"Performance profiles: {prof}"
-            # Power saver on battery, and a browser that does not report the battery
-            batt = np_.evaluate("""async () => {
+                assert prof == {"own": ["custom", 50, 90, False, 0, 0.9], "saver": ["saver", 30, 75, True, 15, 0.75], "quality": ["quality", 144, 100, False, 0, 1],
+                                "back": ["custom", 50, 90, False, 0, 0.9], "changed": ["custom", 45, 75, True, 15, 0.75]}, f"Performance profiles: {prof}"
+                # Power saver on battery, and a browser that does not report the battery
+                batt = np_.evaluate("""async () => {
               const D = window.DOJUTSU, b = window.__battery, now = () => [D._stats().perf.battery, D._stats().perf.scale], out = [now()], hint = () => document.getElementById('batt-hint').textContent;
               D.openConfig(true); D.applyConfig({batterySaver: true}); await new Promise(r => setTimeout(r, 50)); out.push(now(), hint());
               b.charging = true; b.onchargingchange(); out.push(now(), hint()); b.charging = false; b.onchargingchange(); D.applyConfig({batterySaver: false}); out.push(now()); return out;
             }""")
-            assert batt[:5] == [["not asked", 1], ["in use", 0.75], "On battery now: Power saver is in use.", ["plugged in", 1], "Plugged in now: the settings above are in use."] and batt[5][1] == 1, f"Power saver on battery: {batt}"
-            np_.goto(studio_url + "?manual=1&nobattery=1", wait_until="domcontentloaded")
-            np_.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            nobatt = np_.evaluate("() => { const D = window.DOJUTSU; D.openConfig(true); D.applyConfig({batterySaver: true}); return [D._stats().perf.battery, D._stats().perf.scale, document.getElementById('batt-hint').textContent]; }")
-            assert nobatt == ["not reported", 1, "This browser or app does not report the battery."], f"Battery that is not reported: {nobatt}"
-            np_.goto(studio_url + "?embed=1&eye=itachi-ms", wait_until="domcontentloaded")
-            np_.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            # A graphics card (or a CPU) of a given speed on the virtual clock of a 60 Hz monitor; the pictures are not drawn
-            auto = np_.evaluate("""() => {
+                assert batt[:5] == [["not asked", 1], ["in use", 0.75], "On battery now: Power saver is in use.", ["plugged in", 1], "Plugged in now: the settings above are in use."] and batt[5][1] == 1, f"Power saver on battery: {batt}"
+                np_.goto(studio_url + "?manual=1&nobattery=1", wait_until="domcontentloaded")
+                np_.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                nobatt = np_.evaluate("() => { const D = window.DOJUTSU; D.openConfig(true); D.applyConfig({batterySaver: true}); return [D._stats().perf.battery, D._stats().perf.scale, document.getElementById('batt-hint').textContent]; }")
+                assert nobatt == ["not reported", 1, "This browser or app does not report the battery."], f"Battery that is not reported: {nobatt}"
+                np_.goto(studio_url + "?embed=1&eye=itachi-ms", wait_until="domcontentloaded")
+                np_.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                # A graphics card (or a CPU) of a given speed on the virtual clock of a 60 Hz monitor; the pictures are not drawn
+                auto = np_.evaluate("""() => {
               const D = window.DOJUTSU, S = D.state, out = {}, proto = WebGL2RenderingContext.prototype, VS = 1000 / 60;
               const NOOP = ['generateMipmap', 'drawArrays', 'clear'], saved = Object.fromEntries(NOOP.map(k => [k, proto[k]]));
               let frames = 0; NOOP.forEach(k => { proto[k] = function(){}; }); proto.generateMipmap = function(){ frames++; };
@@ -3919,22 +3937,22 @@ def run_runtime_checks() -> list[str]:
               D._setPaused(true); window.__fake = false; NOOP.forEach(k => { proto[k] = saved[k]; }); D.applyConfig({calmFps: 0, jutsuOn: true}); D._setPaused(false);
               return out;
             }""")
-            fast, slow, steady, again, busy, rest = (auto[k] for k in ("fast", "slow", "steady", "again", "busy", "rest"))
-            assert fast["least"] == 1 and fast["fps"] == 60, f"Automatic resolution lowers it without need: {auto}"
-            assert 0.6 <= slow["scale"] <= 0.85 and steady["fps"] >= 55 and steady["scale"] >= 0.6, f"Automatic resolution on a slow graphics card: {auto}"
-            assert again["scale"] == 1, f"The resolution does not come back: {auto}"
-            assert rest["scale"] == 1 and rest["least"] >= 0.95, f"A busy CPU must not cost resolution for long: {auto}"
-            assert auto["off"]["least"] == 1 and auto["off"]["fps"] == 30, f"The resolution changes although the option is off: {auto}"
-            casts = auto["casts"]
-            assert casts[0][0] == 1 and 0.5 <= casts[0][1] <= 0.75 and casts[1][0] == casts[0][1] and casts[3][1] >= 0.6 and auto["between"] == 1, f"Resolution of a jutsu and its next casts: {auto}"
-            assert auto["moved"] >= 58 and 19 <= auto["calm"] <= 21 and auto["woke"] <= 35 and auto["awake"] >= 58, f"Calm FPS: {auto}"
-            assert auto["slowest"] == 5 and abs(auto["clock"] - 1) < 0.06, f"At 5 FPS the animation must not run slower: {auto}"
-            assert auto["asleep"] == [True, 5], f"Sleep mode must not raise a lower calm rate: {auto}"
-            assert auto["blinks"] == [0, True, 1], f"The eye must not blink during a jutsu: {auto}"
-            # A jutsu whose shader is not ready: the page goes on drawing, a change of the eye or a broken shader ends the wait
-            np_.goto(studio_url + "?eye=itachi-ms", wait_until="domcontentloaded")
-            np_.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            waits = np_.evaluate("""async () => {
+                fast, slow, steady, again, busy, rest = (auto[k] for k in ("fast", "slow", "steady", "again", "busy", "rest"))
+                assert fast["least"] == 1 and fast["fps"] == 60, f"Automatic resolution lowers it without need: {auto}"
+                assert 0.6 <= slow["scale"] <= 0.85 and steady["fps"] >= 55 and steady["scale"] >= 0.6, f"Automatic resolution on a slow graphics card: {auto}"
+                assert again["scale"] == 1, f"The resolution does not come back: {auto}"
+                assert rest["scale"] == 1 and rest["least"] >= 0.95, f"A busy CPU must not cost resolution for long: {auto}"
+                assert auto["off"]["least"] == 1 and auto["off"]["fps"] == 30, f"The resolution changes although the option is off: {auto}"
+                casts = auto["casts"]
+                assert casts[0][0] == 1 and 0.5 <= casts[0][1] <= 0.75 and casts[1][0] == casts[0][1] and casts[3][1] >= 0.6 and auto["between"] == 1, f"Resolution of a jutsu and its next casts: {auto}"
+                assert auto["moved"] >= 58 and 19 <= auto["calm"] <= 21 and auto["woke"] <= 35 and auto["awake"] >= 58, f"Calm FPS: {auto}"
+                assert auto["slowest"] == 5 and abs(auto["clock"] - 1) < 0.06, f"At 5 FPS the animation must not run slower: {auto}"
+                assert auto["asleep"] == [True, 5], f"Sleep mode must not raise a lower calm rate: {auto}"
+                assert auto["blinks"] == [0, True, 1], f"The eye must not blink during a jutsu: {auto}"
+                # A jutsu whose shader is not ready: the page goes on drawing, a change of the eye or a broken shader ends the wait
+                np_.goto(studio_url + "?eye=itachi-ms", wait_until="domcontentloaded")
+                np_.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                waits = np_.evaluate("""async () => {
               const D = window.DOJUTSU, S = D.state, P = WebGL2RenderingContext.prototype, out = {}, wait = (ms) => new Promise(r => setTimeout(r, ms));
               const until = async (f, ms = 30000) => { const t = performance.now(); while(!f() && performance.now() - t < ms) await wait(5); return f(); };
               const ext = document.getElementById('c').getContext('webgl2').getExtension('KHR_parallel_shader_compile'); if(!ext) return null;
@@ -3948,190 +3966,191 @@ def run_runtime_checks() -> list[str]:
               held = true; cast(5); await wait(200); out.waiting = S.jutsuWait > 0; D.setEye('geass'); await wait(300); out.changed = [S.jutsuWait, S.jutsu, blocked];
               held = false; broken = true; cast(4); await until(() => !S.jutsuWait, 5000); out.broken = [S.jutsuWait, S.jutsu]; broken = false; P.getProgramParameter = real; return out;
             }""")
-            assert waits is None or waits == {"held": [True, 0, 0], "started": [True, 0, True], "waiting": True, "changed": [0, 0, 0], "broken": [0, 0]}, f"A jutsu that waits for its shader: {waits}"
-            nctx.close()
-            assert not nerrors, "Runtime errors in the performance tests:\n" + "\n".join(nerrors)
-            notes.append(f"PERFORMANCE OK: same layout at 50 % | profiles | slow graphics card {steady['fps']} FPS at {round(steady['scale'] * 100)} %, back to 100 % | busy CPU keeps 100 % | "
-                         f"next casts {', '.join(str(round(c[1] * 100)) for c in casts)} % | calm {auto['calm']} FPS, awake after {auto['woke']} ms | battery | a jutsu waits for its shader without a pause | no blink during a jutsu")
+                assert waits is None or waits == {"held": [True, 0, 0], "started": [True, 0, True], "waiting": True, "changed": [0, 0, 0], "broken": [0, 0]}, f"A jutsu that waits for its shader: {waits}"
+                nctx.close()
+                assert not nerrors, "Runtime errors in the performance tests:\n" + "\n".join(nerrors)
+                notes.append(f"PERFORMANCE OK: same layout at 50 % | profiles | slow graphics card {steady['fps']} FPS at {round(steady['scale'] * 100)} %, back to 100 % | busy CPU keeps 100 % | "
+                             f"next casts {', '.join(str(round(c[1] * 100)) for c in casts)} % | calm {auto['calm']} FPS, awake after {auto['woke']} ms | battery | a jutsu waits for its shader without a pause | no blink during a jutsu")
 
-            # ---- Test O: phones (layout, touch), full screen, screen lock, offline copy ----
-            oerrors: list[str] = []
-            watch = lambda p_: (p_.on("pageerror", lambda e: oerrors.append(f"pageerror: {e}")),
-                                p_.on("console", lambda m: oerrors.append(m.text) if m.type == "error" else None))
-            octx = browser.new_context(viewport={"width": 390, "height": 664}, has_touch=True, is_mobile=True, device_scale_factor=1)
-            octx.add_init_script("""
+            if "phone" in parts:
+                # ---- Test O: phones (layout, touch), full screen, screen lock, offline copy ----
+                oerrors: list[str] = []
+                watch = lambda p_: (p_.on("pageerror", lambda e: oerrors.append(f"pageerror: {e}")),
+                                    p_.on("console", lambda m: oerrors.append(m.text) if m.type == "error" else None))
+                octx = browser.new_context(viewport={"width": 390, "height": 664}, has_touch=True, is_mobile=True, device_scale_factor=1)
+                octx.add_init_script("""
               window.__locks = [];
               Object.defineProperty(navigator, 'wakeLock', {value: {request: () => { const l = new EventTarget(); l.on = true;
                 l.release = async () => { l.on = false; l.dispatchEvent(new Event('release')); }; window.__locks.push(l); return Promise.resolve(l); }}});""")
-            op = open_page(octx, studio_url, watch)
-            op.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            boxes = """() => { const q = (i) => { const r = document.getElementById(i).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+                op = open_page(octx, studio_url, watch)
+                op.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                boxes = """() => { const q = (i) => { const r = document.getElementById(i).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
               return {hud: q('hud'), cfg: q('cfg-btn'), fs: q('fs-btn'), panel: q('panel'), pic: q('c'), label: document.getElementById('cfg-btn').textContent}; }"""
-            shut = op.evaluate(boxes)
-            assert shut["label"] == "CONFIG" and shut["hud"][1] >= shut["cfg"][3] and shut["cfg"][3] - shut["cfg"][1] >= 32, f"Title and button on a phone: {shut}"
-            assert shut["fs"][2] <= shut["cfg"][0] and shut["fs"][2] > shut["fs"][0], f"Full-screen button: {shut}"
-            # The whole eye is on the screen: half its width is 0.98 of its scale
-            wide_eye = op.evaluate("() => { const e = window.DOJUTSU._eyeBox(); return [e.x - 0.98 * e.scale, e.x + 0.98 * e.scale, document.getElementById('c').width]; }")
-            assert wide_eye[0] >= 0 and wide_eye[1] <= wide_eye[2], f"The eye does not fit on a phone: {wide_eye}"
-            # Characters are smaller on a phone, so the pattern of the eye shows; a snapshot keeps its usual ones
-            chars = op.evaluate("""() => { const D = window.DOJUTSU, n = () => D._stats().cols;
+                shut = op.evaluate(boxes)
+                assert shut["label"] == "CONFIG" and shut["hud"][1] >= shut["cfg"][3] and shut["cfg"][3] - shut["cfg"][1] >= 32, f"Title and button on a phone: {shut}"
+                assert shut["fs"][2] <= shut["cfg"][0] and shut["fs"][2] > shut["fs"][0], f"Full-screen button: {shut}"
+                # The whole eye is on the screen: half its width is 0.98 of its scale
+                wide_eye = op.evaluate("() => { const e = window.DOJUTSU._eyeBox(); return [e.x - 0.98 * e.scale, e.x + 0.98 * e.scale, document.getElementById('c').width]; }")
+                assert wide_eye[0] >= 0 and wide_eye[1] <= wide_eye[2], f"The eye does not fit on a phone: {wide_eye}"
+                # Characters are smaller on a phone, so the pattern of the eye shows; a snapshot keeps its usual ones
+                chars = op.evaluate("""() => { const D = window.DOJUTSU, n = () => D._stats().cols;
               const out = {cols: n()}; D.applyConfig({density: 20}); out.large = n(); D.applyConfig({density: 12}); return out; }""")
-            assert 85 <= chars["cols"] <= 125 and 50 <= chars["large"] <= 75, f"Characters across a phone: {chars}"
-            settled = "() => Math.abs(document.getElementById('panel').getBoundingClientRect().bottom - innerHeight) < 1.5 && !document.getAnimations().some(a => a.effect.target && a.effect.target.id === 'c')"
-            op.touchscreen.tap((shut["cfg"][0] + shut["cfg"][2]) / 2, (shut["cfg"][1] + shut["cfg"][3]) / 2)
-            op.wait_for_function(settled, timeout=5000 * SLOW)
-            sheet = op.evaluate(boxes)
-            mid = (sheet["pic"][1] + sheet["pic"][3]) / 2
-            assert sheet["panel"][0] == 0 and sheet["panel"][2] == 390 and 60 < mid < sheet["panel"][1] - 60, f"The open Studio hides the eye on a phone: {sheet}"
-            # A tap next to the open Studio counts where it is in the moved picture
-            at = op.evaluate("""() => { const D = window.DOJUTSU, k = document.getElementById('c').height / innerHeight;
+                assert 85 <= chars["cols"] <= 125 and 50 <= chars["large"] <= 75, f"Characters across a phone: {chars}"
+                settled = "() => Math.abs(document.getElementById('panel').getBoundingClientRect().bottom - innerHeight) < 1.5 && !document.getAnimations().some(a => a.effect.target && a.effect.target.id === 'c')"
+                op.touchscreen.tap((shut["cfg"][0] + shut["cfg"][2]) / 2, (shut["cfg"][1] + shut["cfg"][3]) / 2)
+                op.wait_for_function(settled, timeout=5000 * SLOW)
+                sheet = op.evaluate(boxes)
+                mid = (sheet["pic"][1] + sheet["pic"][3]) / 2
+                assert sheet["panel"][0] == 0 and sheet["panel"][2] == 390 and 60 < mid < sheet["panel"][1] - 60, f"The open Studio hides the eye on a phone: {sheet}"
+                # A tap next to the open Studio counts where it is in the moved picture
+                at = op.evaluate("""() => { const D = window.DOJUTSU, k = document.getElementById('c').height / innerHeight;
               document.getElementById('c').dispatchEvent(new PointerEvent('pointermove', {bubbles: true, clientX: 195, clientY: 100, pointerType: 'touch'}));
               return D._eyeBox().mouse.map(v => v / k); }""")
-            assert abs(at[0] - 195) < 2 and abs(at[1] - (100 - sheet["pic"][1])) < 2, f"Pointer in the moved picture: {at} {sheet['pic']}"
-            # The switch for taps in the Studio: a tap then changes nothing, also after a restart, until it is on again
-            tapped = """() => window.DOJUTSU.state.curEntry.eye.id"""
-            op.evaluate("() => document.getElementById('chk-click-on').click()")
-            notes_shown = op.evaluate("() => [...document.querySelectorAll('.click-note')].map(n => getComputedStyle(n).display !== 'none')")
-            op.evaluate("() => document.getElementById('p-close').click()")
-            op.wait_for_function("() => { const s = JSON.parse(localStorage.getItem('dojutsu_studio_v1') || 'null'); return s && s.cfg.clickOn === false; }", timeout=5000 * SLOW)
-            op.reload(wait_until="domcontentloaded")
-            op.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            before = op.evaluate(tapped)
-            op.touchscreen.tap(195, 400); op.wait_for_timeout(700 * SLOW)
-            assert notes_shown == [True, True] and op.evaluate(tapped) == before, f"A tap changed the eye with taps off: {notes_shown} {before}"
-            op.evaluate("() => document.getElementById('chk-click-on').click()")
-            op.touchscreen.tap(195, 400)
-            op.wait_for_function("(b) => window.DOJUTSU.state.curEntry.eye.id !== b", arg=before, timeout=5000 * SLOW)
-            assert op.evaluate("() => [...document.querySelectorAll('.click-note')].every(n => getComputedStyle(n).display === 'none')")
-            # Full screen by the button; the display stays on only during full screen
-            assert op.evaluate("() => window.__locks.length") == 0, "The display must not be kept on without full screen"
-            op.touchscreen.tap((shut["fs"][0] + shut["fs"][2]) / 2, (shut["fs"][1] + shut["fs"][3]) / 2)
-            op.wait_for_function("() => document.fullscreenElement && window.__locks.length === 1 && window.__locks[0].on", timeout=5000 * SLOW)
-            assert op.evaluate("() => document.getElementById('fs-btn').title") == "Leave full screen (F)"
-            op.evaluate("() => document.getElementById('fs-btn').click()")
-            op.wait_for_function("() => !document.fullscreenElement && !window.__locks[0].on", timeout=5000 * SLOW)
-            assert op.evaluate("() => !document.querySelector('link[rel=manifest]') && navigator.serviceWorker.getRegistrations().then(r => r.length === 0)"), \
-                "A page on a local server must not install the offline copy by itself"
-            octx.close()
-            # Behind a phone's home screen (Android app): only the picture
-            octx = browser.new_context(viewport={"width": 360, "height": 747}, has_touch=True, is_mobile=True)
-            op = open_page(octx, studio_url + "?wallpaper=1", watch)
-            op.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            assert op.evaluate("() => ['corner', 'hud', 'toast'].every(i => getComputedStyle(document.getElementById(i)).display === 'none')"), "?wallpaper=1 shows more than the picture"
-            octx.close()
-            # Narrow phone, opened from the home screen: nothing in the Studio is wider than the screen, no full-screen button
-            octx = browser.new_context(viewport={"width": 360, "height": 747}, has_touch=True, is_mobile=True)
-            octx.add_init_script("const real = window.matchMedia; window.matchMedia = (q) => q === '(display-mode: fullscreen)' ? real.call(window, 'all') : real.call(window, q);")
-            op = open_page(octx, studio_url, watch)
-            op.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            assert op.evaluate("() => document.getElementById('fs-btn').offsetWidth === 0 && document.getElementById('cfg-btn').offsetWidth > 0"), "The app from the home screen fills the screen already"
-            op.evaluate("() => document.getElementById('cfg-btn').click()")
-            wide = op.evaluate("""() => [...document.querySelectorAll('.p-tab')].map(t => { t.click(); const b = document.querySelector('.p-body');
+                assert abs(at[0] - 195) < 2 and abs(at[1] - (100 - sheet["pic"][1])) < 2, f"Pointer in the moved picture: {at} {sheet['pic']}"
+                # The switch for taps in the Studio: a tap then changes nothing, also after a restart, until it is on again
+                tapped = """() => window.DOJUTSU.state.curEntry.eye.id"""
+                op.evaluate("() => document.getElementById('chk-click-on').click()")
+                notes_shown = op.evaluate("() => [...document.querySelectorAll('.click-note')].map(n => getComputedStyle(n).display !== 'none')")
+                op.evaluate("() => document.getElementById('p-close').click()")
+                op.wait_for_function("() => { const s = JSON.parse(localStorage.getItem('dojutsu_studio_v1') || 'null'); return s && s.cfg.clickOn === false; }", timeout=5000 * SLOW)
+                op.reload(wait_until="domcontentloaded")
+                op.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                before = op.evaluate(tapped)
+                op.touchscreen.tap(195, 400); op.wait_for_timeout(700 * SLOW)
+                assert notes_shown == [True, True] and op.evaluate(tapped) == before, f"A tap changed the eye with taps off: {notes_shown} {before}"
+                op.evaluate("() => document.getElementById('chk-click-on').click()")
+                op.touchscreen.tap(195, 400)
+                op.wait_for_function("(b) => window.DOJUTSU.state.curEntry.eye.id !== b", arg=before, timeout=5000 * SLOW)
+                assert op.evaluate("() => [...document.querySelectorAll('.click-note')].every(n => getComputedStyle(n).display === 'none')")
+                # Full screen by the button; the display stays on only during full screen
+                assert op.evaluate("() => window.__locks.length") == 0, "The display must not be kept on without full screen"
+                op.touchscreen.tap((shut["fs"][0] + shut["fs"][2]) / 2, (shut["fs"][1] + shut["fs"][3]) / 2)
+                op.wait_for_function("() => document.fullscreenElement && window.__locks.length === 1 && window.__locks[0].on", timeout=5000 * SLOW)
+                assert op.evaluate("() => document.getElementById('fs-btn').title") == "Leave full screen (F)"
+                op.evaluate("() => document.getElementById('fs-btn').click()")
+                op.wait_for_function("() => !document.fullscreenElement && !window.__locks[0].on", timeout=5000 * SLOW)
+                assert op.evaluate("() => !document.querySelector('link[rel=manifest]') && navigator.serviceWorker.getRegistrations().then(r => r.length === 0)"), \
+                    "A page on a local server must not install the offline copy by itself"
+                octx.close()
+                # Behind a phone's home screen (Android app): only the picture
+                octx = browser.new_context(viewport={"width": 360, "height": 747}, has_touch=True, is_mobile=True)
+                op = open_page(octx, studio_url + "?wallpaper=1", watch)
+                op.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                assert op.evaluate("() => ['corner', 'hud', 'toast'].every(i => getComputedStyle(document.getElementById(i)).display === 'none')"), "?wallpaper=1 shows more than the picture"
+                octx.close()
+                # Narrow phone, opened from the home screen: nothing in the Studio is wider than the screen, no full-screen button
+                octx = browser.new_context(viewport={"width": 360, "height": 747}, has_touch=True, is_mobile=True)
+                octx.add_init_script("const real = window.matchMedia; window.matchMedia = (q) => q === '(display-mode: fullscreen)' ? real.call(window, 'all') : real.call(window, q);")
+                op = open_page(octx, studio_url, watch)
+                op.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                assert op.evaluate("() => document.getElementById('fs-btn').offsetWidth === 0 && document.getElementById('cfg-btn').offsetWidth > 0"), "The app from the home screen fills the screen already"
+                op.evaluate("() => document.getElementById('cfg-btn').click()")
+                wide = op.evaluate("""() => [...document.querySelectorAll('.p-tab')].map(t => { t.click(); const b = document.querySelector('.p-body');
               return [t.textContent.trim(), b.scrollWidth - b.clientWidth]; }).filter(r => r[1] > 0)""")
-            assert not wide, f"Studio tabs wider than a phone (px): {wide}"
-            octx.close()
-            # "Desktop site" in a phone's browser ignores the viewport setting: 980 px shown on 360
-            octx = browser.new_context(viewport={"width": 360, "height": 600}, has_touch=True, is_mobile=True, device_scale_factor=2)
-            octx.route("**/index.html*", lambda r: r.fulfill(body=re.sub(r'<meta name="viewport"[^>]*>', "", r.fetch().text()), content_type="text/html; charset=utf-8"))
-            op = open_page(octx, studio_url, watch)
-            op.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-            shut = op.evaluate(boxes)
-            k = op.evaluate("() => visualViewport.scale")
-            assert k < 0.5 and (shut["cfg"][3] - shut["cfg"][1]) * k >= 32 and shut["hud"][1] >= shut["cfg"][3], f"Buttons and title with 'desktop site': {k} {shut}"
-            assert op.evaluate("() => document.getElementById('c').width") <= 722, "More pixels than the screen has"
-            op.evaluate("() => document.getElementById('cfg-btn').click()")
-            op.wait_for_function(settled, timeout=5000 * SLOW)
-            sheet, height = op.evaluate(boxes), op.evaluate("() => innerHeight")
-            mid = (sheet["pic"][1] + sheet["pic"][3]) / 2
-            assert sheet["panel"][0] == 0 and 0.4 < sheet["panel"][1] / height < 0.5 and 0.2 < mid / height < 0.35, f"The Studio hides the eye with 'desktop site': {sheet}"
-            octx.close()
-            # Offline copy: starts without a server, keeps the address of a link, and shows a new version at once
-            with tempfile.TemporaryDirectory() as td:
-                site = Path(td) / "s"
-                site.mkdir()
-                for f in STUDIO_DIR.iterdir():
-                    if f.suffix != ".gif":
-                        shutil.copy(f, site / f.name)   # new dates: browsers keep old files for a while without asking
-                down = threading.Event()
+                assert not wide, f"Studio tabs wider than a phone (px): {wide}"
+                octx.close()
+                # "Desktop site" in a phone's browser ignores the viewport setting: 980 px shown on 360
+                octx = browser.new_context(viewport={"width": 360, "height": 600}, has_touch=True, is_mobile=True, device_scale_factor=2)
+                octx.route("**/index.html*", lambda r: r.fulfill(body=re.sub(r'<meta name="viewport"[^>]*>', "", r.fetch().text()), content_type="text/html; charset=utf-8"))
+                op = open_page(octx, studio_url, watch)
+                op.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                shut = op.evaluate(boxes)
+                k = op.evaluate("() => visualViewport.scale")
+                assert k < 0.5 and (shut["cfg"][3] - shut["cfg"][1]) * k >= 32 and shut["hud"][1] >= shut["cfg"][3], f"Buttons and title with 'desktop site': {k} {shut}"
+                assert op.evaluate("() => document.getElementById('c').width") <= 722, "More pixels than the screen has"
+                op.evaluate("() => document.getElementById('cfg-btn').click()")
+                op.wait_for_function(settled, timeout=5000 * SLOW)
+                sheet, height = op.evaluate(boxes), op.evaluate("() => innerHeight")
+                mid = (sheet["pic"][1] + sheet["pic"][3]) / 2
+                assert sheet["panel"][0] == 0 and 0.4 < sheet["panel"][1] / height < 0.5 and 0.2 < mid / height < 0.35, f"The Studio hides the eye with 'desktop site': {sheet}"
+                octx.close()
+                # Offline copy: starts without a server, keeps the address of a link, and shows a new version at once
+                with tempfile.TemporaryDirectory() as td:
+                    site = Path(td) / "s"
+                    site.mkdir()
+                    for f in STUDIO_DIR.iterdir():
+                        if f.suffix != ".gif":
+                            shutil.copy(f, site / f.name)   # new dates: browsers keep old files for a while without asking
+                    down = threading.Event()
 
-                class Flaky(SilentHandler):
-                    def do_GET(self) -> None:
-                        if down.is_set():
-                            self.close_connection = True
-                            self.connection.close()
-                            return
-                        super().do_GET()
+                    class Flaky(SilentHandler):
+                        def do_GET(self) -> None:
+                            if down.is_set():
+                                self.close_connection = True
+                                self.connection.close()
+                                return
+                            super().do_GET()
 
-                srv = QuietTCPServer(("127.0.0.1", 0), functools.partial(Flaky, directory=str(site.parent)))
-                srv.handle_error = lambda *a: None
-                threading.Thread(target=srv.serve_forever, daemon=True).start()
-                try:
-                    sctx = browser.new_context(viewport={"width": 640, "height": 360})
-                    app_url = f"http://127.0.0.1:{srv.server_address[1]}/s/index.html?app=1"
-                    sp = open_page(sctx, app_url, lambda p_: p_.on("pageerror", lambda e: oerrors.append(f"pageerror: {e}")))
-                    kept = sp.evaluate("""async () => { await navigator.serviceWorker.ready;
+                    srv = QuietTCPServer(("127.0.0.1", 0), functools.partial(Flaky, directory=str(site.parent)))
+                    srv.handle_error = lambda *a: None
+                    threading.Thread(target=srv.serve_forever, daemon=True).start()
+                    try:
+                        sctx = browser.new_context(viewport={"width": 640, "height": 360})
+                        app_url = f"http://127.0.0.1:{srv.server_address[1]}/s/index.html?app=1"
+                        sp = open_page(sctx, app_url, lambda p_: p_.on("pageerror", lambda e: oerrors.append(f"pageerror: {e}")))
+                        kept = sp.evaluate("""async () => { await navigator.serviceWorker.ready;
                       for(let i = 0; i < 100 && !navigator.serviceWorker.controller; i++) await new Promise(r => setTimeout(r, 50));
                       const c = await caches.open((await caches.keys())[0]); return (await c.keys()).length; }""")
-                    down.set()
-                    sp.goto(app_url + "&eye=geass", wait_until="domcontentloaded")
-                    sp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
-                    offline_eye = sp.evaluate("() => window.DOJUTSU.state.curEntry.eye.id")
-                    down.clear()
-                    page_file = site / "index.html"
-                    page_file.write_bytes(page_file.read_bytes().replace(b"<title>Dojutsu ASCII", b"<title>New Dojutsu ASCII"))
-                    os.utime(page_file, (time.time() + 60,) * 2)   # HTTP dates count in seconds: a change within one would go unseen
-                    sp.goto(app_url, wait_until="domcontentloaded")
-                    assert kept == 7 and offline_eye == "geass" and sp.title().startswith("New"), f"Offline copy: {kept} files, eye {offline_eye}, title {sp.title()}"
-                    sctx.close()
-                finally:
-                    srv.shutdown()
-                    srv.server_close()
-            assert not oerrors, "Errors in the phone tests:\n" + "\n".join(oerrors[:8])
-            notes.append("PHONE OK: title clear of the buttons | whole eye on a narrow screen | smaller characters | Studio as a sheet under the eye | pointer in the moved picture | full screen keeps the display on | no tab wider than the screen | 'desktop site' | offline copy starts without a server and takes updates")
+                        down.set()
+                        sp.goto(app_url + "&eye=geass", wait_until="domcontentloaded")
+                        sp.wait_for_function("() => Boolean(window.DOJUTSU && window.DOJUTSU._stats)")
+                        offline_eye = sp.evaluate("() => window.DOJUTSU.state.curEntry.eye.id")
+                        down.clear()
+                        page_file = site / "index.html"
+                        page_file.write_bytes(page_file.read_bytes().replace(b"<title>Dojutsu ASCII", b"<title>New Dojutsu ASCII"))
+                        os.utime(page_file, (time.time() + 60,) * 2)   # HTTP dates count in seconds: a change within one would go unseen
+                        sp.goto(app_url, wait_until="domcontentloaded")
+                        assert kept == 7 and offline_eye == "geass" and sp.title().startswith("New"), f"Offline copy: {kept} files, eye {offline_eye}, title {sp.title()}"
+                        sctx.close()
+                    finally:
+                        srv.shutdown()
+                        srv.server_close()
+                assert not oerrors, "Errors in the phone tests:\n" + "\n".join(oerrors[:8])
+                notes.append("PHONE OK: title clear of the buttons | whole eye on a narrow screen | smaller characters | Studio as a sheet under the eye | pointer in the moved picture | full screen keeps the display on | no tab wider than the screen | 'desktop site' | offline copy starts without a server and takes updates")
 
-            # ---- Test F: gallery.html ----
-            gctx = browser.new_context(viewport={"width": 1280, "height": 800})
-            gpage = gctx.new_page()
-            gerrors: list[str] = []
-            gpage.on("pageerror", lambda e: gerrors.append(f"gallery pageerror: {e}"))
-            gpage.on("console", lambda m: gerrors.append(f"gallery console.{m.type}: {m.text}") if m.type == "error" else None)
+                # ---- Test F: gallery.html ----
+                gctx = browser.new_context(viewport={"width": 1280, "height": 800})
+                gpage = gctx.new_page()
+                gerrors: list[str] = []
+                gpage.on("pageerror", lambda e: gerrors.append(f"gallery pageerror: {e}"))
+                gpage.on("console", lambda m: gerrors.append(f"gallery console.{m.type}: {m.text}") if m.type == "error" else None)
 
-            gpage.goto(f"{base_url}/gallery.html", wait_until="networkidle")
-            card_count = gpage.locator(".card:visible").count()
-            assert card_count == EXPECTED_EYES, f"gallery.html expected {EXPECTED_EYES} cards, found {card_count}"
-            # Deep link (?eye=itachi-ms) must survive the first-run config.json seed (it used to reset to One Tomoe)
-            gpage.wait_for_function("() => window.frames[0] && window.frames[0].DOJUTSU && window.frames[0].DOJUTSU.state.curEntry")
-            gpage.wait_for_timeout(500 * SLOW)
-            first_eye = gpage.frames[1].evaluate("() => window.DOJUTSU.state.curEntry.eye.id")
-            assert first_eye == "itachi-ms", f"Gallery preview deep link lost to config.json seed: {first_eye}"
-            gpage.locator(".card", has_text="Yhwach").click()
-            gpage.locator("#b-jutsu").click()
-            gpage.locator("#b-dual").click()
-            gpage.locator("#b-moon").click()
-            gpage.wait_for_timeout(200 * SLOW)
-            gstate = gpage.frames[1].evaluate("""() => ({
+                gpage.goto(f"{base_url}/gallery.html", wait_until="networkidle")
+                card_count = gpage.locator(".card:visible").count()
+                assert card_count == EXPECTED_EYES, f"gallery.html expected {EXPECTED_EYES} cards, found {card_count}"
+                # Deep link (?eye=itachi-ms) must survive the first-run config.json seed (it used to reset to One Tomoe)
+                gpage.wait_for_function("() => window.frames[0] && window.frames[0].DOJUTSU && window.frames[0].DOJUTSU.state.curEntry")
+                gpage.wait_for_timeout(500 * SLOW)
+                first_eye = gpage.frames[1].evaluate("() => window.DOJUTSU.state.curEntry.eye.id")
+                assert first_eye == "itachi-ms", f"Gallery preview deep link lost to config.json seed: {first_eye}"
+                gpage.locator(".card", has_text="Yhwach").click()
+                gpage.locator("#b-jutsu").click()
+                gpage.locator("#b-dual").click()
+                gpage.locator("#b-moon").click()
+                gpage.wait_for_timeout(200 * SLOW)
+                gstate = gpage.frames[1].evaluate("""() => ({
               eye: window.DOJUTSU.state.curEntry.eye.id, dual: window.DOJUTSU.cfg.dualEye,
               atmo: window.DOJUTSU.cfg.atmosphere, stored: localStorage.getItem('dojutsu_studio_v1')
             })""")
-            assert gstate["eye"] == "almighty" and gstate["dual"] is True and gstate["atmo"] == "bloodmoon", f"Gallery bridge failed: {gstate}"
-            assert gstate["stored"] is None, "Gallery preview (embed=1) must not overwrite the user's saved Studio settings"
-            # Reset inside the embedded preview must not delete the user's real (same-origin) settings either
-            gpage.evaluate("() => localStorage.setItem('dojutsu_studio_v1', '{\"marker\":1}')")
-            gpage.frames[1].evaluate("() => window.DOJUTSU.resetDefaults()")
-            assert gpage.evaluate("() => localStorage.getItem('dojutsu_studio_v1')") == '{"marker":1}', "Embedded reset wiped the user's saved settings"
-            gpage.evaluate("() => localStorage.removeItem('dojutsu_studio_v1')")
-            # Test empty-search state + Clear Filter button in gallery.html
-            gpage.fill("#q", "zzz-nonexistent")
-            assert gpage.locator(".card:visible").count() == 0
-            gpage.locator("#grid button", has_text="Clear Filter").click()
-            assert gpage.locator(".card:visible").count() == EXPECTED_EYES
-            # Every card shows its picture once it is on screen
-            gpage.locator(".card img").last.scroll_into_view_if_needed()
-            gpage.wait_for_function("() => { const i = [...document.querySelectorAll('.card img')].pop(); return i.complete && i.naturalWidth === 320 && i.naturalHeight === 180; }", timeout=10000 * SLOW)
-            gpage.wait_for_timeout(250 * SLOW)
-            assert not gerrors, f"Runtime errors detected in gallery.html:\n" + "\n".join(gerrors)
-            notes.append(f"GALLERY OK: {EXPECTED_EYES} cards | deep link survives config seed | empty-search & Clear Filter | parent-only postMessage bridge | embed never persists")
-            gctx.close()
+                assert gstate["eye"] == "almighty" and gstate["dual"] is True and gstate["atmo"] == "bloodmoon", f"Gallery bridge failed: {gstate}"
+                assert gstate["stored"] is None, "Gallery preview (embed=1) must not overwrite the user's saved Studio settings"
+                # Reset inside the embedded preview must not delete the user's real (same-origin) settings either
+                gpage.evaluate("() => localStorage.setItem('dojutsu_studio_v1', '{\"marker\":1}')")
+                gpage.frames[1].evaluate("() => window.DOJUTSU.resetDefaults()")
+                assert gpage.evaluate("() => localStorage.getItem('dojutsu_studio_v1')") == '{"marker":1}', "Embedded reset wiped the user's saved settings"
+                gpage.evaluate("() => localStorage.removeItem('dojutsu_studio_v1')")
+                # Test empty-search state + Clear Filter button in gallery.html
+                gpage.fill("#q", "zzz-nonexistent")
+                assert gpage.locator(".card:visible").count() == 0
+                gpage.locator("#grid button", has_text="Clear Filter").click()
+                assert gpage.locator(".card:visible").count() == EXPECTED_EYES
+                # Every card shows its picture once it is on screen
+                gpage.locator(".card img").last.scroll_into_view_if_needed()
+                gpage.wait_for_function("() => { const i = [...document.querySelectorAll('.card img')].pop(); return i.complete && i.naturalWidth === 320 && i.naturalHeight === 180; }", timeout=10000 * SLOW)
+                gpage.wait_for_timeout(250 * SLOW)
+                assert not gerrors, f"Runtime errors detected in gallery.html:\n" + "\n".join(gerrors)
+                notes.append(f"GALLERY OK: {EXPECTED_EYES} cards | deep link survives config seed | empty-search & Clear Filter | parent-only postMessage bridge | embed never persists")
+                gctx.close()
 
             browser.close()
     finally:
@@ -4477,11 +4496,44 @@ def run_engine_checks(engines: list[str], required: bool) -> list[str]:
     return notes
 
 
+def run_parts(jobs: int) -> tuple[list[str], list[str]]:
+    """All RUNTIME_PARTS, each group in a process of its own. Returns the notes in the usual order and what failed."""
+    assert sorted(",".join(SIDE_BY_SIDE + ALONE).split(",")) == sorted(RUNTIME_PARTS), "Every part must run exactly once"
+    notes: dict[str, list[str]] = {}
+    failed: list[str] = []
+
+    def run(group: str) -> None:
+        start = time.monotonic()
+        res = subprocess.run([sys.executable, "-X", "utf8", __file__, "--parts", group], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        notes[group] = [line.split("[PASS] ", 1)[1] for line in res.stdout.splitlines() if "[PASS] " in line]
+        print(f"  {'done  ' if res.returncode == 0 else 'FAILED'} {group} ({time.monotonic() - start:.0f} s)", flush=True)
+        if res.returncode:
+            failed.append(f"{group}:\n{(res.stderr or res.stdout)[-3000:]}")
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        list(pool.map(run, SIDE_BY_SIDE))
+    for group in ALONE:
+        run(group)
+    return [n for group in SIDE_BY_SIDE + ALONE for n in notes[group]], failed
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Verify Dojutsu ASCII Wallpaper Studio")
     ap.add_argument("--static-only", action="store_true", help="Skip Playwright GPU runtime tests")
     ap.add_argument("--engines", metavar="NAMES", help="Only test the page in these browser engines (firefox,webkit,chromium), on any system")
+    ap.add_argument("--parts", metavar="NAMES", help=f"Only these parts of the tests in Chrome: {','.join(RUNTIME_PARTS)}")
+    ap.add_argument("--jobs", type=int, default=len(SIDE_BY_SIDE) if (os.cpu_count() or 1) >= 12 else 1,
+                    help="How many groups of the tests in Chrome run side by side (default: 4 with 12 or more processors, else 1)")
     args = ap.parse_args()
+
+    if args.parts:
+        parts = tuple(args.parts.split(","))
+        if not set(parts) <= set(RUNTIME_PARTS):
+            ap.error(f"unknown part, choose from {','.join(RUNTIME_PARTS)}")
+        for line in run_runtime_checks(parts):
+            print("  [PASS]", line)
+        print("=== PARTS PASSED ===")
+        return 0
 
     if args.engines:
         for line in run_engine_checks(args.engines.split(","), required=True):
@@ -4493,7 +4545,11 @@ def main() -> int:
     all_notes.extend(run_security_checks())
     all_notes.extend(run_rgb_bridge_checks())
     if not args.static_only:
-        all_notes.extend(run_runtime_checks())
+        notes, failed = run_parts(max(1, args.jobs))
+        if failed:
+            print("\n=== FAILED ===\n" + "\n\n".join(failed))
+            return 1
+        all_notes.extend(notes)
         all_notes.extend(run_engine_checks(["firefox", "webkit"], required=False))
 
     print("\n=== DOJUTSU STUDIO VERIFICATION REPORT ===")
